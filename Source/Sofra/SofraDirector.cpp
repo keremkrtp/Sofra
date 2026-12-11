@@ -92,6 +92,7 @@ void ASofraDirector::BeginPlay()
 	}
 
 	UE_LOG(LogSofra, Log, TEXT("Sofra kuruldu: %d misafir, %d mum (%d can), %d nesne"), Guests.Num(), Candles.Num(), GetCandlesLeft(), Interactables.Num());
+	UE_LOG(LogSofra, Log, TEXT("Sesler: muzik=%s can=%s mum=%s"), *GetNameSafe(MusicLoop), *GetNameSafe(BellSound), *GetNameSafe(SnuffSound));
 
 	const bool bShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraShot"));
 	if (bShotTest)
