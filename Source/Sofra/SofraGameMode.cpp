@@ -2,8 +2,15 @@
 #include "SofraDirector.h"
 #include "SofraInteractable.h"
 #include "SofraPlayerPawn.h"
+#include "CanvasItem.h"
 #include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
 #include "Engine/Texture2D.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+#include "Styling/CoreStyle.h"
 #include "Engine/World.h"
 #include "TextureResource.h"
 
@@ -129,4 +136,51 @@ void ASofraHUD::DrawHUD()
 	{
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, FMath::Min(Fade, 1.f)), 0.f, 0.f, Width, Height);
 	}
+
+	// Yazili kartlar (acilis, servis basligi, yanma, kapanis): siyah zemin ustune acik renk, ortali.
+	const float CardAlpha = D ? D->GetCardAlpha() : 0.f;
+	if (CardAlpha > 0.01f)
+	{
+		const float TextScale = Height / 720.f;
+		const bool bSub = !D->GetCardSub().IsEmpty();
+		DrawCardLine(D->GetCardTitle(), bSub ? 0.43f : 0.48f, FMath::RoundToInt32(46.f * TextScale), FLinearColor(0.96f, 0.88f, 0.7f, CardAlpha));
+		if (bSub)
+		{
+			DrawCardLine(D->GetCardSub(), 0.59f, FMath::RoundToInt32(19.f * TextScale), FLinearColor(0.8f, 0.76f, 0.68f, CardAlpha));
+		}
+	}
+}
+
+void ASofraHUD::DrawCardLine(const FString& Text, float CenterY, int32 PointSize, const FLinearColor& Color)
+{
+	if (!Canvas || Text.IsEmpty())
+	{
+		return;
+	}
+	const FVector2D Center(Canvas->ClipX * 0.5f, Canvas->ClipY * CenterY);
+	if (FSlateApplication::IsInitialized())
+	{
+		// Slate fontu (Roboto): buyuk boyda net ve Turkce karakterleri cizer.
+		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(PointSize, 8));
+		const FVector2D Size(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font));
+		FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(Center.X - Size.X * 0.5f), FMath::RoundToFloat(Center.Y - Size.Y * 0.5f)), FText::FromString(Text), Font, Color);
+		// Motor, UFont'u olmayan yazi ogesini cizmez: calisma ani onbellekli bos bir font verilir,
+		// harfler yukaridaki Slate fontundan gelir.
+		if (!CardFont)
+		{
+			CardFont = NewObject<UFont>(this);
+			CardFont->FontCacheType = EFontCacheType::Runtime;
+		}
+		Item.Font = CardFont;
+		Item.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Item);
+		return;
+	}
+	// Slate yoksa motorun eski fontu (Turkce karakterler eksik olabilir).
+	UFont* Legacy = GEngine ? GEngine->GetLargeFont() : nullptr;
+	const float LegacyScale = PointSize / 14.f;
+	float TextWidth = 0.f;
+	float TextHeight = 0.f;
+	GetTextSize(Text, TextWidth, TextHeight, Legacy, LegacyScale);
+	DrawText(Text, Color, Center.X - TextWidth * 0.5f, Center.Y - TextHeight * 0.5f, Legacy, LegacyScale);
 }

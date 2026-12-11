@@ -23,9 +23,16 @@ public:
 private:
 	void EnsureVignette();
 
+	/** Kart yazisi: ekranin ortasina hizali tek satir. CenterY ekran yuksekligine oran (0-1). */
+	void DrawCardLine(const FString& Text, float CenterY, int32 PointSize, const FLinearColor& Color);
+
 	/** Kenarlara dogru opaklasan beyaz doku; renklendirilip ekrana gerilir. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> Vignette;
+
+	/** Bos, calisma aninda kurulan font: kanvas yazisi gecerli bir UFont ister, harfler Slate fontundan gelir. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UFont> CardFont;
 
 	TWeakObjectPtr<ASofraDirector> Director;
 };

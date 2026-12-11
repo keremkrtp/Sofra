@@ -104,6 +104,12 @@ void ASofraPlayerPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &ASofraPlayerPawn::OnLook);
 		Input->BindAction(InteractAction, ETriggerEvent::Started, this, &ASofraPlayerPawn::OnInteract);
 	}
+	// Herhangi bir tus: acilis kartini gecer. Tusu tuketmez ki diger baglamalar calissin.
+	if (PlayerInputComponent)
+	{
+		FInputKeyBinding& AnyKeyBinding = PlayerInputComponent->BindKey(EKeys::AnyKey, IE_Pressed, this, &ASofraPlayerPawn::OnAnyKey);
+		AnyKeyBinding.bConsumeInput = false;
+	}
 }
 
 void ASofraPlayerPawn::PawnClientRestart()
@@ -180,7 +186,22 @@ void ASofraPlayerPawn::OnInteract(const FInputActionValue& Value)
 	// Odak bos olsa da bildirilir: elde tutulan nesne (tuzluk, kadeh) bakis yonune gore kullanilir.
 	if (ASofraDirector* D = GetDirector())
 	{
+		// Acilis karti ekrandayken tik/E sadece karti gecer; masaya dokunmaz.
+		if (D->IsIntro())
+		{
+			D->SkipIntro();
+			return;
+		}
 		D->PlayerInteract(Focus.Get());
+	}
+}
+
+void ASofraPlayerPawn::OnAnyKey()
+{
+	// Herhangi bir tus ya da fare tusu acilis kartini gecer.
+	if (ASofraDirector* D = GetDirector())
+	{
+		D->SkipIntro();
 	}
 }
 
@@ -362,13 +383,21 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 	// 1-5: servise atla (test ve sunum icin).
 	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
-		struct FJump { FKey Key; ESofraService Value; };
+		// Ust sira rakamlar ve numpad (NumLock acikken). bJump=false: sadece acilis kartini gecer.
+		struct FJump { FKey Key; ESofraService Value; bool bJump; };
 		const FJump Jumps[] = {
-			{ EKeys::One, ESofraService::Bread },
-			{ EKeys::Two, ESofraService::Soup },
-			{ EKeys::Three, ESofraService::Masked },
-			{ EKeys::Four, ESofraService::Salt },
-			{ EKeys::Five, ESofraService::Goblet },
+			{ EKeys::One, ESofraService::Bread, true },
+			{ EKeys::Two, ESofraService::Soup, true },
+			{ EKeys::Three, ESofraService::Masked, true },
+			{ EKeys::Four, ESofraService::Salt, true },
+			{ EKeys::Five, ESofraService::Goblet, true },
+			{ EKeys::NumPadOne, ESofraService::Bread, true },
+			{ EKeys::NumPadTwo, ESofraService::Soup, true },
+			{ EKeys::NumPadThree, ESofraService::Masked, true },
+			{ EKeys::NumPadFour, ESofraService::Salt, true },
+			{ EKeys::NumPadFive, ESofraService::Goblet, true },
+			{ EKeys::SpaceBar, ESofraService::Bread, false },
+			{ EKeys::Enter, ESofraService::Bread, false },
 		};
 		for (const FJump& Jump : Jumps)
 		{
@@ -376,7 +405,8 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 			{
 				if (ASofraDirector* D = GetDirector())
 				{
-					D->JumpToService(Jump.Value);
+					if (Jump.bJump) { D->JumpToService(Jump.Value); }
+					else { D->SkipIntro(); }
 				}
 			}
 		}

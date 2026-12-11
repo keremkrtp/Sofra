@@ -239,6 +239,17 @@ void ASofraDirector::BeginPlay()
 
 	StartService(true);
 
+	// Acilis karti: sahne arkada hazir bekler, kart gecince servis bastan baslar.
+	// Testlerde ve -SofraService ile baslatilan kosularda atlanir; tam akis testinde kisa tutulur.
+	const float Intro = (bShotTest || ServiceIndex > 0) ? 0.f : (bFlowTest ? 2.f : IntroTime);
+	if (Intro > 0.f)
+	{
+		bIntro = true;
+		IntroStart = GetWorld()->GetTimeSeconds();
+		ShowCard(TEXT("acilis"), TEXT("SOFRA"), TEXT("Davetlisin. Kimse sana kurallar\u0131 s\u00F6ylemeyecek. Onlara bak."), Intro);
+		GetWorldTimerManager().SetTimer(IntroTimer, this, &ASofraDirector::EndIntro, Intro, false);
+	}
+
 	if (bShotTest)
 	{
 		RunShotTest();
@@ -249,6 +260,8 @@ void ASofraDirector::BeginPlay()
 		bTestWrong = Service >= ESofraService::Salt;
 		TestStep = Service == ESofraService::Goblet ? 23 : (Service == ESofraService::Salt ? 15 : 0);
 		TestStepTime = GetWorld()->GetTimeSeconds();
+		// -SofraService ile baslatilan test, 1-5 tuslarinin cagirdigi atlama yolunu kullanir (baslik karti cikar).
+		if (ServiceIndex > 0) { JumpToService(Service); }
 		GetWorldTimerManager().SetTimer(TestTimer, this, &ASofraDirector::TickFlowTest, 0.1f, true);
 	}
 }
@@ -271,6 +284,22 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	{
 		FadeTarget = 1.f;
 	}
+	// Kart: yarim saniye once ekran kararir, kart boyunca siyah kalir, bitince acilir
+	// (yanma ve kapanis kartindan sonra yeni servis baslayana kadar siyah kalir).
+	const float CardNow = GetWorld()->GetTimeSeconds();
+	const bool bCardSoon = CardNow < CardUntil && CardNow >= CardFrom - 0.5f;
+	const bool bCardOn = bCardSoon && CardNow >= CardFrom;
+	if (bCardSoon)
+	{
+		FadeTarget = 1.f;
+		bCardHeld = true;
+	}
+	else if (bCardHeld)
+	{
+		bCardHeld = false;
+		FadeTarget = (bFailed || Service == ESofraService::Done) ? 1.f : 0.f;
+	}
+	CardAlpha = FMath::FInterpConstantTo(CardAlpha, bCardOn ? 1.f : 0.f, DeltaSeconds, bCardOn ? 4.f : 5.f);
 	Fade = FMath::FInterpConstantTo(Fade, FadeTarget, DeltaSeconds, 2.f);
 
 	// Elde tutulan nesne bakisin sag altinda durur.
@@ -410,6 +439,14 @@ void ASofraDirector::StartService(bool bRelight)
 	SetMusicPitch(1.f);
 	StartMusic();
 
+	// Servis basligi: yeni bir servisin basladigi (ve 1-5 ile atlandigi) gorunsun.
+	static const TCHAR* Titles[] = { TEXT("I   EKMEK"), TEXT("II   \u00C7ORBA"), TEXT("III   M\u0130SAF\u0130R"), TEXT("IV   TUZ"), TEXT("V   KADEH") };
+	const int32 TitleIndex = static_cast<int32>(Service);
+	if (TitleIndex >= 0 && TitleIndex < UE_ARRAY_COUNT(Titles))
+	{
+		ShowCard(ServiceName(Service), Titles[TitleIndex], FString(), TitleCardTime);
+	}
+
 	switch (Service)
 	{
 	case ESofraService::Bread:
@@ -459,7 +496,9 @@ void ASofraDirector::StartService(bool bRelight)
 		{
 			if (Guest) { Guest->SetEating(true); }
 		}
-		Timers.SetTimer(AdvanceTimer, this, &ASofraDirector::RestartMeal, 8.f, false);
+		// Kapanis karti; sonra yemek bastan baslar.
+		ShowCard(TEXT("kapanis"), TEXT("Sofra bitti."), FString(), EndCardTime - 0.4f);
+		Timers.SetTimer(AdvanceTimer, this, &ASofraDirector::RestartMeal, EndCardTime, false);
 		break;
 	}
 
@@ -477,8 +516,43 @@ void ASofraDirector::RestartMeal()
 	StartService(true);
 }
 
+void ASofraDirector::ShowCard(const TCHAR* Tag, const FString& Title, const FString& Sub, float Seconds, float Delay)
+{
+	CardTitle = Title;
+	CardSub = Sub;
+	CardFrom = GetWorld()->GetTimeSeconds() + Delay;
+	CardUntil = CardFrom + Seconds;
+	CardAlpha = 0.f;
+	UE_LOG(LogSofra, Log, TEXT("Kart: %s (%.1f sn)"), Tag, Seconds);
+}
+
+void ASofraDirector::EndIntro()
+{
+	if (!bIntro)
+	{
+		return;
+	}
+	bIntro = false;
+	GetWorldTimerManager().ClearTimer(IntroTimer);
+	// Kart boyunca sayaclar islemis olabilir: servis temiz bastan baslar.
+	StartService(true);
+}
+
+void ASofraDirector::SkipIntro()
+{
+	// Acilista basili kalan tus ya da odak tiklamasi karti hemen gecirmesin.
+	if (bIntro && GetWorld()->GetTimeSeconds() - IntroStart > 0.5f)
+	{
+		UE_LOG(LogSofra, Log, TEXT("Acilis karti tusla gecildi."));
+		EndIntro();
+	}
+}
+
 void ASofraDirector::JumpToService(ESofraService NewService)
 {
+	bIntro = false;
+	GetWorldTimerManager().ClearTimer(IntroTimer);
+	UE_LOG(LogSofra, Log, TEXT("Servise atlandi: %s"), ServiceName(NewService));
 	Service = NewService;
 	StartService(true);
 }
@@ -1331,7 +1405,9 @@ void ASofraDirector::Fail()
 		if (Candle) { Candle->Extinguish(); }
 	}
 	UE_LOG(LogSofra, Log, TEXT("YANDIN: %s servisi bastan baslayacak."), ServiceName(Service));
-	Timers.SetTimer(FailTimer, this, &ASofraDirector::RestartAfterFail, 3.f, false);
+	// Once sonen isiklar ve bakan misafirler gorunur, sonra ekran kararir ve kart cikar.
+	ShowCard(TEXT("yanma"), TEXT("Sofradan kald\u0131r\u0131ld\u0131n."), FString(), 2.2f, 1.2f);
+	Timers.SetTimer(FailTimer, this, &ASofraDirector::RestartAfterFail, 3.5f, false);
 }
 
 // ---------------------------------------------------------------- tasinan nesneler: tuz ve kadeh
@@ -1930,7 +2006,19 @@ void ASofraDirector::TickFlowTest()
 
 	switch (TestStep)
 	{
-	case 0: // ekmek: cani bekle
+	case 0: // acilis karti, sonra servis basligi karti; sonra ekmek: cani bekle
+		if (TestSub == 0 && bIntro && InStep > 0.9f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST acilis karti: yazi=%.2f kararma=%.2f"), CardAlpha, Fade);
+			TestShot(TEXT("f0_acilis_kart.png"));
+			TestSub = 1;
+		}
+		else if (TestSub <= 1 && !bIntro && CardAlpha > 0.95f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST baslik karti: yazi=%.2f kararma=%.2f"), CardAlpha, Fade);
+			TestShot(TEXT("f0b_baslik_kart.png"));
+			TestSub = 2;
+		}
 		if (Service == ESofraService::Bread && HasFlag(Flag_BellRung)) { Next(); }
 		break;
 	case 1: // can caldi: misafirler elleriyle yiyor
@@ -1973,6 +2061,7 @@ void ASofraDirector::TickFlowTest()
 			TestSub = 1;
 		}
 		if (TestSub < 2 && Service == ESofraService::Soup && PC) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); TestSub = 2; }
+		if (TestSub == 2 && Service == ESofraService::Soup && CardAlpha > 0.95f) { TestShot(TEXT("f1d_corba_baslik.png")); TestSub = 3; }
 		if (Service == ESofraService::Soup && HasFlag(Flag_SoupDemo)) { Next(); }
 		break;
 	case 4:
@@ -1996,9 +2085,10 @@ void ASofraDirector::TickFlowTest()
 		if (InStep > 0.5f) { ReportAction(ESofraAction::Drink, Item_Soup, FindItem(Item_Soup)); Next(); }
 		break;
 	case 10: // maskeli: misafirler basini egdi
+		if (TestSub == 0 && Service == ESofraService::Masked && CardAlpha > 0.95f) { TestShot(TEXT("f4b_maskeli_baslik.png")); TestSub = -1; }
 		if (Service == ESofraService::Masked && HasFlag(Flag_Bowed) && PC)
 		{
-			if (TestSub == 0) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); TestSub = 1; TestStepTime = Now; }
+			if (TestSub <= 0) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); TestSub = 1; TestStepTime = Now; }
 			else if (InStep > 1.3f) { TestShot(TEXT("f5_maskeli_egildiler.png")); Next(); }
 		}
 		break;
@@ -2043,7 +2133,13 @@ void ASofraDirector::TickFlowTest()
 			}
 		}
 		break;
-	case 15: // tuz: tuzluk masayi dolasip oyuncuya uzatilir
+	case 15: // tuz: once baslik karti, sonra tuzluk masayi dolasip oyuncuya uzatilir
+		if (TestSub == 0 && Service == ESofraService::Salt && CardAlpha > 0.95f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST baslik karti (tuz): yazi=%.2f kararma=%.2f"), CardAlpha, Fade);
+			TestShot(TEXT("f6c_tuz_baslik.png"));
+			TestSub = 1;
+		}
 		if (Service == ESofraService::Salt && HasFlag(Flag_SaltOffered) && PC)
 		{
 			PC->SetControlRotation(FRotator(-22.f, SeatYaw - 20.f, 0.f));
@@ -2123,7 +2219,13 @@ void ASofraDirector::TickFlowTest()
 		if (Service == ESofraService::Done && PC) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); Next(); }
 		break;
 	case 33:
-		if (InStep > 2.f)
+		if (TestSub == 0 && InStep > 1.4f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST kapanis karti: yazi=%.2f kararma=%.2f"), CardAlpha, Fade);
+			TestShot(TEXT("f12_kapanis_kart.png"));
+			TestSub = 1;
+		}
+		else if (TestSub == 1 && InStep > 2.f)
 		{
 			UE_LOG(LogSofra, Log, TEXT("TEST BITTI: kalan can %d"), GetCandlesLeft());
 			FPlatformMisc::RequestExit(false);
@@ -2167,7 +2269,9 @@ void ASofraDirector::RunShotTest()
 	// Kalan iki mumu da sondurup yanmayi dene.
 	Touch(Delay + StareDuration + 3.5f);
 	Touch(Delay + 2.f * StareDuration + 4.5f);
-	Shot(TEXT("4_yanma.png"), Delay + 2.f * StareDuration + 6.5f);
+	// Son mum +5.4'te soner; yanma karti +6.6 ile +8.8 arasi ekranda.
+	Shot(TEXT("4_yanma.png"), Delay + 2.f * StareDuration + 6.f);
+	Shot(TEXT("5_yanma_kart.png"), Delay + 2.f * StareDuration + 7.8f);
 
 	FTimerHandle QuitHandle;
 	GetWorldTimerManager().SetTimer(QuitHandle, FTimerDelegate::CreateLambda([]()

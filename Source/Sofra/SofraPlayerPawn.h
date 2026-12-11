@@ -134,6 +134,7 @@ private:
 	void TickLook(float DeltaSeconds);
 	void OnLook(const FInputActionValue& Value);
 	void OnInteract(const FInputActionValue& Value);
+	void OnAnyKey();
 	ASofraDirector* GetDirector();
 
 	UPROPERTY(Transient)

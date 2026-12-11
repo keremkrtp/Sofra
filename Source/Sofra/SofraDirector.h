@@ -60,7 +60,7 @@ public:
 
 	/** Maskeli servisi basladiktan kac saniye sonra misafirler basini eger. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float MaskedBowTime = 3.5f;
+	float MaskedBowTime = 4.5f;
 
 	/** Baslar egilmeden kac saniye once yandaki misafirler oyuncuya doner ("simdi beni izle"). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
@@ -105,6 +105,18 @@ public:
 	/** Servis tamamlaninca sonrakine gecmeden once beklenen sure. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
 	float AdvanceDelay = 2.5f;
+
+	/** Acilis karti ("SOFRA") kac saniye durur; herhangi bir tus ya da tik erken gecer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float IntroTime = 4.f;
+
+	/** Servis basligi karti kac saniye durur. Servis sayaclari bu surede de isler. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float TitleCardTime = 1.5f;
+
+	/** Yemek bitince kapanis karti kac saniye durur (sonra bastan baslar). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float EndCardTime = 5.f;
 
 	/** Ihlalde misafirler oyuncuya kac saniye bakar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
@@ -194,6 +206,15 @@ public:
 	float GetDread() const { return Dread; }
 	float GetFade() const { return Fade; }
 
+	// Yazili kartlar (HUD cizer): acilis, servis basligi, yanma, kapanis. Opaklik 0-1.
+	const FString& GetCardTitle() const { return CardTitle; }
+	const FString& GetCardSub() const { return CardSub; }
+	float GetCardAlpha() const { return CardAlpha; }
+
+	/** Acilis karti ekranda mi (herhangi bir tus ya da tik gecer). */
+	bool IsIntro() const { return bIntro; }
+	void SkipIntro();
+
 	/** Su an tiklamak bir sey yapar mi (nisangah halka olur). */
 	bool WantsRing(const ASofraInteractable* Focus) const;
 
@@ -205,6 +226,9 @@ private:
 	void StartService(bool bRelight);
 	void RestartAfterFail();
 	void RestartMeal();
+	/** Siyah zemin ustune yazi. Tag: log icin ASCII ad. Delay: kararma icin once beklenen sure. */
+	void ShowCard(const TCHAR* Tag, const FString& Title, const FString& Sub, float Seconds, float Delay = 0.f);
+	void EndIntro();
 	void CompleteService();
 	void AdvanceService();
 	void RingBell();
@@ -335,6 +359,17 @@ private:
 	float DreadTarget = 0.f;
 	float Fade = 1.f;
 	float FadeTarget = 0.f;
+
+	// Kart: CardFrom-CardUntil arasi (dunya zamani) ekranda; o surede zemin siyah tutulur.
+	FString CardTitle;
+	FString CardSub;
+	float CardAlpha = 0.f;
+	float CardFrom = 0.f;
+	float CardUntil = -1.f;
+	bool bCardHeld = false;
+	bool bIntro = false;
+	float IntroStart = 0.f;
+	FTimerHandle IntroTimer;
 	int32 MaskedStrikes = 0;
 	bool bBreathPlayed = false;
 
