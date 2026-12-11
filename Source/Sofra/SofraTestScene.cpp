@@ -47,7 +47,10 @@ namespace
 		{
 			// Etiketli nesneler sadece kendi servisinde gorunur (yonetmen acip kapatir).
 			Box(World, FVector(At.X, At.Y, TableTop + 5.f), FVector(0.17f, 0.12f, 0.07f), FLinearColor(0.45f, 0.27f, 0.1f))->Tags.Add(TEXT("Service.Bread"));
-			Shape(World, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(At.X, At.Y, TableTop + 4.5f), FVector(0.18f, 0.18f, 0.06f), FLinearColor(0.55f, 0.22f, 0.05f), 0.4f)->Tags.Add(TEXT("Service.Soup"));
+			// Corba kasesi tuz servisinde de masada kalir: tuzluk corbanin ustunde sallanir.
+			AStaticMeshActor* Bowl = Shape(World, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(At.X, At.Y, TableTop + 4.5f), FVector(0.18f, 0.18f, 0.06f), FLinearColor(0.55f, 0.22f, 0.05f), 0.4f);
+			Bowl->Tags.Add(TEXT("Service.Soup"));
+			Bowl->Tags.Add(TEXT("Service.Salt"));
 		}
 	}
 
@@ -125,8 +128,11 @@ void SofraTestScene::Build(UWorld* World)
 	PlaceSetting(World, FVector2D(158.f, 0.f), true);
 	PlaceGoblet(World, FVector2D(168.f, -24.f));
 
-	// Can: yaslinin onunde.
-	Shape(World, TEXT("/Engine/BasicShapes/Cone.Cone"), FVector(150.f, 30.f, TableTop + 7.f), FVector(0.12f, 0.12f, 0.14f), FLinearColor(0.8f, 0.6f, 0.15f), 0.3f);
+	// Can: yaslinin onunde, sol elinin altinda. Yonetmen etiketinden bulur; yasli onu eliyle calar.
+	Shape(World, TEXT("/Engine/BasicShapes/Cone.Cone"), FVector(150.f, 30.f, TableTop + 7.f), FVector(0.12f, 0.12f, 0.14f), FLinearColor(0.8f, 0.6f, 0.15f), 0.3f)->Tags.Add(TEXT("Sofra.Bell"));
+
+	// Oyuncunun yeri: altinda koyu kirmizi bir ortu, "senin tabagin bu" diye.
+	Box(World, FVector(-150.f, 0.f, TableTop + 0.15f), FVector(0.52f, 0.66f, 0.003f), FLinearColor(0.3f, 0.03f, 0.05f));
 
 	// Oyuncunun tabagi ve dokunulabilir ekmek.
 	PlaceSetting(World, FVector2D(-152.f, 0.f), false);
@@ -198,13 +204,14 @@ void SofraTestScene::Build(UWorld* World)
 			FVector(640.f, 330.f, 0.f),   // kapi
 			FVector(330.f, 195.f, 0.f),   // misafirlerin hemen arkasindan
 			FVector(-290.f, 195.f, 0.f),
-			FVector(-312.f, 0.f, 0.f),    // oyuncunun ensesinde
+			FVector(-305.f, -26.f, 0.f),  // oyuncunun ensesinde, sol omzunun arkasi: eli buradan masaya uzanir
 			FVector(-290.f, -195.f, 0.f),
 			FVector(330.f, -195.f, 0.f),
-			FVector(400.f, 0.f, 0.f),     // yaslinin arkasi: oyuncunun tam karsisi
+			FVector(400.f, 0.f, 0.f),     // yaslinin arkasi
 			FVector(640.f, 330.f, 0.f),   // cikis
 		};
-		Masked->PauseAt = { 3, 6 };
+		Masked->PauseAt = { 3 };
+		Masked->ReachAt = 3;
 		Masked->FinishSpawning(FTransform::Identity);
 	}
 

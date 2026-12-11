@@ -6,6 +6,14 @@
 #include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
 
+namespace
+{
+	// Sag omuz (misafire gore); sol icin Y eksi.
+	const FVector ShoulderRight(4.f, 17.f, 99.f);
+	const float ArmReach = 96.f;
+	const float NodDuration = 1.3f;
+}
+
 ASofraGuest::ASofraGuest()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -13,6 +21,7 @@ ASofraGuest::ASofraGuest()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 
 	// Aktorun orijini zeminde, +X misafirin baktigi yon.
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
@@ -55,22 +64,54 @@ ASofraGuest::ASofraGuest()
 	EyeRight->SetRelativeScale3D(FVector(0.03f, 0.05f, 0.035f));
 	EyeRight->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	EyeRight->SetCastShadow(false);
+
+	// Eller, kollar ve elde tutulanlar: carpismasiz, golgesiz.
+	auto MakePart = [this](const TCHAR* Name, UStaticMesh* MeshAsset, const FVector& Scale)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(FName(Name));
+		Part->SetupAttachment(Root);
+		Part->SetStaticMesh(MeshAsset);
+		Part->SetRelativeScale3D(Scale);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		return Part;
+	};
+	HandLeft = MakePart(TEXT("HandLeft"), SphereMesh.Object, FVector(0.13f, 0.1f, 0.065f));
+	HandRight = MakePart(TEXT("HandRight"), SphereMesh.Object, FVector(0.13f, 0.1f, 0.065f));
+	ArmLeft = MakePart(TEXT("ArmLeft"), CylinderMesh.Object, FVector(0.055f, 0.055f, 0.3f));
+	ArmRight = MakePart(TEXT("ArmRight"), CylinderMesh.Object, FVector(0.055f, 0.055f, 0.3f));
+	HandProp = MakePart(TEXT("HandProp"), CubeMesh.Object, FVector(0.07f, 0.055f, 0.04f));
+	HandProp->SetVisibility(false);
+	PourStream = MakePart(TEXT("PourStream"), CylinderMesh.Object, FVector(0.022f, 0.022f, 1.f));
+	PourStream->SetVisibility(false);
+
+	Hands[0].Local = PoseLocation(false, ESofraHandPose::Table);
+	Hands[1].Local = PoseLocation(true, ESofraHandPose::Table);
 }
 
 void ASofraGuest::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	EatRate = FMath::FRandRange(1.6f, 2.6f);
-	EatPhase = FMath::FRandRange(0.f, 6.f);
+	EatPeriod = FMath::FRandRange(2.3f, 3.2f);
+	EatPhase = FMath::FRand();
 	if (bGrayboxColors)
 	{
 		const FLinearColor Robe = bElder ? FLinearColor(0.16f, 0.02f, 0.02f) : FLinearColor(0.035f, 0.03f, 0.04f);
+		const FLinearColor Sleeve = bElder ? FLinearColor(0.22f, 0.04f, 0.03f) : FLinearColor(0.075f, 0.065f, 0.085f);
+		const FLinearColor Skin = bElder ? FLinearColor(0.8f, 0.65f, 0.3f) : FLinearColor(0.8f, 0.76f, 0.66f);
 		SofraGraybox::Paint(Body, Robe);
 		SofraGraybox::Paint(Head, Robe);
-		SofraGraybox::Paint(Mask, bElder ? FLinearColor(0.8f, 0.65f, 0.3f) : FLinearColor(0.8f, 0.76f, 0.66f), 0.f, 0.5f);
+		SofraGraybox::Paint(Mask, Skin, 0.f, 0.5f);
 		SofraGraybox::Paint(EyeLeft, FLinearColor::Black);
 		SofraGraybox::Paint(EyeRight, FLinearColor::Black);
+		// Eller maske renginde: koyu cubbenin ve masanin onunde hemen secilsin.
+		SofraGraybox::Paint(HandLeft, Skin, 0.05f, 0.6f);
+		SofraGraybox::Paint(HandRight, Skin, 0.05f, 0.6f);
+		SofraGraybox::Paint(ArmLeft, Sleeve);
+		SofraGraybox::Paint(ArmRight, Sleeve);
+		SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
 	}
+	SetEatStyle(EatStyle);
 }
 
 void ASofraGuest::SetStaring(bool bInStaring)
@@ -95,21 +136,206 @@ void ASofraGuest::SetWatchTarget(AActor* Target, float Speed, float Height)
 	WatchHeight = Height;
 }
 
+void ASofraGuest::Nod()
+{
+	NodLeft = NodDuration;
+}
+
+void ASofraGuest::RestartEat(float Period)
+{
+	EatPhase = 0.f;
+	EatPeriod = FMath::Max(Period, 0.5f);
+}
+
+void ASofraGuest::SetEatStyle(ESofraEatStyle Style)
+{
+	EatStyle = Style;
+	if (!bGrayboxColors)
+	{
+		return;
+	}
+	if (Style == ESofraEatStyle::Spoon)
+	{
+		// Kasik: elden ileri uzanan ince, acik renk bir cubuk.
+		HandProp->SetRelativeScale3D(FVector(0.17f, 0.028f, 0.014f));
+		SofraGraybox::Paint(HandProp, FLinearColor(0.7f, 0.7f, 0.72f), 0.05f, 0.3f);
+	}
+	else
+	{
+		HandProp->SetRelativeScale3D(FVector(0.075f, 0.06f, 0.045f));
+		SofraGraybox::Paint(HandProp, FLinearColor(0.45f, 0.27f, 0.1f));
+	}
+}
+
+FVector ASofraGuest::PoseLocation(bool bRight, ESofraHandPose Pose) const
+{
+	const float Side = bRight ? 1.f : -1.f;
+	switch (Pose)
+	{
+	case ESofraHandPose::Lap: return FVector(30.f, 11.f * Side, 62.f);
+	case ESofraHandPose::Plate: return FVector(63.f, 6.f * Side, 82.f);
+	case ESofraHandPose::Mouth: return FVector(18.f, 3.f * Side, 112.f);
+	case ESofraHandPose::Center: return FVector(46.f, 4.f * Side, 92.f);
+	case ESofraHandPose::Raise: return FVector(40.f, 16.f * Side, 124.f);
+	case ESofraHandPose::PourSide: return FVector(4.f, 54.f * Side, 104.f);
+	default: return FVector(50.f, 13.f * Side, 79.f);
+	}
+}
+
+void ASofraGuest::SetHandPose(bool bRight, ESofraHandPose Pose, float Speed, float Wobble)
+{
+	FHandState& Hand = Hands[bRight ? 1 : 0];
+	Hand.bScripted = true;
+	Hand.bWorld = false;
+	Hand.Target = PoseLocation(bRight, Pose);
+	Hand.Speed = Speed;
+	Hand.Wobble = Wobble;
+}
+
+void ASofraGuest::SetHandWorld(bool bRight, const FVector& WorldTarget, float Speed, float Wobble)
+{
+	FHandState& Hand = Hands[bRight ? 1 : 0];
+	Hand.bScripted = true;
+	Hand.bWorld = true;
+	Hand.Target = WorldTarget;
+	Hand.Speed = Speed;
+	Hand.Wobble = Wobble;
+}
+
+void ASofraGuest::ReleaseHand(bool bRight)
+{
+	FHandState& Hand = Hands[bRight ? 1 : 0];
+	Hand.bScripted = false;
+	Hand.bWorld = false;
+	Hand.Wobble = 0.f;
+}
+
+void ASofraGuest::ReleaseHands()
+{
+	ReleaseHand(false);
+	ReleaseHand(true);
+}
+
+FVector ASofraGuest::GetHandLocation(bool bRight) const
+{
+	return GetActorTransform().TransformPosition(Hands[bRight ? 1 : 0].Local);
+}
+
+void ASofraGuest::TickHands(float DeltaSeconds)
+{
+	const float Time = GetWorld()->GetTimeSeconds();
+	// Oyuncuya bakarken ya da yakalaninca eller oldugu yerde kalir.
+	const bool bHold = bStaring || bFrozen;
+	if (bEating && !bBowing && !bHold)
+	{
+		EatPhase = FMath::Frac(EatPhase + DeltaSeconds / EatPeriod);
+	}
+
+	UStaticMeshComponent* HandComps[2] = { HandLeft, HandRight };
+	UStaticMeshComponent* ArmComps[2] = { ArmLeft, ArmRight };
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const bool bRight = Index == 1;
+		FHandState& Hand = Hands[Index];
+		FVector Want = Hand.Local;
+		float Speed = Hand.Speed;
+		if (Hand.bScripted)
+		{
+			Want = Hand.bWorld ? GetActorTransform().InverseTransformPosition(Hand.Target) : Hand.Target;
+		}
+		else if (!bHold)
+		{
+			Speed = 6.f;
+			if (bBowing)
+			{
+				Want = PoseLocation(bRight, ESofraHandPose::Lap);
+			}
+			else if (bEating && bRight)
+			{
+				// Lokma: once tabaga, sonra agza.
+				Want = PoseLocation(true, EatPhase < 0.45f ? ESofraHandPose::Plate : ESofraHandPose::Mouth);
+			}
+			else
+			{
+				Want = PoseLocation(bRight, ESofraHandPose::Table);
+			}
+		}
+
+		const FVector Shoulder(ShoulderRight.X, ShoulderRight.Y * (bRight ? 1.f : -1.f), ShoulderRight.Z);
+		const FVector Stretch = Want - Shoulder;
+		if (Stretch.SizeSquared() > FMath::Square(ArmReach))
+		{
+			Want = Shoulder + Stretch.GetSafeNormal() * ArmReach;
+		}
+		if (Hand.bScripted && Hand.Wobble > 0.f && !bHold)
+		{
+			Want.Z += Hand.Wobble * FMath::Sin(Time * 21.f);
+			Want.Y += Hand.Wobble * 0.6f * FMath::Sin(Time * 17.f + 1.f);
+		}
+
+		Hand.Local = FMath::VInterpTo(Hand.Local, Want, DeltaSeconds, Speed);
+		HandComps[Index]->SetRelativeLocation(Hand.Local);
+
+		// Kol: omuzdan ele gerilen ince silindir.
+		const FVector Delta = Hand.Local - Shoulder;
+		ArmComps[Index]->SetRelativeLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+		ArmComps[Index]->SetRelativeScale3D(FVector(0.055f, 0.055f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+	}
+
+	// Sag eldeki lokma/kasik: sadece yerken (yakalanip donunca da elde kalir).
+	bool bShowProp = false;
+	if (bEating && !bBowing && !Hands[1].bScripted)
+	{
+		bShowProp = EatStyle == ESofraEatStyle::Spoon || (EatStyle == ESofraEatStyle::Bread && EatPhase > 0.3f && EatPhase < 0.85f);
+	}
+	HandProp->SetVisibility(bShowProp);
+	if (bShowProp)
+	{
+		HandProp->SetRelativeLocation(Hands[1].Local + (EatStyle == ESofraEatStyle::Spoon ? FVector(8.f, 0.f, 2.f) : FVector(4.f, 0.f, 4.f)));
+	}
+
+	// Yere dokulen sarap: el yana uzanmisken, elden zemine inen ince kirmizi cizgi.
+	const bool bStream = bPouring && Hands[1].Local.Y > 38.f;
+	PourStream->SetVisibility(bStream);
+	if (bStream)
+	{
+		const FVector Top = Hands[1].Local + FVector(0.f, 10.f, -2.f);
+		PourStream->SetRelativeLocation(FVector(Top.X, Top.Y, Top.Z * 0.5f));
+		PourStream->SetRelativeScale3D(FVector(0.022f, 0.022f, Top.Z / 100.f));
+	}
+}
+
 void ASofraGuest::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickHands(DeltaSeconds);
+
+	if (NodLeft > 0.f)
+	{
+		NodLeft -= DeltaSeconds;
+	}
+	if (bFrozen && !bStaring)
+	{
+		return;
+	}
 
 	const FVector PivotLocation = HeadPivot->GetComponentLocation();
 	FVector Target = PivotLocation + GetActorForwardVector() * 100.f + FVector(0.f, 0.f, -22.f);
 	float Speed = RelaxSpeed;
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
 
-	if (bStaring)
+	if (bStaring && Camera)
 	{
-		if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
-		{
-			Target = Camera->GetCameraLocation();
-			Speed = StareSpeed;
-		}
+		Target = Camera->GetCameraLocation();
+		Speed = StareSpeed;
+	}
+	else if (NodLeft > 0.f && Camera)
+	{
+		// Oyuncuya don, basini bir kez indir kaldir.
+		const float Alpha = 1.f - NodLeft / NodDuration;
+		const float Dip = FMath::Sin(PI * FMath::Clamp((Alpha - 0.3f) / 0.5f, 0.f, 1.f));
+		Target = Camera->GetCameraLocation() - FVector(0.f, 0.f, 90.f * Dip);
+		Speed = 10.f;
 	}
 	else if (bBowing)
 	{
@@ -124,11 +350,10 @@ void ASofraGuest::Tick(float DeltaSeconds)
 	}
 	else if (bEating)
 	{
-		// Tabaga dogru egilip kalkma.
-		EatPhase += DeltaSeconds * EatRate;
-		const float Dip = 0.5f + 0.5f * FMath::Sin(EatPhase);
-		Target = PivotLocation + GetActorForwardVector() * 100.f + FVector(0.f, 0.f, -30.f - 60.f * Dip);
-		Speed = 5.f;
+		// El tabaktayken tabaga bakar, lokma agza giderken basini kaldirir.
+		const float Dip = EatPhase < 0.5f ? 1.f : 0.25f;
+		Target = PivotLocation + GetActorForwardVector() * 100.f + FVector(0.f, 0.f, -30.f - 55.f * Dip);
+		Speed = 4.f;
 	}
 
 	const FRotator Desired = (Target - PivotLocation).Rotation();

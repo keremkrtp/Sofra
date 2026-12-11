@@ -1,8 +1,11 @@
 #include "SofraPlayerPawn.h"
 #include "SofraDirector.h"
 #include "SofraInteractable.h"
+#include "SofraTypes.h"
 #include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -10,10 +13,19 @@
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	const float ReachDuration = 0.42f;
+}
 
 ASofraPlayerPawn::ASofraPlayerPawn()
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
@@ -22,6 +34,25 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 	Camera->SetupAttachment(Root);
 	Camera->bUsePawnControlRotation = true;
 	Camera->SetFieldOfView(85.f);
+
+	// El ve kol dunya konumuyla surulur (TickHand); carpismasiz ve golgesiz.
+	auto MakePart = [this](const TCHAR* Name, UStaticMesh* MeshAsset, const FVector& Scale)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(FName(Name));
+		Part->SetupAttachment(Root);
+		Part->SetStaticMesh(MeshAsset);
+		Part->SetUsingAbsoluteLocation(true);
+		Part->SetUsingAbsoluteRotation(true);
+		Part->SetUsingAbsoluteScale(true);
+		Part->SetWorldScale3D(Scale);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		return Part;
+	};
+	HandMesh = MakePart(TEXT("HandMesh"), SphereMesh.Object, FVector(0.14f, 0.11f, 0.07f));
+	ArmMesh = MakePart(TEXT("ArmMesh"), CylinderMesh.Object, FVector(0.075f, 0.075f, 0.5f));
+	PourStream = MakePart(TEXT("PourStream"), CylinderMesh.Object, FVector(0.022f, 0.022f, 0.8f));
+	PourStream->SetVisibility(false);
 
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = false;
@@ -46,6 +77,15 @@ void ASofraPlayerPawn::EnsureInputAssets()
 	MappingContext->MapKey(LookAction, EKeys::Mouse2D);
 	MappingContext->MapKey(InteractAction, EKeys::LeftMouseButton);
 	MappingContext->MapKey(InteractAction, EKeys::E);
+}
+
+void ASofraPlayerPawn::BeginPlay()
+{
+	Super::BeginPlay();
+	// El: ten rengi, kol: koyu kumas.
+	SofraGraybox::Paint(HandMesh, FLinearColor(0.78f, 0.6f, 0.46f), 0.05f, 0.6f);
+	SofraGraybox::Paint(ArmMesh, FLinearColor(0.1f, 0.08f, 0.12f));
+	SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
 }
 
 void ASofraPlayerPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -86,6 +126,7 @@ void ASofraPlayerPawn::SitAt(const FTransform& Seat)
 	LookPitch = -8.f;
 	SetActorRotation(FRotator(0.f, BaseYaw, 0.f));
 	ApplyLook();
+	bHandPlaced = false;
 }
 
 void ASofraPlayerPawn::ApplyLook()
@@ -93,6 +134,17 @@ void ASofraPlayerPawn::ApplyLook()
 	if (AController* C = GetController())
 	{
 		C->SetControlRotation(FRotator(LookPitch, BaseYaw + LookYaw, 0.f));
+	}
+}
+
+void ASofraPlayerPawn::SyncLook()
+{
+	// Bakis disaridan (test, baska kod) degistirilmis olabilir: ic degerleri ona esitle.
+	if (const AController* C = GetController())
+	{
+		const FRotator Rotation = C->GetControlRotation();
+		LookYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(BaseYaw, Rotation.Yaw), -MaxYaw, MaxYaw);
+		LookPitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch), MinPitch, MaxPitch);
 	}
 }
 
@@ -123,11 +175,103 @@ ASofraDirector* ASofraPlayerPawn::GetDirector()
 	return Director.Get();
 }
 
+void ASofraPlayerPawn::ReachTo(const FVector& WorldPoint)
+{
+	ReachPoint = WorldPoint;
+	ReachLeft = ReachDuration;
+}
+
+void ASofraPlayerPawn::SetHeldActor(AActor* Actor, float ReleaseAfter)
+{
+	HeldActor = Actor;
+	HeldRelease = ReleaseAfter;
+	if (!Actor)
+	{
+		PourLeft = 0.f;
+	}
+}
+
+void ASofraPlayerPawn::StartPour(float Seconds)
+{
+	PourLeft = Seconds;
+	PourTotal = Seconds;
+}
+
+void ASofraPlayerPawn::FlinchTo(float Yaw, float Pitch)
+{
+	SyncLook();
+	FlinchYaw = FMath::Clamp(Yaw, -MaxYaw, MaxYaw);
+	FlinchPitch = FMath::Clamp(Pitch, MinPitch, MaxPitch);
+	FlinchLeft = 0.45f;
+}
+
+void ASofraPlayerPawn::TickHand(float DeltaSeconds)
+{
+	const FTransform Body = GetActorTransform();
+	FVector Want = Body.TransformPosition(HandRest);
+	float Speed = 9.f;
+
+	if (const AActor* Item = HeldActor.Get())
+	{
+		// Nesnenin hemen altindan, sagindan kavrar.
+		Want = Item->GetActorLocation() + Camera->GetRightVector() * 5.f - Camera->GetUpVector() * 5.f - Camera->GetForwardVector() * 2.f;
+		Speed = 30.f;
+		if (HeldRelease > 0.f)
+		{
+			HeldRelease -= DeltaSeconds;
+			if (HeldRelease <= 0.f)
+			{
+				HeldActor.Reset();
+				PourLeft = 0.f;
+			}
+		}
+	}
+	else if (ReachLeft > 0.f)
+	{
+		ReachLeft -= DeltaSeconds;
+		if (ReachLeft > ReachDuration * 0.4f)
+		{
+			Want = ReachPoint + FVector(0.f, 3.f, 3.f);
+			Speed = 24.f;
+		}
+	}
+
+	if (!bHandPlaced)
+	{
+		bHandPlaced = true;
+		HandLocation = Want;
+	}
+	HandLocation = FMath::VInterpTo(HandLocation, Want, DeltaSeconds, Speed);
+	HandMesh->SetWorldLocationAndRotation(HandLocation, FRotator(0.f, BaseYaw, 0.f));
+
+	const FVector Shoulder = Body.TransformPosition(ShoulderOffset);
+	const FVector Delta = HandLocation - Shoulder;
+	ArmMesh->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+	ArmMesh->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+
+	// Sarap: kadeh egildikten biraz sonra akmaya baslar.
+	bool bStream = false;
+	if (PourLeft > 0.f)
+	{
+		PourLeft -= DeltaSeconds;
+		const AActor* Item = HeldActor.Get();
+		if (Item && PourTotal - PourLeft > 0.3f)
+		{
+			bStream = true;
+			const FVector Top = Item->GetActorLocation() + Item->GetActorUpVector() * 8.f;
+			const float Height = FMath::Max(Top.Z - (GetActorLocation().Z - 118.f), 10.f);
+			PourStream->SetWorldLocation(Top - FVector(0.f, 0.f, Height * 0.5f));
+			PourStream->SetWorldScale3D(FVector(0.022f, 0.022f, Height / 100.f));
+		}
+	}
+	PourStream->SetVisibility(bStream);
+}
+
 void ASofraPlayerPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	// 1, 2, 3: servise atla (test ve sunum icin).
+	// 1-5: servise atla (test ve sunum icin).
 	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		struct FJump { FKey Key; ESofraService Value; };
@@ -150,6 +294,16 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 		}
 	}
 
+	if (FlinchLeft > 0.f)
+	{
+		FlinchLeft -= DeltaSeconds;
+		LookYaw = FMath::FInterpTo(LookYaw, FlinchYaw, DeltaSeconds, 9.f);
+		LookPitch = FMath::FInterpTo(LookPitch, FlinchPitch, DeltaSeconds, 9.f);
+		ApplyLook();
+	}
+
+	TickHand(DeltaSeconds);
+
 	// Neye baktigini bul: kol mesafesinde ince bir kure supurmesi.
 	const FVector Start = Camera->GetComponentLocation();
 	const FVector End = Start + Camera->GetForwardVector() * Reach;
@@ -160,6 +314,15 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 	ASofraInteractable* NewFocus = Cast<ASofraInteractable>(Hit.GetActor());
 	if (NewFocus != Focus.Get())
 	{
+		// Bakilan nesne parlar: neye tiklanabildigi gorunsun.
+		if (ASofraInteractable* Old = Focus.Get())
+		{
+			Old->SetHighlighted(false);
+		}
+		if (NewFocus)
+		{
+			NewFocus->SetHighlighted(true);
+		}
 		Focus = NewFocus;
 		if (ASofraDirector* D = GetDirector())
 		{

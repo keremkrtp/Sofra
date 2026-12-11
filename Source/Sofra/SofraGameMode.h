@@ -5,7 +5,13 @@
 #include "GameFramework/HUD.h"
 #include "SofraGameMode.generated.h"
 
-/** Ekranin ortasinda kucuk bir nokta. Yazi yok. */
+class ASofraDirector;
+class UTexture2D;
+
+/**
+ * Yazi yok. Ekran ortasinda nokta; tiklanabilir bir seye bakinca halka olur.
+ * Ihlalde kenarlar kizarir, maskeli yaklasinca kararir, servis arasi ekran kararip acilir.
+ */
 UCLASS()
 class SOFRA_API ASofraHUD : public AHUD
 {
@@ -13,6 +19,15 @@ class SOFRA_API ASofraHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+
+private:
+	void EnsureVignette();
+
+	/** Kenarlara dogru opaklasan beyaz doku; renklendirilip ekrana gerilir. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> Vignette;
+
+	TWeakObjectPtr<ASofraDirector> Director;
 };
 
 UCLASS()

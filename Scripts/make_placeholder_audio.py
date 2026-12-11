@@ -92,8 +92,74 @@ def heartbeat(seconds=0.85):
     return out
 
 
+def wrong(seconds=1.1):
+    # Hata: sert, akortsuz vurus. Birbirine surten iki ses + kisa gurultu patlamasi. Agirlik 300-900 Hz.
+    rnd = random.Random(11)
+    out = []
+    lp = 0.0
+    for i in range(int(RATE * seconds)):
+        t = i / RATE
+        env = min(1.0, t / 0.003) * math.exp(-4.2 * t)
+        tone = 0.0
+        for freq, amp in ((311.0, 1.0), (329.6, 0.9), (466.2, 0.6), (622.3, 0.45), (933.0, 0.25)):
+            # Kare dalgaya yakin: sert tini.
+            tone += amp * math.tanh(3.0 * math.sin(2 * math.pi * freq * (1.0 - 0.03 * t) * t))
+        lp += 0.5 * (rnd.uniform(-1, 1) - lp)
+        hit = 1.4 * lp * math.exp(-28 * t)
+        out.append(env * tone * 0.4 + hit)
+    return out
+
+
+def right(seconds=1.6):
+    # Dogru: yumusak, yukselen iki nota (la - mi). Sinus, yavas atak.
+    out = []
+    for i in range(int(RATE * seconds)):
+        t = i / RATE
+        s = 0.0
+        for start, freq in ((0.0, 440.0), (0.22, 659.25)):
+            u = t - start
+            if u >= 0:
+                env = min(1.0, u / 0.03) * math.exp(-3.2 * u)
+                s += env * (math.sin(2 * math.pi * freq * u) + 0.25 * math.sin(2 * math.pi * 2 * freq * u))
+        out.append(s)
+    return out
+
+
+def breath(seconds=5.0):
+    # Ensede nefes: iki yavas, hirilti gibi nefes alis-veris. Bant 300-1500 Hz civari gurultu.
+    rnd = random.Random(5)
+    out = []
+    lp = 0.0
+    hp = 0.0
+    prev = 0.0
+    for i in range(int(RATE * seconds)):
+        t = i / RATE
+        cycle = (t % 2.5) / 2.5
+        # Nefes al (kisa, ince) - ver (uzun, kalin).
+        if cycle < 0.35:
+            env = math.sin(math.pi * cycle / 0.35) ** 2 * 0.55
+            cut = 0.22
+        elif cycle < 0.45:
+            env = 0.0
+            cut = 0.15
+        else:
+            env = math.sin(math.pi * (cycle - 0.45) / 0.55) ** 1.5
+            cut = 0.12
+        white = rnd.uniform(-1, 1)
+        lp += cut * (white - lp)
+        hp = 0.96 * (hp + lp - prev)
+        prev = lp
+        rasp = 1.0 + 0.35 * math.sin(2 * math.pi * 31 * t)
+        fade = min(1.0, t / 0.2) * min(1.0, (seconds - t) / 0.3)
+        out.append(hp * env * rasp * fade)
+    return out
+
+
 write("S_Music_Loop", music_loop())
 write("S_Footstep", footstep())
 write("S_Heartbeat_Loop", heartbeat())
 write("S_Bell", bell())
 write("S_Snuff", snuff())
+write("S_Wrong", wrong())
+write("S_Right", right())
+write("S_Breath", breath())

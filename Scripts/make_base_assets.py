@@ -56,7 +56,7 @@ def import_placeholder_audio():
     src = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()) + "PlaceholderAudio/"
     dest = "/Game/Sofra/Audio/Placeholder"
     tasks = []
-    names = ["S_Music_Loop", "S_Bell", "S_Snuff", "S_Footstep", "S_Heartbeat_Loop"]
+    names = ["S_Music_Loop", "S_Bell", "S_Snuff", "S_Footstep", "S_Heartbeat_Loop", "S_Wrong", "S_Right", "S_Breath"]
     for name in names:
         wav = src + name + ".wav"
         if not os.path.exists(wav):

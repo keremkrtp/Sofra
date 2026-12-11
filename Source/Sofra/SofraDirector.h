@@ -9,6 +9,7 @@ class ASofraGuest;
 class ASofraCandle;
 class ASofraInteractable;
 class ASofraMasked;
+class ASofraPlayerPawn;
 class UAudioComponent;
 class USoundAttenuation;
 class USoundBase;
@@ -55,15 +56,23 @@ public:
 
 	/** Corba servisi basladiktan kac saniye sonra yasli ilk kasigi alir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float ElderTime = 14.5f;
+	float ElderTime = 17.f;
 
 	/** Maskeli servisi basladiktan kac saniye sonra misafirler basini eger. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float MaskedBowTime = 4.f;
+	float MaskedBowTime = 4.5f;
+
+	/** Baslar egilmeden kac saniye once yandaki misafirler oyuncuya doner ("simdi beni izle"). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float MaskedOmenLead = 2.f;
 
 	/** Baslar egildikten kac saniye sonra maskeli kapida belirir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float MaskedEnterDelay = 2.5f;
+	float MaskedEnterDelay = 4.f;
+
+	/** Ihlalden sonra yandaki misafirler dogrusunu kac saniye gosterir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float HintDuration = 3.2f;
 
 	/** Tuz servisi basladiktan kac saniye sonra tuzluk dolasmaya baslar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
@@ -109,17 +118,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
 	float WarningDelay = 0.7f;
 
-	/** Bakis maskeliye bu aci icindeyse (derece) bakiyor sayilir. */
+	/** Maskeli icerideyken bakis bu acidan (derece, eksi: asagi) yukaridaysa bas kalkmis sayilir. Tabak yaklasik -30. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
-	float LookConeDegrees = 18.f;
+	float HeadDownPitch = -20.f;
 
-	/** Bu aci icindeyse yandaki misafir uyarir. */
+	/** Bas kalkinca yandaki hemen uyarir; bu kadar saniye icinde inmezse ihlal. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
-	float WarnConeDegrees = 32.f;
-
-	/** Maskeliye kac saniye bakilirsa ihlal olur. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
-	float LookGrace = 0.4f;
+	float HeadUpGrace = 2.f;
 
 	/** Maskeli bir muma bu mesafeden yakinsa mum kisilir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
@@ -145,6 +150,18 @@ public:
 	/** Maskeli icerideyken calan kalp atisi dongusu. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
 	TObjectPtr<USoundBase> HeartbeatSound;
+
+	/** Kural bozulunca calan sert ses. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TObjectPtr<USoundBase> WrongSound;
+
+	/** Servis dogru tamamlaninca calan yumusak ses. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TObjectPtr<USoundBase> RightSound;
+
+	/** Maskeli ensedeyken duyulan nefes (mono: konumdan calinir). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TObjectPtr<USoundBase> BreathSound;
 
 	/** Oyuncu bir eylem yapti. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
@@ -172,6 +189,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	int32 GetCandlesLeft() const;
 
+	// HUD icin: ihlal kizarmasi, maskeli kararmasi, servis arasi kararma (0-1).
+	float GetHurt() const { return Hurt; }
+	float GetDread() const { return Dread; }
+	float GetFade() const { return Fade; }
+
+	/** Su an tiklamak bir sey yapar mi (nisangah halka olur). */
+	bool WantsRing(const ASofraInteractable* Focus) const;
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -193,6 +218,7 @@ private:
 	void ResetCandleDim();
 	void StartHeartbeat();
 	void StopHeartbeat();
+	void MaskedOmen();
 	void GuestsBow();
 	void MaskedEnters();
 	void TickMasked(float DeltaSeconds);
@@ -204,6 +230,15 @@ private:
 	void StopWarning();
 	ASofraGuest* FindNeighbor() const;
 	ASofraGuest* FindElder() const;
+
+	// Geri bildirim: ihlalden sonra yandakiler dogrusunu gosterir, dogru yapinca onaylar.
+	void ShowHint();
+	void HintStep();
+	void EndHint();
+	void RestoreWatch(ASofraGuest* Guest);
+	void ReleaseHandsLater(ASofraGuest* Guest, float Seconds);
+	void TickHands();
+	ASofraPlayerPawn* GetPawn() const;
 	ASofraInteractable* FindItem(FName ItemId) const;
 	void StartMusic();
 	void StopMusic();
@@ -280,6 +315,29 @@ private:
 	/** Her misafirin kadehi ("Service.Goblet" etiketli en yakin esya). */
 	TMap<TWeakObjectPtr<ASofraGuest>, TWeakObjectPtr<AActor>> GuestGoblets;
 
+	/** "Sofra.Bell" etiketli aktor: yasli onu eliyle calar, misafirler isaret eder. */
+	TWeakObjectPtr<AActor> BellActor;
+
+	// Tuzlugun elden ele gecisi: veren sag eliyle uzatir, alan sol eliyle alir.
+	TWeakObjectPtr<ASofraGuest> SaltGiver;
+	TWeakObjectPtr<ASofraGuest> SaltTaker;
+	float SaltHopStart = 0.f;
+	bool bSaltOffering = false;
+
+	/** Kadehler misafirlerin sag elinde (kaldirma ve dokme sirasinda). */
+	bool bGobletHands = false;
+
+	TArray<TWeakObjectPtr<ASofraGuest>> HintGuests;
+	int32 HintPhase = 0;
+
+	float Hurt = 0.f;
+	float Dread = 0.f;
+	float DreadTarget = 0.f;
+	float Fade = 1.f;
+	float FadeTarget = 0.f;
+	int32 MaskedStrikes = 0;
+	bool bBreathPlayed = false;
+
 	TWeakObjectPtr<ASofraInteractable> Held;
 	float HeldSince = 0.f;
 	FVector SaltOfferSpot = FVector::ZeroVector;
@@ -309,8 +367,11 @@ private:
 	FTimerHandle DemoTimer;
 	FTimerHandle SeqTimer;
 	FTimerHandle DutyTimer;
+	FTimerHandle HintTimer;
+	FTimerHandle BellHandTimer;
 
 	FTimerHandle TestTimer;
 	int32 TestStep = 0;
+	int32 TestSub = 0;
 	float TestStepTime = 0.f;
 };

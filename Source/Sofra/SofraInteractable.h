@@ -5,6 +5,7 @@
 #include "SofraTypes.h"
 #include "SofraInteractable.generated.h"
 
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
 /** Masada oyuncunun etkilesebildigi nesne (ekmek, kadeh, tuzluk...). */
@@ -42,6 +43,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
 	FLinearColor GrayboxColor = FLinearColor(0.45f, 0.27f, 0.1f);
 
+	/** Bakilmiyorken hafif isima: oyuncunun kendi nesnesi digerlerinden ayrilsin. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
+	float IdleGlow = 0.3f;
+
+	/** Bakilirken isimanin nabiz araligi. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
+	float FocusGlowMin = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
+	float FocusGlowMax = 7.f;
+
 	/** Yenildi/icildi: gizle ve etkilesimi kapat. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void Consume();
@@ -49,5 +61,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void Restore();
 
+	/** Oyuncu bakiyor: nesne nabiz gibi parlar ("buna tiklanir"). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetHighlighted(bool bInHighlighted);
+
+	UFUNCTION(BlueprintPure, Category = "Sofra")
+	bool IsHighlighted() const { return bHighlighted; }
+
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> Material;
+
+	bool bHighlighted = false;
 };

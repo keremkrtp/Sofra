@@ -6,7 +6,27 @@
 
 class UStaticMeshComponent;
 
-/** Sofradaki misafir. Kafasi kodla doner; govde animasyonu sonra eklenecek. */
+/** Elin durabilecegi hazir yerler (misafire gore). */
+enum class ESofraHandPose : uint8
+{
+	Table,     // masanin kenarinda, bekliyor
+	Lap,       // kucakta (bas egikken)
+	Plate,     // tabagin ustunde
+	Mouth,     // agizda
+	Center,    // gogus onunde, iki el bir arada
+	Raise,     // havada (kadeh kaldirma, can sallama)
+	PourSide   // yana uzanmis (kadehi yere dokme)
+};
+
+/** Yerken sag elde ne var. */
+enum class ESofraEatStyle : uint8
+{
+	None,
+	Bread,
+	Spoon
+};
+
+/** Sofradaki misafir. Kafasi ve elleri kodla oynar; gercek rig gelince ayni cagrilar animasyon surer. */
 UCLASS()
 class SOFRA_API ASofraGuest : public AActor
 {
@@ -37,6 +57,27 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> EyeRight;
 
+	/** Eller ve kollar: ayri aktor degil, misafirin bileseni. Golge atmazlar. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> HandLeft;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> HandRight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> ArmLeft;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> ArmRight;
+
+	/** Sag eldeki lokma ya da kasik. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> HandProp;
+
+	/** Kadehten yere dokulen sarap. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> PourStream;
+
 	/** Masanin basindaki yasli mi? */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	bool bElder = false;
@@ -55,14 +96,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
 	bool bGrayboxColors = true;
 
-	/** Kafayi oyuncunun kamerasina cevir / birak. */
+	/** Kafayi oyuncunun kamerasina cevir / birak. Bakarken eller oldugu yerde donar. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void SetStaring(bool bInStaring);
 
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void SetEating(bool bInEating);
 
-	/** Basini one eg (maskeli iceri girince). */
+	/** Basini one eg, ellerini kucagina cek (maskeli iceri girince). */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void SetBowing(bool bInBowing);
 
@@ -73,16 +114,61 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsStaring() const { return bStaring; }
 
+	/** Oyuncuya donup kisa bir bas egme: onay. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void Nod();
+
+	/** Yeme dongusunu bastan baslat: el once tabaga, sonra agza gider. Period: bir lokmanin suresi (sn). */
+	void RestartEat(float Period);
+
+	/** Oldugu gibi don (yakalanan misafir): eller havada kalir. */
+	void SetFrozen(bool bInFrozen) { bFrozen = bInFrozen; }
+
+	void SetEatStyle(ESofraEatStyle Style);
+
+	/** Eli hazir bir yere gotur. Wobble: sallama genligi (cm). */
+	void SetHandPose(bool bRight, ESofraHandPose Pose, float Speed = 7.f, float Wobble = 0.f);
+
+	/** Eli dunyadaki bir noktaya uzat (kol boyu kadar). Isaret etmek, uzatmak, almak icin. */
+	void SetHandWorld(bool bRight, const FVector& WorldTarget, float Speed = 7.f, float Wobble = 0.f);
+
+	/** Eli serbest birak: beklerken masaya, yerken tabak-agiz arasina, bas egikken kucaga doner. */
+	void ReleaseHand(bool bRight);
+	void ReleaseHands();
+
+	FVector GetHandLocation(bool bRight) const;
+
+	/** Sag el yandayken yere sarap akar. */
+	void SetPouring(bool bInPouring) { bPouring = bInPouring; }
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	struct FHandState
+	{
+		FVector Local = FVector::ZeroVector;
+		FVector Target = FVector::ZeroVector;
+		bool bScripted = false;
+		bool bWorld = false;
+		float Speed = 7.f;
+		float Wobble = 0.f;
+	};
+
+	FVector PoseLocation(bool bRight, ESofraHandPose Pose) const;
+	void TickHands(float DeltaSeconds);
+
 	bool bStaring = false;
 	bool bEating = false;
 	bool bBowing = false;
+	bool bFrozen = false;
+	bool bPouring = false;
 	TWeakObjectPtr<AActor> WatchTarget;
 	float WatchSpeed = 4.f;
 	float WatchHeight = 120.f;
 	float EatPhase = 0.f;
-	float EatRate = 1.f;
+	float EatPeriod = 2.6f;
+	float NodLeft = 0.f;
+	ESofraEatStyle EatStyle = ESofraEatStyle::None;
+	FHandState Hands[2];
 };

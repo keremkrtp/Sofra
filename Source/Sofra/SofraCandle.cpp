@@ -3,7 +3,13 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	const float SmokeSeconds = 1.6f;
+}
 
 ASofraCandle::ASofraCandle()
 {
@@ -49,7 +55,7 @@ void ASofraCandle::OnConstruction(const FTransform& Transform)
 	if (bGrayboxColors)
 	{
 		SofraGraybox::Paint(Wax, FLinearColor(0.75f, 0.68f, 0.5f));
-		SofraGraybox::Paint(Flame, FLinearColor(1.f, 0.55f, 0.15f), 40.f);
+		FlameMaterial = SofraGraybox::Paint(Flame, FLinearColor(1.f, 0.55f, 0.15f), 40.f);
 	}
 	Light->SetIntensity(BaseIntensity);
 	Light->SetCastShadows(bCastShadows);
@@ -60,6 +66,18 @@ void ASofraCandle::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!bLit)
 	{
+		// Sonen fitilden gri bir duman yukselir: mumun az once sondugu gorulsun.
+		if (SmokeLeft > 0.f)
+		{
+			SmokeLeft -= DeltaSeconds;
+			const float Alpha = 1.f - FMath::Max(SmokeLeft, 0.f) / SmokeSeconds;
+			Flame->SetRelativeLocation(FVector(2.f * FMath::Sin(Alpha * 9.f), 0.f, 19.f + 26.f * Alpha));
+			Flame->SetRelativeScale3D(FVector(0.02f, 0.02f, 0.05f + 0.16f * Alpha) * (1.f - 0.6f * Alpha));
+			if (SmokeLeft <= 0.f)
+			{
+				Flame->SetVisibility(false);
+			}
+		}
 		return;
 	}
 	const float T = GetWorld()->GetTimeSeconds() + FlickerSeed;
@@ -71,15 +89,37 @@ void ASofraCandle::Tick(float DeltaSeconds)
 
 void ASofraCandle::Extinguish()
 {
+	if (!bLit)
+	{
+		return;
+	}
 	bLit = false;
 	Light->SetVisibility(false);
-	Flame->SetVisibility(false);
+	if (FlameMaterial)
+	{
+		// Alev yerine duman: ayni sekil, gri ve isimasiz.
+		FlameMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.35f, 0.35f, 0.38f));
+		FlameMaterial->SetScalarParameterValue(TEXT("Emissive"), 0.6f);
+		SmokeLeft = SmokeSeconds;
+	}
+	else
+	{
+		Flame->SetVisibility(false);
+	}
 }
 
 void ASofraCandle::Relight()
 {
 	bLit = true;
 	Dim = 1.f;
+	SmokeLeft = 0.f;
+	if (FlameMaterial)
+	{
+		FlameMaterial->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.f, 0.55f, 0.15f));
+		FlameMaterial->SetScalarParameterValue(TEXT("Emissive"), 40.f);
+	}
+	Flame->SetRelativeLocation(FVector(0.f, 0.f, 18.5f));
+	Flame->SetRelativeScale3D(FVector(0.022f, 0.022f, 0.04f));
 	Light->SetVisibility(true);
 	Flame->SetVisibility(true);
 }

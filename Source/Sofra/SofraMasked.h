@@ -9,7 +9,8 @@ class UStaticMeshComponent;
 
 /**
  * Maskeli: ucuncu serviste odaya girer, masanin etrafini dolasir ve cikar.
- * Ona bakmak yasak. Yonetmen yurutur; kendi basina bir sey yapmaz.
+ * O icerideyken herkes basini eger. Oyuncunun ensesinde durur, omzunun ustunden masaya elini koyar.
+ * Yonetmen yurutur; kendi basina bir sey yapmaz.
  */
 UCLASS()
 class SOFRA_API ASofraMasked : public AActor
@@ -37,6 +38,13 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> EyeRight;
 
+	/** Uzun kol ve soluk el: oyuncu basi egikken gorus alanina girer. Golge atmaz. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> Hand;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> Arm;
+
 	/** Golgesiz, cok los soguk isik: karanlik odada siluet okunsun diye. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UPointLightComponent> Glow;
@@ -50,7 +58,15 @@ public:
 	TArray<int32> PauseAt;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
-	float PauseSeconds = 3.2f;
+	float PauseSeconds = 5.5f;
+
+	/** Bu sira numarali noktada (oyuncunun ensesi) beklerken elini masaya uzatir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	int32 ReachAt = 3;
+
+	/** Elin kondugu yer (dunya). Yonetmen oyuncunun tabaginin yanina ayarlar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	FVector HandTarget = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	float WalkSpeed = 110.f;
@@ -86,6 +102,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	FVector GetGazePoint() const;
 
+	/** Oyuncunun ensesinde bekliyor mu (el masada). */
+	UFUNCTION(BlueprintPure, Category = "Sofra")
+	bool IsReaching() const { return State == EState::Walking && bAtReach && PauseLeft > 0.f; }
+
+	/** Her ihlalde: daha hizli yurur, ensede daha uzun bekler, bekledigi yer oyuncuya yaklasir. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void ComeCloser(const FVector& PlayerLocation);
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -95,8 +119,16 @@ private:
 
 	void EnsurePath();
 	void FaceCamera(float DeltaSeconds);
+	void TickHand(float DeltaSeconds);
 
 	TArray<FVector> WorldPath;
+	/** Yolun ve hizin ilk hali: her servis basinda buna donulur. */
+	TArray<FVector> BasePath;
+	float BaseWalkSpeed = 0.f;
+	float BasePauseSeconds = 0.f;
+	float PauseElapsed = 0.f;
+	float ReachAlpha = 0.f;
+	bool bAtReach = false;
 	EState State = EState::Idle;
 	int32 Index = 0;
 	float PauseLeft = 0.f;

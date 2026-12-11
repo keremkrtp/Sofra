@@ -60,7 +60,12 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> FlameMaterial;
+
 	bool bLit = true;
 	float FlickerSeed = 0.f;
 	float Dim = 1.f;
+	/** Sondukten sonra fitilden yukselen duman icin sayac (sn). */
+	float SmokeLeft = 0.f;
 };

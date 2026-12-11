@@ -14,6 +14,7 @@ ASofraMasked::ASofraMasked()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 
 	// Orijin zeminde, +X baktigi yon. Misafirlerden belirgin sekilde uzun.
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
@@ -58,6 +59,24 @@ ASofraMasked::ASofraMasked()
 	EyeRight->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	EyeRight->SetCastShadow(false);
 
+	// El ve kol dunya konumuyla surulur (TickHand).
+	auto MakePart = [this](const TCHAR* Name, UStaticMesh* MeshAsset)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(FName(Name));
+		Part->SetupAttachment(Root);
+		Part->SetStaticMesh(MeshAsset);
+		Part->SetUsingAbsoluteLocation(true);
+		Part->SetUsingAbsoluteRotation(true);
+		Part->SetUsingAbsoluteScale(true);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->SetVisibility(false);
+		return Part;
+	};
+	Hand = MakePart(TEXT("Hand"), SphereMesh.Object);
+	Hand->SetWorldScale3D(FVector(0.26f, 0.13f, 0.05f));
+	Arm = MakePart(TEXT("Arm"), CylinderMesh.Object);
+
 	Glow = CreateDefaultSubobject<UPointLightComponent>(TEXT("Glow"));
 	Glow->SetupAttachment(Root);
 	Glow->SetRelativeLocation(FVector(70.f, 0.f, 150.f));
@@ -80,6 +99,9 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(Mask, FLinearColor(0.85f, 0.82f, 0.74f), 0.6f, 0.5f);
 		SofraGraybox::Paint(EyeLeft, FLinearColor::Black);
 		SofraGraybox::Paint(EyeRight, FLinearColor::Black);
+		// El maske gibi kemik rengi ve hafif isir: los masada hemen secilsin.
+		SofraGraybox::Paint(Hand, FLinearColor(0.85f, 0.82f, 0.74f), 0.9f, 0.5f);
+		SofraGraybox::Paint(Arm, Robe);
 	}
 }
 
@@ -95,14 +117,19 @@ void ASofraMasked::BeginPlay()
 
 void ASofraMasked::EnsurePath()
 {
-	if (WorldPath.Num() > 0)
+	if (BasePath.Num() == 0)
 	{
-		return;
+		const FTransform Start = GetActorTransform();
+		for (const FVector& Point : Path)
+		{
+			BasePath.Add(Start.TransformPosition(Point));
+		}
+		BaseWalkSpeed = WalkSpeed;
+		BasePauseSeconds = PauseSeconds;
 	}
-	const FTransform Start = GetActorTransform();
-	for (const FVector& Point : Path)
+	if (WorldPath.Num() == 0)
 	{
-		WorldPath.Add(Start.TransformPosition(Point));
+		WorldPath = BasePath;
 	}
 }
 
@@ -121,6 +148,8 @@ void ASofraMasked::BeginWalk()
 	Index = 1;
 	PauseLeft = 0.f;
 	bHalted = false;
+	bAtReach = false;
+	ReachAlpha = 0.f;
 	State = EState::Walking;
 	SetActorHiddenInGame(false);
 }
@@ -128,11 +157,59 @@ void ASofraMasked::BeginWalk()
 void ASofraMasked::ResetWalk()
 {
 	EnsurePath();
+	// Ihlallerle degisen yol ve hiz ilk haline doner.
+	WorldPath = BasePath;
+	WalkSpeed = BaseWalkSpeed;
+	PauseSeconds = BasePauseSeconds;
 	State = EState::Idle;
 	Index = 0;
 	PauseLeft = 0.f;
 	bHalted = false;
+	bAtReach = false;
+	ReachAlpha = 0.f;
+	Hand->SetVisibility(false);
+	Arm->SetVisibility(false);
 	SetActorHiddenInGame(true);
+}
+
+void ASofraMasked::ComeCloser(const FVector& PlayerLocation)
+{
+	WalkSpeed *= 1.3f;
+	PauseSeconds += 1.5f;
+	if (WorldPath.IsValidIndex(ReachAt))
+	{
+		// Ensede durdugu yer her seferinde oyuncuya biraz daha yakin (en fazla 45 cm kalana kadar).
+		FVector ToPlayer = PlayerLocation - WorldPath[ReachAt];
+		ToPlayer.Z = 0.f;
+		const float Step = FMath::Min(22.f, ToPlayer.Size() - 45.f);
+		if (Step > 0.f)
+		{
+			WorldPath[ReachAt] += ToPlayer.GetSafeNormal() * Step;
+		}
+	}
+}
+
+void ASofraMasked::TickHand(float DeltaSeconds)
+{
+	// Ensede beklerken: bir saniye sonra el omzun ustunden masaya iner, gitmeden once geri cekilir.
+	const bool bWant = State == EState::Walking && bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f;
+	ReachAlpha = FMath::FInterpConstantTo(ReachAlpha, bWant ? 1.f : 0.f, DeltaSeconds, bWant ? 0.8f : 1.1f);
+	const bool bShow = ReachAlpha > 0.01f && State == EState::Walking;
+	Hand->SetVisibility(bShow);
+	Arm->SetVisibility(bShow);
+	if (!bShow)
+	{
+		return;
+	}
+	const FVector Shoulder = GetActorLocation() + FVector(0.f, 0.f, 152.f);
+	const FVector Rest = Shoulder + FVector(0.f, 0.f, -35.f);
+	const FVector At = FMath::Lerp(Rest, HandTarget, FMath::SmoothStep(0.f, 1.f, ReachAlpha));
+	FVector Flat = At - Shoulder;
+	Flat.Z = 0.f;
+	Hand->SetWorldLocationAndRotation(At, FRotator(0.f, Flat.Rotation().Yaw, 0.f));
+	const FVector Delta = At - Shoulder;
+	Arm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+	Arm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
 }
 
 void ASofraMasked::SetHalted(bool bInHalted)
@@ -157,6 +234,7 @@ void ASofraMasked::FaceCamera(float DeltaSeconds)
 void ASofraMasked::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickHand(DeltaSeconds);
 	if (State != EState::Walking)
 	{
 		return;
@@ -169,9 +247,11 @@ void ASofraMasked::Tick(float DeltaSeconds)
 	if (PauseLeft > 0.f)
 	{
 		PauseLeft -= DeltaSeconds;
+		PauseElapsed += DeltaSeconds;
 		FaceCamera(DeltaSeconds);
 		return;
 	}
+	bAtReach = false;
 
 	const FVector Location = GetActorLocation();
 	const FVector Goal = WorldPath[Index];
@@ -186,6 +266,8 @@ void ASofraMasked::Tick(float DeltaSeconds)
 		if (PauseAt.Contains(Index))
 		{
 			PauseLeft = PauseSeconds;
+			PauseElapsed = 0.f;
+			bAtReach = Index == ReachAt;
 		}
 		++Index;
 		if (Index >= WorldPath.Num())
