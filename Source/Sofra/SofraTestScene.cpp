@@ -12,6 +12,15 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
 
 namespace
 {
@@ -163,8 +172,55 @@ namespace
 		Goblet->Tags.Add(TEXT("Service.Goblet"));
 	}
 
+	/** Modelin materyal ornegi: mum isiginda cok parlak ya da karanlik kalanlara renk carpani ve kendinden isima. */
+	UMaterialInstanceDynamic* Tune(AStaticMeshActor* Actor, const FLinearColor& Tint, float Emissive = 0.f)
+	{
+		UStaticMeshComponent* Comp = Actor ? Actor->GetStaticMeshComponent() : nullptr;
+		UMaterialInstanceDynamic* Material = Comp ? Comp->CreateDynamicMaterialInstance(0) : nullptr;
+		if (Material)
+		{
+			Material->SetVectorParameterValue(TEXT("Tint"), Tint);
+			Material->SetScalarParameterValue(TEXT("Emissive"), Emissive);
+		}
+		return Material;
+	}
+
+	/**
+	 * Duvar susleri mumlardan uzak (5 m) oldugu icin hafifce kendinden isir; bu isima yanan mum oranini izler:
+	 * mumlar sonunce duvar da kararir (yoksa karanlikta parlayan tablo gibi kalir).
+	 */
+	void StartWallGlow(UWorld* World, const TArray<TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, float>>& Items)
+	{
+		const TSharedRef<float> Level = MakeShared<float>(1.f);
+		FTimerHandle Handle;
+		World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(World, [World, Items, Level]()
+		{
+			int32 Lit = 0;
+			int32 Total = 0;
+			for (TActorIterator<ASofraCandle> It(World); It; ++It)
+			{
+				++Total;
+				if (It->IsLit()) { ++Lit; }
+			}
+			const float Want = Total > 0 ? float(Lit) / float(Total) : 1.f;
+			*Level = FMath::FInterpTo(*Level, Want, 0.1f, 3.f);
+			for (const TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, float>& Item : Items)
+			{
+				if (Item.Key.IsValid()) { Item.Key->SetScalarParameterValue(TEXT("Emissive"), Item.Value * *Level); }
+			}
+		}), 0.1f, true);
+	}
+
+	/** Sandalye: oturanin 12 cm gerisinde, arkaligi govdenin arkasinda gorunsun. Modelin onu +X. */
+	void PlaceChair(UWorld* World, const FVector2D& At, float Yaw)
+	{
+		const FVector Back = FRotator(0.f, Yaw, 0.f).Vector() * -12.f;
+		Model(World, TEXT("Sandalye"), FVector(At.X, At.Y, 0.f) + Back, EFit::Height, 95.f, FRotator(0.f, Yaw, 0.f));
+	}
+
 	void PlaceGuest(UWorld* World, const FVector2D& At, float Yaw, bool bElder)
 	{
+		PlaceChair(World, At, Yaw);
 		ASofraGuest* Guest = SpawnDeferred<ASofraGuest>(World, FVector(At.X, At.Y, 0.f), Yaw);
 		Guest->bElder = bElder;
 		Guest->FinishSpawning(FTransform(FRotator(0.f, Yaw, 0.f), FVector(At.X, At.Y, 0.f)));
@@ -183,6 +239,56 @@ namespace
 		{
 			// Samdan ayagi.
 			Shape(World, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(At.X, At.Y, TableTop + Height * 0.5f), FVector(0.03f, 0.03f, Height / 100.f), FLinearColor(0.25f, 0.18f, 0.06f), 0.35f);
+		}
+	}
+}
+
+namespace
+{
+	/**
+	 * -SofraModelShots: modelleri yakindan goruntuler (Saved/Shots/m*.png) ve cikar. Yalniz otomatik kontrol icin;
+	 * oyunu oynamaz. Kamera bir adimda tasinir, goruntu sonraki adimda istenir (ayni karede ikisi olmaz).
+	 */
+	void StartModelShots(UWorld* World)
+	{
+		struct FShot { const TCHAR* Name; FVector From; FVector At; };
+		static const FShot Shots[] = {
+			{ TEXT("m1_misafir.png"), FVector(-15.f, 5.f, 128.f), FVector(5.f, 108.f, 112.f) },
+			{ TEXT("m2_yasli.png"), FVector(100.f, 12.f, 132.f), FVector(228.f, 0.f, 124.f) },
+			{ TEXT("m3_sandalye.png"), FVector(-150.f, 280.f, 120.f), FVector(-95.f, 108.f, 60.f) },
+			{ TEXT("m4_duvar.png"), FVector(360.f, 70.f, 150.f), FVector(690.f, 70.f, 140.f) },
+			{ TEXT("m5_maskeli.png"), FVector(120.f, 40.f, 150.f), FVector(120.f, 240.f, 130.f) },
+			{ TEXT("m6_sofra.png"), FVector(5.f, -30.f, 175.f), FVector(5.f, 25.f, 75.f) },
+			{ TEXT("m7_oyuncu.png"), FVector(-225.f, 0.f, 118.f), FVector(-150.f, 0.f, 75.f) },
+			{ TEXT("m8_karsi.png"), FVector(-225.f, 0.f, 118.f), FVector(228.f, 40.f, 125.f) },
+		};
+		const int32 Count = UE_ARRAY_COUNT(Shots);
+		ACameraActor* Camera = World->SpawnActor<ACameraActor>(FVector(0.f, 0.f, 150.f), FRotator::ZeroRotator);
+		Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+		Camera->GetCameraComponent()->SetFieldOfView(70.f);
+		for (int32 Index = 0; Index <= Count; ++Index)
+		{
+			FTimerHandle MoveHandle;
+			World->GetTimerManager().SetTimer(MoveHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, Camera, Index, Count]()
+			{
+				if (Index >= Count) { FPlatformMisc::RequestExit(false); return; }
+				for (TActorIterator<ASofraMasked> It(World); It; ++It)
+				{
+					// Maskeli servis disinda gizli: goruntu icin mumlarin yanina, masaya donuk konur.
+					It->SetActorHiddenInGame(false);
+					It->SetActorLocationAndRotation(FVector(120.f, 240.f, 0.f), FRotator(0.f, -90.f, 0.f));
+				}
+				Camera->SetActorLocationAndRotation(Shots[Index].From, (Shots[Index].At - Shots[Index].From).Rotation());
+				if (APlayerController* PC = World->GetFirstPlayerController()) { PC->SetViewTarget(Camera); }
+			}), 14.f + Index * 2.f, false);
+			if (Index < Count)
+			{
+				FTimerHandle ShotHandle;
+				World->GetTimerManager().SetTimer(ShotHandle, FTimerDelegate::CreateWeakLambda(Camera, [Index]()
+				{
+					FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Shots[Index].Name, false, false);
+				}), 15.4f + Index * 2.f, false);
+			}
 		}
 	}
 }
@@ -209,7 +315,10 @@ void SofraTestScene::Build(UWorld* World)
 
 	// Masa: X boyunca uzun. Oyuncu -X ucunda, yasli +X ucunda.
 	// Model Y boyunca uzun gelir: 90 derece dondurulur ve graybox masanin olcusune (370 x 130 x 75) esnetilir.
-	const bool bTableModel = ModelStretch(World, TEXT("Masa"), FVector::ZeroVector, 90.f, FVector(130.f, 370.f, TableTop), true) != nullptr;
+	AStaticMeshActor* TableModel = ModelStretch(World, TEXT("Masa"), FVector::ZeroVector, 90.f, FVector(130.f, 370.f, TableTop), true);
+	const bool bTableModel = TableModel != nullptr;
+	// Acik renk tahta mumlarin dibinde patliyor: koyulastir.
+	Tune(TableModel, FLinearColor(0.5f, 0.44f, 0.4f));
 	if (!bTableModel) { Box(World, FVector(0.f, 0.f, TableTop - 3.f), FVector(3.7f, 1.3f, 0.06f), Wood); }
 	for (const float X : { -165.f, 165.f })
 	{
@@ -316,7 +425,22 @@ void SofraTestScene::Build(UWorld* World)
 	}
 
 	// Kapi (yaslinin arkasindaki duvarda, yana kacik) ve maskelinin yolu.
-	Box(World, FVector(688.f, 330.f, 110.f), FVector(0.1f, 1.1f, 2.2f), FLinearColor(0.05f, 0.025f, 0.012f));
+	// Modellerin on yuzu +X'e bakar: +X duvarindakiler odaya donsun diye 180 derece cevrilir.
+	const FRotator FaceRoom(0.f, 180.f, 0.f);
+	// Duvar mumlardan uzak (5 m): golge atan isik eklemek yerine modeller hafifce kendinden isir.
+	AStaticMeshActor* Door = Model(World, TEXT("Kapi"), FVector(681.f, 330.f, 0.f), EFit::Height, 230.f, FaceRoom);
+	TArray<TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, float>> WallGlow;
+	WallGlow.Emplace(Tune(Door, FLinearColor::White, 0.8f), 0.8f);
+	if (!Door)
+	{
+		Box(World, FVector(688.f, 330.f, 110.f), FVector(0.1f, 1.1f, 2.2f), FLinearColor(0.05f, 0.025f, 0.012f));
+	}
+	// Duvar susleri: yaslinin arkasinda kilim, yaninda sini.
+	WallGlow.Emplace(Tune(Model(World, TEXT("Kilim"), FVector(686.f, 0.f, 172.f), EFit::Height, 170.f, FaceRoom, false, true), FLinearColor::White, 0.9f), 0.9f);
+	WallGlow.Emplace(Tune(Model(World, TEXT("Sini"), FVector(684.f, -175.f, 180.f), EFit::Longest, 60.f, FaceRoom, false, true), FLinearColor::White, 1.f), 1.f);
+	StartWallGlow(World, WallGlow);
+	// Oyuncunun sandalyesi (goz hizasi -225'te; arkalik gozun altinda ve gerisinde kalir).
+	PlaceChair(World, FVector2D(-228.f, 0.f), 0.f);
 	{
 		ASofraMasked* Masked = SpawnDeferred<ASofraMasked>(World, FVector::ZeroVector);
 		Masked->Path = {
@@ -357,4 +481,9 @@ void SofraTestScene::Build(UWorld* World)
 	}
 
 	World->SpawnActor<ASofraDirector>(FVector::ZeroVector, FRotator::ZeroRotator);
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("SofraModelShots")))
+	{
+		StartModelShots(World);
+	}
 }

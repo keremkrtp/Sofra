@@ -98,12 +98,14 @@ namespace SofraModels
 		if (!Solve(Mesh, Mode, TargetCm, Rotation, Scale, Offset, bCenter)) { return nullptr; }
 		const USceneComponent* Parent = Comp->GetAttachParent();
 		const FVector ParentScale = Parent ? Parent->GetComponentScale() : FVector::OneVector;
+		// Onceden boyanmis (duz renk) bilesende eski materyal kalmasin: modelin kendi materyali kullanilir.
+		Comp->EmptyOverrideMaterials();
 		Comp->SetStaticMesh(Mesh);
 		Comp->SetUsingAbsoluteScale(true);
 		Comp->SetRelativeScale3D(FVector(Scale));
 		Comp->SetRelativeRotation(Rotation);
 		Comp->SetRelativeLocation((Base + Offset) / ParentScale);
-		return Comp->CreateDynamicMaterialInstance(0);
+		return Comp->CreateDynamicMaterialInstance(0, Mesh->GetMaterial(0));
 	}
 
 	void LogLoaded()

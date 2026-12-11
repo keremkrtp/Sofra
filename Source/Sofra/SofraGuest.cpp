@@ -110,6 +110,32 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(ArmLeft, Sleeve);
 		SofraGraybox::Paint(ArmRight, Sleeve);
 		SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
+
+		// Gercek maske: HeadPivot'a bagli, kafayla birlikte doner. Goz delikleri modelde var; kure gozler gizlenir.
+		// Kafa kuresi graybox'ta iri (30 cm): maskeler MODELLER.md olcusunden biraz buyuk tutulur.
+		bool bMaskModel = false;
+		if (bElder)
+		{
+			// Yasli: kavuk + sarik + yarim maske tek parca; kafayi icine alir.
+			bMaskModel = SofraModels::Fit(Mask, TEXT("Maske_Yasli"), SofraModels::EFit::Height, 42.f, FRotator::ZeroRotator, FVector(1.f, 0.f, -9.f)) != nullptr;
+			if (bMaskModel) { Head->SetRelativeScale3D(FVector(0.2f)); }
+		}
+		else
+		{
+			UMaterialInstanceDynamic* MaskMaterial = SofraModels::Fit(Mask, TEXT("Maske_Misafir"), SofraModels::EFit::Height, 25.f, FRotator::ZeroRotator, FVector(11.f, 0.f, -1.f), true);
+			bMaskModel = MaskMaterial != nullptr;
+			if (bMaskModel)
+			{
+				// Acik renk maske mumun dibinde patliyor: biraz koyulastir.
+				MaskMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.7f, 0.67f, 0.6f));
+				Head->SetRelativeScale3D(FVector(0.25f));
+			}
+		}
+		if (bMaskModel)
+		{
+			EyeLeft->SetVisibility(false);
+			EyeRight->SetVisibility(false);
+		}
 	}
 	SetEatStyle(EatStyle);
 }

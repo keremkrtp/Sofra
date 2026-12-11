@@ -102,6 +102,21 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		// El maske gibi kemik rengi ve hafif isir: los masada hemen secilsin.
 		SofraGraybox::Paint(Hand, FLinearColor(0.85f, 0.82f, 0.74f), 0.9f, 0.5f);
 		SofraGraybox::Paint(Arm, Robe);
+
+		// Govde: A pozunda, statik (rig yok). Uzun gorunsun diye 2 m; kendi kafasi var, kure kafa gizlenir.
+		if (UMaterialInstanceDynamic* BodyMaterial = SofraModels::Fit(Body, TEXT("Maskeli_Govde"), SofraModels::EFit::Height, 200.f))
+		{
+			BodyMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.4f, 0.38f, 0.45f));
+			Head->SetVisibility(false);
+		}
+
+		// Gercek maske: uzun kalkan bicimli, goz yariklari modelde. Karanlikta secilsin diye hafif isir.
+		if (UMaterialInstanceDynamic* MaskMaterial = SofraModels::Fit(Mask, TEXT("Maske_Maskeli"), SofraModels::EFit::Height, 46.f, FRotator::ZeroRotator, FVector(15.f, 0.f, 182.f), true))
+		{
+			MaskMaterial->SetScalarParameterValue(TEXT("Emissive"), 0.5f);
+			EyeLeft->SetVisibility(false);
+			EyeRight->SetVisibility(false);
+		}
 	}
 }
 
