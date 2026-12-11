@@ -1,0 +1,57 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "SofraCandle.generated.h"
+
+class UStaticMeshComponent;
+class UPointLightComponent;
+
+/** Mum. bLifeCandle isaretli olanlar oyuncunun canidir. */
+UCLASS()
+class SOFRA_API ASofraCandle : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ASofraCandle();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<USceneComponent> Root;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> Wax;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> Flame;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UPointLightComponent> Light;
+
+	/** Oyuncunun onundeki uc can mumundan biri mi? */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	bool bLifeCandle = false;
+
+	/** Kandela cinsinden isik siddeti. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	float BaseIntensity = 14.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
+	bool bGrayboxColors = true;
+
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void Extinguish();
+
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void Relight();
+
+	UFUNCTION(BlueprintPure, Category = "Sofra")
+	bool IsLit() const { return bLit; }
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	bool bLit = true;
+	float FlickerSeed = 0.f;
+};
