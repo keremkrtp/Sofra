@@ -22,14 +22,14 @@ Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
 
 ## 1. Kod ve birleştirme (Kerem)
 
-- [ ] Küplerle çalışan ekmek sahnesi: dokun, müzik kesilsin, kafalar dönsün, mum sönsün
+- [x] Küplerle çalışan ekmek sahnesi: dokun, müzik kesilsin, kafalar dönsün, mum sönsün
 - [ ] Oturan oyuncu: bakış sınırı, etkileşim, beş fiil
-- [ ] Kural sistemi
+- [x] Kural sistemi
 - [ ] Misafir tepkileri: kafa dönmesi, öksürük, ipucu
-- [ ] Üç mum ve yanma
-- [ ] Servis akışı (5 servis) ve final
-- [ ] Maskeli servisine atlama tuşu
-- [ ] Paketlenmiş build
+- [x] Üç mum ve yanma
+- [ ] Servis akışı (5 servis) ve final — ekmek, çorba, maskeli çalışıyor; tuz, kadeh, final kaldı
+- [x] Maskeli servisine atlama tuşu (1 ekmek, 2 çorba, 3 maskeli)
+- [x] Paketlenmiş build
 
 ## 2. Sahne ve ışık
 
