@@ -49,6 +49,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void Relight();
 
+	/** Isigi kis (1 = normal). Kisildikca alev daha cok titrer. Maskeli yaklasinca kullanilir. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetDim(float Scale) { Dim = Scale; }
+
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsLit() const { return bLit; }
 
@@ -58,4 +62,5 @@ public:
 private:
 	bool bLit = true;
 	float FlickerSeed = 0.f;
+	float Dim = 1.f;
 };

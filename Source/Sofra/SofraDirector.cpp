@@ -12,6 +12,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
@@ -25,6 +26,21 @@ namespace
 	const FName Item_Bread(TEXT("Bread"));
 	const FName Item_Soup(TEXT("Soup"));
 	const FName Rule_LookedAtMasked(TEXT("LookedAtMasked"));
+	const FName Flag_SoupDemo(TEXT("SoupDemo"));
+	const FName Tag_Bread(TEXT("Service.Bread"));
+	const FName Tag_Soup(TEXT("Service.Soup"));
+	const FName Tag_Masked(TEXT("Service.Masked"));
+
+	FName ServiceTag(ESofraService Service)
+	{
+		switch (Service)
+		{
+		case ESofraService::Bread: return Tag_Bread;
+		case ESofraService::Soup: return Tag_Soup;
+		case ESofraService::Masked: return Tag_Masked;
+		default: return NAME_None;
+		}
+	}
 
 	const TCHAR* ServiceName(ESofraService Service)
 	{
@@ -113,6 +129,13 @@ void ASofraDirector::BeginPlay()
 		Masked = *It;
 		break;
 	}
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		if (It->ActorHasTag(Tag_Bread) || It->ActorHasTag(Tag_Soup) || It->ActorHasTag(Tag_Masked))
+		{
+			ServiceProps.Add(*It);
+		}
+	}
 
 	// Can mumlari soldan saga sirayla sonsun.
 	Candles.Sort([](const ASofraCandle& A, const ASofraCandle& B)
@@ -123,6 +146,16 @@ void ASofraDirector::BeginPlay()
 	if (!MusicLoop) { MusicLoop = LoadPlaceholderSound(TEXT("S_Music_Loop")); }
 	if (!BellSound) { BellSound = LoadPlaceholderSound(TEXT("S_Bell")); }
 	if (!SnuffSound) { SnuffSound = LoadPlaceholderSound(TEXT("S_Snuff")); }
+	if (!FootstepSound) { FootstepSound = LoadPlaceholderSound(TEXT("S_Footstep")); }
+	if (!HeartbeatSound) { HeartbeatSound = LoadPlaceholderSound(TEXT("S_Heartbeat_Loop")); }
+
+	// Ayak sesi maskelinin oldugu yerden gelir: yaklastikca yukselir, saga sola kayar.
+	StepAttenuation = NewObject<USoundAttenuation>(this);
+	StepAttenuation->Attenuation.bAttenuate = true;
+	StepAttenuation->Attenuation.bSpatialize = true;
+	StepAttenuation->Attenuation.AttenuationShape = EAttenuationShape::Sphere;
+	StepAttenuation->Attenuation.AttenuationShapeExtents = FVector(140.f);
+	StepAttenuation->Attenuation.FalloffDistance = 1500.f;
 
 	if (ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(UGameplayStatics::GetPlayerPawn(this, 0)))
 	{
@@ -130,7 +163,7 @@ void ASofraDirector::BeginPlay()
 	}
 
 	UE_LOG(LogSofra, Log, TEXT("Sofra kuruldu: %d misafir, %d mum (%d can), %d nesne, maskeli=%s"), Guests.Num(), Candles.Num(), GetCandlesLeft(), Interactables.Num(), Masked ? TEXT("var") : TEXT("yok"));
-	UE_LOG(LogSofra, Log, TEXT("Sesler: muzik=%s can=%s mum=%s"), *GetNameSafe(MusicLoop), *GetNameSafe(BellSound), *GetNameSafe(SnuffSound));
+	UE_LOG(LogSofra, Log, TEXT("Sesler: muzik=%s can=%s mum=%s adim=%s kalp=%s; servis nesnesi=%d"), *GetNameSafe(MusicLoop), *GetNameSafe(BellSound), *GetNameSafe(SnuffSound), *GetNameSafe(FootstepSound), *GetNameSafe(HeartbeatSound), ServiceProps.Num());
 
 	const bool bShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraShot"));
 	const bool bFlowTest = FParse::Param(FCommandLine::Get(), TEXT("SofraFlow"));
@@ -225,18 +258,20 @@ void ASofraDirector::StartService(bool bRelight)
 	WarningGuest.Reset();
 
 	FTimerManager& Timers = GetWorldTimerManager();
-	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer })
+	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer })
 	{
 		Timers.ClearTimer(*Handle);
 	}
+	DemoGuest.Reset();
+	StopHeartbeat();
 
-	if (bRelight)
+	// Can mumlari sadece bastan baslarken yanar; ortam mumlari her serviste.
+	for (ASofraCandle* Candle : Candles)
 	{
-		for (ASofraCandle* Candle : Candles)
-		{
-			if (Candle) { Candle->Relight(); }
-		}
+		if (Candle && (bRelight || !Candle->bLifeCandle)) { Candle->Relight(); }
 	}
+	ResetCandleDim();
+	ApplyServiceProps();
 	for (ASofraGuest* Guest : Guests)
 	{
 		if (Guest)
@@ -269,6 +304,7 @@ void ASofraDirector::StartService(bool bRelight)
 		break;
 	case ESofraService::Soup:
 		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, SoupBellTime, false);
+		Timers.SetTimer(DemoTimer, this, &ASofraDirector::SoupDemoReach, SoupDemoTime, false);
 		Timers.SetTimer(ElderTimer, this, &ASofraDirector::ElderBegins, ElderTime, false);
 		break;
 	case ESofraService::Masked:
@@ -375,8 +411,153 @@ void ASofraDirector::GuestsFollowElder()
 		if (Guest)
 		{
 			Guest->SetWatchTarget(nullptr);
+			Guest->SetBowing(false);
 			Guest->SetEating(true);
 		}
+	}
+}
+
+// Corbada kurali once bir misafir bozar: oyuncu ne olacagini baskasinin basina gelirken gorur.
+
+ASofraGuest* ASofraDirector::FindImpatient() const
+{
+	TArray<ASofraGuest*> Others;
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (!Guest || Guest->bElder) { continue; }
+		if (Guest->bImpatient) { return Guest; }
+		Others.Add(Guest);
+	}
+	// Isaretli yoksa: oyuncuya ucuncu en yakin misafir (yandaki degil, goz onunde oturan).
+	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector From = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
+	Others.Sort([From](const ASofraGuest& A, const ASofraGuest& B)
+	{
+		return FVector::DistSquared2D(A.GetActorLocation(), From) < FVector::DistSquared2D(B.GetActorLocation(), From);
+	});
+	return Others.Num() > 0 ? Others[FMath::Min(2, Others.Num() - 1)] : nullptr;
+}
+
+void ASofraDirector::SoupDemoReach()
+{
+	if (bFailed || bServiceDone || HasFlag(Flag_ElderDrank))
+	{
+		return;
+	}
+	ASofraGuest* Guest = FindImpatient();
+	if (!Guest)
+	{
+		return;
+	}
+	DemoGuest = Guest;
+	Guest->SetWatchTarget(nullptr);
+	Guest->SetEating(true);
+	GetWorldTimerManager().SetTimer(DemoTimer, this, &ASofraDirector::SoupDemoCaught, 1.1f, false);
+	UE_LOG(LogSofra, Log, TEXT("Sabirsiz misafir kasesine uzandi."));
+}
+
+void ASofraDirector::SoupDemoCaught()
+{
+	ASofraGuest* Offender = DemoGuest.Get();
+	if (!Offender || bFailed)
+	{
+		return;
+	}
+	SetFlag(Flag_SoupDemo);
+	StopMusic();
+
+	// Herkes (yasli dahil) ona doner; o basini egip donup kalir.
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+	}
+	Offender->SetEating(false);
+	Offender->SetBowing(true);
+
+	// Ona en yakin ortam mumu soner: kural bozulunca mum soner, oyuncu bunu baskasinda gorsun.
+	ASofraCandle* Nearest = nullptr;
+	float NearestDistance = TNumericLimits<float>::Max();
+	for (ASofraCandle* Candle : Candles)
+	{
+		if (!Candle || Candle->bLifeCandle || !Candle->IsLit()) { continue; }
+		const float Distance = FVector::DistSquared2D(Candle->GetActorLocation(), Offender->GetActorLocation());
+		if (Distance < NearestDistance)
+		{
+			NearestDistance = Distance;
+			Nearest = Candle;
+		}
+	}
+	if (Nearest)
+	{
+		Nearest->Extinguish();
+		if (SnuffSound) { UGameplayStatics::PlaySound2D(this, SnuffSound); }
+	}
+
+	GetWorldTimerManager().SetTimer(DemoTimer, this, &ASofraDirector::SoupDemoEnd, 2.8f, false);
+	UE_LOG(LogSofra, Log, TEXT("Sabirsiz misafir yakalandi: herkes ona dondu, bir mum sondu."));
+}
+
+void ASofraDirector::SoupDemoEnd()
+{
+	if (bFailed)
+	{
+		return;
+	}
+	if (!bInViolation)
+	{
+		StartMusic();
+	}
+	if (HasFlag(Flag_ElderDrank))
+	{
+		return;
+	}
+	// Herkes yeniden yasliyi bekler; yakalanan basi onde kalir.
+	ASofraGuest* Elder = FindElder();
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest && Guest != Elder && Guest != DemoGuest.Get()) { Guest->SetWatchTarget(Elder); }
+	}
+	if (Elder) { Elder->SetWatchTarget(nullptr); }
+}
+
+void ASofraDirector::ApplyServiceProps()
+{
+	const FName Current = ServiceTag(Service);
+	for (AActor* Prop : ServiceProps)
+	{
+		if (Prop) { Prop->SetActorHiddenInGame(Current.IsNone() || !Prop->ActorHasTag(Current)); }
+	}
+}
+
+void ASofraDirector::ResetCandleDim()
+{
+	for (ASofraCandle* Candle : Candles)
+	{
+		if (Candle) { Candle->SetDim(1.f); }
+	}
+}
+
+void ASofraDirector::StartHeartbeat()
+{
+	if (!HeartbeatSound)
+	{
+		return;
+	}
+	if (!HeartComponent)
+	{
+		HeartComponent = UGameplayStatics::SpawnSound2D(this, HeartbeatSound, 0.15f, 1.f, 0.f, nullptr, false, false);
+	}
+	else if (!HeartComponent->IsPlaying())
+	{
+		HeartComponent->Play();
+	}
+}
+
+void ASofraDirector::StopHeartbeat()
+{
+	if (HeartComponent && HeartComponent->IsPlaying())
+	{
+		HeartComponent->FadeOut(1.2f, 0.f);
 	}
 }
 
@@ -402,6 +583,8 @@ void ASofraDirector::MaskedEnters()
 		return;
 	}
 	Masked->BeginWalk();
+	StepTime = 0.f;
+	StartHeartbeat();
 	UE_LOG(LogSofra, Log, TEXT("Maskeli iceri girdi."));
 }
 
@@ -419,12 +602,14 @@ void ASofraDirector::TickMasked(float DeltaSeconds)
 			if (Guest) { Guest->SetBowing(false); }
 		}
 		SetMusicPitch(1.f);
+		StopHeartbeat();
+		ResetCandleDim();
 		UE_LOG(LogSofra, Log, TEXT("Maskeli cikti."));
 		CompleteService();
 		return;
 	}
 
-	if (!Masked->IsWalking() || bInViolation)
+	if (!Masked->IsWalking())
 	{
 		return;
 	}
@@ -434,9 +619,44 @@ void ASofraDirector::TickMasked(float DeltaSeconds)
 	{
 		return;
 	}
-	const FVector ToMasked = (Masked->GetGazePoint() - Camera->GetCameraLocation()).GetSafeNormal();
-	const float Dot = FVector::DotProduct(Camera->GetCameraRotation().Vector(), ToMasked);
+	const FVector MaskedLocation = Masked->GetActorLocation();
+	const FVector ToMasked = Masked->GetGazePoint() - Camera->GetCameraLocation();
+	const float Dot = FVector::DotProduct(Camera->GetCameraRotation().Vector(), ToMasked.GetSafeNormal());
 	const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Dot, -1.f, 1.f)));
+
+	// Gectigi yerde mumlar kisilir: karanlik onunla birlikte masayi dolasir.
+	for (ASofraCandle* Candle : Candles)
+	{
+		if (Candle)
+		{
+			Candle->SetDim(FMath::Clamp(FVector::Dist2D(Candle->GetActorLocation(), MaskedLocation) / CandleDimRadius, 0.12f, 1.f));
+		}
+	}
+
+	// Kalp atisi: yaklastikca ve bakis ona kaydikca hizlanir, yukselir. Tabaga bakinca yatisir.
+	if (HeartComponent)
+	{
+		const float Near = FMath::Clamp(1.f - ToMasked.Size2D() / 750.f, 0.f, 1.f);
+		const float Gaze = FMath::Clamp(1.f - (Angle - LookConeDegrees) / 50.f, 0.f, 1.f);
+		const float Fear = FMath::Max(Near, Gaze);
+		HeartComponent->SetVolumeMultiplier(0.15f + 0.85f * Fear);
+		HeartComponent->SetPitchMultiplier(1.f + 0.45f * Fear);
+	}
+
+	if (FootstepSound && Masked->IsMoving())
+	{
+		StepTime -= DeltaSeconds;
+		if (StepTime <= 0.f)
+		{
+			StepTime = StepInterval;
+			UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, MaskedLocation, FRotator::ZeroRotator, 1.f, FMath::FRandRange(0.9f, 1.08f), 0.f, StepAttenuation);
+		}
+	}
+
+	if (bInViolation)
+	{
+		return;
+	}
 
 	if (Angle < LookConeDegrees)
 	{
@@ -584,10 +804,11 @@ void ASofraDirector::Fail()
 {
 	bFailed = true;
 	FTimerManager& Timers = GetWorldTimerManager();
-	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer })
+	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer })
 	{
 		Timers.ClearTimer(*Handle);
 	}
+	StopHeartbeat();
 
 	// Butun isiklar soner, misafirler bakmaya devam eder.
 	for (ASofraCandle* Candle : Candles)
@@ -736,14 +957,14 @@ void ASofraDirector::TickFlowTest()
 	case 2:
 		if (InStep > 0.5f) { ReportAction(ESofraAction::Eat, Item_Bread, FindItem(Item_Bread)); Next(); }
 		break;
-	case 3: // corba: can caldi, yasli henuz baslamadi
-		if (Service == ESofraService::Soup && HasFlag(Flag_BellRung)) { Next(); }
+	case 3: // corba: can caldi, sabirsiz misafir yakalandi
+		if (Service == ESofraService::Soup && HasFlag(Flag_SoupDemo)) { Next(); }
 		break;
 	case 4:
-		if (InStep > 1.5f) { TestShot(TEXT("f2_corba_bekleme.png")); Next(); }
+		if (InStep > 1.2f) { TestShot(TEXT("f2_corba_gosteri.png")); Next(); }
 		break;
-	case 5: // tuzaga dus
-		if (InStep > 0.5f) { ReportAction(ESofraAction::Drink, Item_Soup, FindItem(Item_Soup)); Next(); }
+	case 5: // gosteri bitti, yasli hala baslamadi: tuzaga dus
+		if (InStep > 2.2f) { ReportAction(ESofraAction::Drink, Item_Soup, FindItem(Item_Soup)); Next(); }
 		break;
 	case 6:
 		if (InStep > 1.5f) { TestShot(TEXT("f3_corba_ihlal.png")); Next(); }

@@ -45,7 +45,9 @@ namespace
 		Shape(World, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(At.X, At.Y, TableTop + 0.75f), FVector(0.3f, 0.3f, 0.015f), FLinearColor(0.55f, 0.53f, 0.48f), 0.4f);
 		if (bWithBread)
 		{
-			Box(World, FVector(At.X, At.Y, TableTop + 5.f), FVector(0.17f, 0.12f, 0.07f), FLinearColor(0.45f, 0.27f, 0.1f));
+			// Etiketli nesneler sadece kendi servisinde gorunur (yonetmen acip kapatir).
+			Box(World, FVector(At.X, At.Y, TableTop + 5.f), FVector(0.17f, 0.12f, 0.07f), FLinearColor(0.45f, 0.27f, 0.1f))->Tags.Add(TEXT("Service.Bread"));
+			Shape(World, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(At.X, At.Y, TableTop + 4.5f), FVector(0.18f, 0.18f, 0.06f), FLinearColor(0.55f, 0.22f, 0.05f), 0.4f)->Tags.Add(TEXT("Service.Soup"));
 		}
 	}
 
@@ -154,12 +156,12 @@ void SofraTestScene::Build(UWorld* World)
 		ASofraMasked* Masked = SpawnDeferred<ASofraMasked>(World, FVector::ZeroVector);
 		Masked->Path = {
 			FVector(640.f, 330.f, 0.f),   // kapi
-			FVector(330.f, 240.f, 0.f),
-			FVector(-330.f, 240.f, 0.f),
-			FVector(-385.f, 0.f, 0.f),    // oyuncunun tam arkasi
-			FVector(-330.f, -240.f, 0.f),
-			FVector(330.f, -240.f, 0.f),
-			FVector(425.f, 0.f, 0.f),     // yaslinin arkasi: oyuncunun tam karsisi
+			FVector(330.f, 195.f, 0.f),   // misafirlerin hemen arkasindan
+			FVector(-290.f, 195.f, 0.f),
+			FVector(-312.f, 0.f, 0.f),    // oyuncunun ensesinde
+			FVector(-290.f, -195.f, 0.f),
+			FVector(330.f, -195.f, 0.f),
+			FVector(400.f, 0.f, 0.f),     // yaslinin arkasi: oyuncunun tam karsisi
 			FVector(640.f, 330.f, 0.f),   // cikis
 		};
 		Masked->PauseAt = { 3, 6 };

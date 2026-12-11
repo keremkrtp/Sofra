@@ -63,8 +63,10 @@ void ASofraCandle::Tick(float DeltaSeconds)
 		return;
 	}
 	const float T = GetWorld()->GetTimeSeconds() + FlickerSeed;
-	const float Flicker = 1.f + 0.07f * FMath::Sin(T * 11.f) + 0.05f * FMath::Sin(T * 27.3f);
-	Light->SetIntensity(BaseIntensity * Flicker);
+	float Flicker = 1.f + 0.07f * FMath::Sin(T * 11.f) + 0.05f * FMath::Sin(T * 27.3f);
+	// Kisilan alev cirpinir.
+	Flicker += (1.f - Dim) * 0.35f * FMath::Sin(T * 41.f) * FMath::Sin(T * 7.3f);
+	Light->SetIntensity(BaseIntensity * Dim * FMath::Max(Flicker, 0.1f));
 }
 
 void ASofraCandle::Extinguish()
@@ -77,6 +79,7 @@ void ASofraCandle::Extinguish()
 void ASofraCandle::Relight()
 {
 	bLit = true;
+	Dim = 1.f;
 	Light->SetVisibility(true);
 	Flame->SetVisibility(true);
 }

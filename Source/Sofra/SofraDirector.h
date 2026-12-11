@@ -10,6 +10,7 @@ class ASofraCandle;
 class ASofraInteractable;
 class ASofraMasked;
 class UAudioComponent;
+class USoundAttenuation;
 class USoundBase;
 
 /**
@@ -48,9 +49,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
 	float SoupBellTime = 5.f;
 
+	/** Corba servisi basladiktan kac saniye sonra sabirsiz misafir kasesine uzanir (ve yakalanir). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float SoupDemoTime = 7.5f;
+
 	/** Corba servisi basladiktan kac saniye sonra yasli ilk kasigi alir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float ElderTime = 13.f;
+	float ElderTime = 14.5f;
 
 	/** Maskeli servisi basladiktan kac saniye sonra misafirler basini eger. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
@@ -78,7 +83,7 @@ public:
 
 	/** Bakis maskeliye bu aci icindeyse (derece) bakiyor sayilir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
-	float LookConeDegrees = 15.f;
+	float LookConeDegrees = 18.f;
 
 	/** Bu aci icindeyse yandaki misafir uyarir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
@@ -88,6 +93,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
 	float LookGrace = 0.4f;
 
+	/** Maskeli bir muma bu mesafeden yakinsa mum kisilir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
+	float CandleDimRadius = 450.f;
+
+	/** Iki ayak sesi arasi sure. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
+	float StepInterval = 0.62f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
 	TObjectPtr<USoundBase> MusicLoop;
 
@@ -96,6 +109,14 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
 	TObjectPtr<USoundBase> SnuffSound;
+
+	/** Maskelinin ayak sesi (mono olmali: konumdan calinir). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TObjectPtr<USoundBase> FootstepSound;
+
+	/** Maskeli icerideyken calan kalp atisi dongusu. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TObjectPtr<USoundBase> HeartbeatSound;
 
 	/** Oyuncu bir eylem yapti. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
@@ -133,6 +154,14 @@ private:
 	void RingBell();
 	void ElderBegins();
 	void GuestsFollowElder();
+	void SoupDemoReach();
+	void SoupDemoCaught();
+	void SoupDemoEnd();
+	ASofraGuest* FindImpatient() const;
+	void ApplyServiceProps();
+	void ResetCandleDim();
+	void StartHeartbeat();
+	void StopHeartbeat();
 	void GuestsBow();
 	void MaskedEnters();
 	void TickMasked(float DeltaSeconds);
@@ -166,11 +195,23 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<ASofraMasked> Masked;
 
+	/** "Service.Bread" / "Service.Soup" / "Service.Masked" etiketli aktorler: sadece kendi servisinde gorunur. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> ServiceProps;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> MusicComponent;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> HeartComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundAttenuation> StepAttenuation;
+
 	TSet<FName> Flags;
 	TWeakObjectPtr<ASofraGuest> WarningGuest;
+	TWeakObjectPtr<ASofraGuest> DemoGuest;
+	float StepTime = 0.f;
 	ESofraService Service = ESofraService::Bread;
 	bool bInViolation = false;
 	bool bFailed = false;
@@ -187,6 +228,7 @@ private:
 	FTimerHandle FollowTimer;
 	FTimerHandle AdvanceTimer;
 	FTimerHandle MaskedTimer;
+	FTimerHandle DemoTimer;
 
 	FTimerHandle TestTimer;
 	int32 TestStep = 0;

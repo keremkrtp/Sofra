@@ -41,6 +41,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	bool bElder = false;
 
+	/** Corbada sabirsizlanip kurali bozan ve herkesin dondugu misafir. Hicbiri isaretli degilse yonetmen birini secer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	bool bImpatient = false;
+
 	/** Oyuncuya donerken kafa hizi. Yuksek deger ani donus demek. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	float StareSpeed = 16.f;
@@ -64,7 +68,7 @@ public:
 
 	/** Kafayi bir aktore cevir (corbada yasliyi beklerken). nullptr: birak. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
-	void SetWatchTarget(AActor* Target);
+	void SetWatchTarget(AActor* Target, float Speed = 4.f);
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsStaring() const { return bStaring; }
@@ -77,6 +81,7 @@ private:
 	bool bEating = false;
 	bool bBowing = false;
 	TWeakObjectPtr<AActor> WatchTarget;
+	float WatchSpeed = 4.f;
 	float EatPhase = 0.f;
 	float EatRate = 1.f;
 };

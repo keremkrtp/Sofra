@@ -50,7 +50,7 @@ public:
 	TArray<int32> PauseAt;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
-	float PauseSeconds = 2.5f;
+	float PauseSeconds = 3.2f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	float WalkSpeed = 110.f;
@@ -75,6 +75,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsWalking() const { return State == EState::Walking; }
+
+	/** Su an adim atiyor mu (durmus ya da beklemiyor). Ayak sesi icin. */
+	UFUNCTION(BlueprintPure, Category = "Sofra")
+	bool IsMoving() const { return State == EState::Walking && !bHalted && PauseLeft <= 0.f; }
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsFinished() const { return State == EState::Finished; }

@@ -56,7 +56,8 @@ def import_placeholder_audio():
     src = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()) + "PlaceholderAudio/"
     dest = "/Game/Sofra/Audio/Placeholder"
     tasks = []
-    for name in ["S_Music_Loop", "S_Bell", "S_Snuff"]:
+    names = ["S_Music_Loop", "S_Bell", "S_Snuff", "S_Footstep", "S_Heartbeat_Loop"]
+    for name in names:
         wav = src + name + ".wav"
         if not os.path.exists(wav):
             unreal.log(f"SOFRA_ASSET ses yok, atlandi: {wav}")
@@ -70,11 +71,12 @@ def import_placeholder_audio():
         tasks.append(task)
     if tasks:
         tools.import_asset_tasks(tasks)
-    loop = eal.load_asset(dest + "/S_Music_Loop")
-    if loop:
-        loop.set_editor_property("looping", True)
-        eal.save_asset(dest + "/S_Music_Loop")
-    for name in ["S_Music_Loop", "S_Bell", "S_Snuff"]:
+    for name in ["S_Music_Loop", "S_Heartbeat_Loop"]:
+        loop = eal.load_asset(dest + "/" + name)
+        if loop:
+            loop.set_editor_property("looping", True)
+            eal.save_asset(dest + "/" + name)
+    for name in names:
         unreal.log(f"SOFRA_ASSET ses {name}: {eal.does_asset_exist(dest + '/' + name)}")
 
 
