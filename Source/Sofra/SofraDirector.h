@@ -130,6 +130,51 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
 	float WarningDelay = 0.7f;
 
+	// ---- Yemek: basili tutarak lokma lokma yenir, tabak yasli bitirmeden bitmeli ----
+
+	/** Tusu basili tutunca elin yemege uzanma suresi. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float BiteReachTime = 0.35f;
+
+	/** Lokmanin tabaktan agza gitme suresi. Bu surede tus birakilirsa lokma yenmez. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float BiteCarryTime = 0.9f;
+
+	/** Iki lokma arasi en kisa ara (el geri donerken). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float BiteRestTime = 0.25f;
+
+	/** El uzanmaya basladiktan kac saniye sonra kural denetlenir (elin uzandigi gorulsun). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float BiteCheckDelay = 0.15f;
+
+	/** Her servisteki lokma sayisi (ekmek, corba, misafir, tuz, kadeh). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	TArray<int32> BitesPerService = { 4, 5, 5, 5, 4 };
+
+	/** Yasli tabagini servis basindan kac saniye sonra bitirir (ekmek, corba, misafir, tuz, kadeh). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	TArray<float> MealLength = { 36.f, 44.f, 40.f, 42.f, 40.f };
+
+	/** Bakis tabagin yerine bu kadar (cm) yakin geciyorsa yemege bakiyor sayilir (yemek kuculse de). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float FoodAimRadius = 16.f;
+
+	/** Yasli ellerini masaya koyduktan kac saniye sonra servis kapanir. Tabak o ana kadar bitmemisse ihlal. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float MealCloseDelay = 5.f;
+
+	/** Lokma yenince calan kisa ses. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TObjectPtr<USoundBase> BiteSound;
+
+	/** Oyuncu tusu basili tutuyor mu (bLeftHand: sol el). Girdi de test de buradan girer. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetHoldInput(bool bDown, bool bLeftHand = false);
+
+	UFUNCTION(BlueprintPure, Category = "Sofra")
+	int32 GetBitesLeft() const { return BitesLeft; }
+
 	/** Maskeli icerideyken bakis bu acidan (derece, eksi: asagi) yukaridaysa bas kalkmis sayilir. Tabak yaklasik -30. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Masked")
 	float HeadDownPitch = -20.f;
@@ -285,6 +330,34 @@ private:
 	void ToastRaise();
 	void ToastPour();
 	void ToastWait();
+
+	// Yemek (lokma) mekanigi.
+	bool IsMealService() const;
+	void StartMeal();
+	void TickMeal(float DeltaSeconds);
+	void BiteEaten();
+	void ElderFinished();
+	void CloseMeal();
+	/** El su an yemege uzanirsa hangi kural bozulur (yoksa NAME_None). */
+	FName MealViolation(bool bLeftHand) const;
+	float MealLengthNow() const;
+
+	TWeakObjectPtr<ASofraInteractable> Food;
+	bool bHoldInput[2] = { false, false };
+	/** 0: bos, 1: el uzaniyor, 2: lokma agza gidiyor, 3: el donuyor. */
+	int32 BitePhase = 0;
+	float BiteTime = 0.f;
+	bool bBiteLeft = false;
+	int32 BitesLeft = 0;
+	int32 BitesTotal = 0;
+	float MealClock = 0.f;
+	bool bElderFinished = false;
+	/** Testte servis surelerini kisaltir (kurallar ayni yoldan isler). */
+	float MealScale = 1.f;
+	float ServiceStartTime = 0.f;
+	/** Tabak dolu kalkti: servis onay sesi olmadan kapanir. */
+	bool bQuietClose = false;
+	FTimerHandle MealTimer;
 
 	// Otomatik testler (-SofraShot, -SofraFlow).
 	void RunShotTest();

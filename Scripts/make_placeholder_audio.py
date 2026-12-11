@@ -155,6 +155,19 @@ def breath(seconds=5.0):
     return out
 
 
+def bite(seconds=0.16):
+    # Lokma: kisa, yumusak, boguk bir "tok". Onay sesinden kisa ve alcak.
+    rnd = random.Random(11)
+    out = []
+    low = 0.0
+    for i in range(int(RATE * seconds)):
+        t = i / RATE
+        low += 0.2 * (rnd.uniform(-1, 1) - low)
+        env = min(1.0, t / 0.004) * math.exp(-34 * t)
+        out.append(env * (0.7 * math.sin(2 * math.pi * (300 - 500 * t) * t) + 0.5 * low))
+    return out
+
+
 write("S_Music_Loop", music_loop())
 write("S_Footstep", footstep())
 write("S_Heartbeat_Loop", heartbeat())
@@ -163,3 +176,4 @@ write("S_Snuff", snuff())
 write("S_Wrong", wrong())
 write("S_Right", right())
 write("S_Breath", breath())
+write("S_Bite", bite())

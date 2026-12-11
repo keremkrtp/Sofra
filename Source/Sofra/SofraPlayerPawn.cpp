@@ -53,6 +53,8 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 	ArmMesh = MakePart(TEXT("ArmMesh"), CylinderMesh.Object, FVector(0.075f, 0.075f, 0.5f));
 	PourStream = MakePart(TEXT("PourStream"), CylinderMesh.Object, FVector(0.022f, 0.022f, 0.8f));
 	PourStream->SetVisibility(false);
+	MorselMesh = MakePart(TEXT("MorselMesh"), SphereMesh.Object, FVector(0.07f, 0.06f, 0.05f));
+	MorselMesh->SetVisibility(false);
 
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationYaw = false;
@@ -103,6 +105,9 @@ void ASofraPlayerPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	{
 		Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &ASofraPlayerPawn::OnLook);
 		Input->BindAction(InteractAction, ETriggerEvent::Started, this, &ASofraPlayerPawn::OnInteract);
+		// Basili tutma: tus birakilinca lokma yarida kesilir.
+		Input->BindAction(InteractAction, ETriggerEvent::Completed, this, &ASofraPlayerPawn::OnInteractReleased);
+		Input->BindAction(InteractAction, ETriggerEvent::Canceled, this, &ASofraPlayerPawn::OnInteractReleased);
 	}
 	// Herhangi bir tus: acilis kartini gecer. Tusu tuketmez ki diger baglamalar calissin.
 	if (PlayerInputComponent)
@@ -201,8 +206,38 @@ void ASofraPlayerPawn::OnInteract(const FInputActionValue& Value)
 			D->SkipIntro();
 			return;
 		}
+		// Yemek basili tutarak yenir (yonetmen her karede bakar); diger nesneler tek tikla.
+		D->SetHoldInput(true, false);
 		D->PlayerInteract(Focus.Get());
 	}
+}
+
+void ASofraPlayerPawn::OnInteractReleased(const FInputActionValue& Value)
+{
+	if (ASofraDirector* D = GetDirector())
+	{
+		D->SetHoldInput(false, false);
+	}
+}
+
+void ASofraPlayerPawn::SetBiteHand(bool bLeft, bool bActive, const FVector& WorldPoint, bool bMorsel)
+{
+	bBiteHand = bActive;
+	bBiteLeft = bLeft;
+	bBiteMorsel = bActive && bMorsel;
+	BitePoint = WorldPoint;
+}
+
+FVector ASofraPlayerPawn::GetMouthPoint() const
+{
+	// Ekranin alt ortasi: lokma gozun onunden gecip kaybolur.
+	// Uzanan elin tarafina kayik: hangi elin yedigi okunur, ekranin ortasi kapanmaz.
+	return Camera->GetComponentLocation() + Camera->GetForwardVector() * 30.f - Camera->GetUpVector() * 17.f + Camera->GetRightVector() * (bBiteLeft ? -9.f : 9.f);
+}
+
+void ASofraPlayerPawn::SetMorselColor(const FLinearColor& Color)
+{
+	SofraGraybox::Paint(MorselMesh, Color, 0.15f, 0.7f);
 }
 
 void ASofraPlayerPawn::OnAnyKey()
@@ -350,6 +385,12 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 			}
 		}
 	}
+	else if (bBiteHand)
+	{
+		// Lokma: yonetmenin verdigi noktayi yakindan izler.
+		Want = BitePoint;
+		Speed = 22.f;
+	}
 	else if (ReachLeft > 0.f)
 	{
 		ReachLeft -= DeltaSeconds;
@@ -372,6 +413,13 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	const FVector Delta = HandLocation - Shoulder;
 	ArmMesh->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
 	ArmMesh->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+
+	// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.
+	MorselMesh->SetVisibility(bBiteMorsel);
+	if (bBiteMorsel)
+	{
+		MorselMesh->SetWorldLocationAndRotation(HandLocation + FVector(0.f, 0.f, 5.f) + Camera->GetForwardVector() * 4.f, FRotator(0.f, BaseYaw, 0.f));
+	}
 
 	// Sarap: kadeh egildikten biraz sonra akmaya baslar.
 	bool bStream = false;

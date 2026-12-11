@@ -38,6 +38,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> PourStream;
 
+	/** Eldeki lokma: agza giderken gorunur. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> MorselMesh;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	float LookSensitivity = 0.12f;
 
@@ -115,6 +119,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void StartPour(float Seconds);
 
+	/**
+	 * Lokma eli: yonetmen her karede hedef verir (el yemege uzanir, lokmayi agza goturur).
+	 * bActive=false: el yerine doner. bMorsel: elde lokma gorunsun.
+	 */
+	void SetBiteHand(bool bLeft, bool bActive, const FVector& WorldPoint, bool bMorsel);
+
+	/** Lokmanin goturuldugu yer: bakisin hemen alti (agiz). */
+	FVector GetMouthPoint() const;
+
+	/** Lokmanin rengi (yemege gore). */
+	void SetMorselColor(const FLinearColor& Color);
+
 	/** Bakisi kisa bir irkilmeyle verilen yone cevir (oturus yonune gore yaw, pitch). Ihlalde bakanlari gorsun diye. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void FlinchTo(float Yaw, float Pitch);
@@ -142,6 +158,7 @@ private:
 	void TickLook(float DeltaSeconds);
 	void OnLook(const FInputActionValue& Value);
 	void OnInteract(const FInputActionValue& Value);
+	void OnInteractReleased(const FInputActionValue& Value);
 	void OnAnyKey();
 	ASofraDirector* GetDirector();
 
@@ -188,4 +205,10 @@ private:
 	float FocusFromPitch = 0.f;
 	float BlurWeight = 0.f;
 	bool bHandPlaced = false;
+
+	// Lokma eli (yonetmen surer).
+	bool bBiteHand = false;
+	bool bBiteLeft = false;
+	bool bBiteMorsel = false;
+	FVector BitePoint = FVector::ZeroVector;
 };
