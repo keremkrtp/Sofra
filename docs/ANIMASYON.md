@@ -8,7 +8,9 @@
 - Kafayı kod döndürüyor (`ASofraGuest::Tick`). Durumlar:
   - `SetStaring`: oyuncuya döner (hızlı, ani). Uyarı ve ihlal anı.
   - `SetBowing`: başını öne eğer, gözler tabakta (maskeli girince).
-  - `SetEating`: tabağa eğilip kalkar, her döngü yaklaşık **2,5–4 sn**, misafire göre rastgele.
+  - `SetEating`: vahşi yeme döngüsü. Tabağa dalar (**0,2–0,3 sn**), başını yana savurarak lokmayı koparır (**0,3–0,45 sn**, bu anda masaya yemek dökülür), ağzı dolu çiğner (**0,9–2 sn**). Misafire göre rastgele.
+  - Uyarı: yandaki misafir başını **ağır ağır** kaldırır (~1,3 sn), sonra oyuncuya döner (~1,5 sn), çenesi hafif önde, kıpırdamadan bakar.
+  - İhlal: herkes başını kaldırıp ~1 sn içinde döner, sinirli bakar: oyuncuya doğru eğilir, titrer, gözleri kırmızı yanar (graybox).
   - `SetWatchTarget`: bir aktöre bakar (çorbada yaşlıya, kadehte kendi kadehine, tuzda tuzu veren/alan birbirine).
 - Kadeh ve tuzu kod taşıyor (`MoveProp`), ele bağlı değiller:
   - Kadeh kaldırma: masadan **0,8 sn**'de kalkar, yaşlı önce, diğerleri 0,5–0,9 sn gecikmeyle. Hedef: misafirin ayak noktasından ileri 46 cm, sağa 16 cm, yukarı 118 cm. **4 sn** havada durur.
@@ -40,7 +42,8 @@ Adlandırma: iskelet `SK_Guest`, animasyonlar `A_...`, tek seferlik olanlar mont
 |---|---|---|---|---|
 | 1 | `SK_Guest` + rig | Figür, Mixamo otomatik rig | Gövde koninin yerine geçer | T/A poz, cübbe kolları gövdeye yapışmasın (Efe ile) |
 | 1 | `A_Sit_Idle` | Oturarak bekleme, hafif nefes | Varsayılan durum | Döngü, 4–6 sn, çok az hareket. Herkesin aynı anda nefes almaması için başlangıcı rastgele |
-| 2 | `A_Sit_Eat` | Kaşık/ekmek ağza, döngü | `SetEating(true)` | Döngü ~3 sn. Kafa eğilmesini kod yapıyor, sen kol ve omuz |
+| 2 | `A_Sit_Eat` | Vahşi yeme: iki elle tabağa dal, kopar, çiğne | `SetEating(true)` | Kodun ritmine otur: dalış 0,25 / koparma 0,4 / çiğneme 1–2 sn. Kafayı kod yapıyor, sen kollar, omuzlar, dirsekler masada |
+| 2 | `A_Sit_Angry` | Sinirli duruş: omuzlar kalkık, yumruklar masada | `IsAngry()` | Poz + hafif titreme. Gövde eğilmesi ve gözler kodda |
 | 2 | `A_Sit_Bow` | Omuzlar düşer, gövde öne kapanır, eller kucakta | `SetBowing(true)` | Poz + çok hafif titreme. Başı kod eğiyor; sen sırt ve omuz |
 | 3 | `AM_Toast_Raise` | Kadehi kaldırıp tutma | `ToastRaise` | Kalkış 0,8 sn, sonra ~4 sn tutma (döngülü bölüm). Sağ el, ileri 46 / sağ 16 / yukarı 118 cm |
 | 3 | `AM_Toast_Pour` | Kolu sağ yana indirip bileği çevirme | `ToastPour` | 0,6 sn iniş, 2,6 sn tutma. Sağa 46 / ileri 8 / yukarı 92 cm |

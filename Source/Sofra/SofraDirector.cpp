@@ -331,6 +331,17 @@ void ASofraDirector::StartService(bool bRelight)
 	}
 	ResetCandleDim();
 	ApplyServiceProps();
+
+	// Her servisin yemegi masaya baska dokulur: ekmek kirintisi, corba damlasi, et parcasi.
+	FLinearColor SpillColor(0.3f, 0.08f, 0.05f);
+	bool bSpillDrops = false;
+	switch (Service)
+	{
+	case ESofraService::Bread: SpillColor = FLinearColor(0.42f, 0.24f, 0.09f); break;
+	case ESofraService::Soup: SpillColor = FLinearColor(0.38f, 0.12f, 0.03f); bSpillDrops = true; break;
+	case ESofraService::Goblet: SpillColor = FLinearColor(0.2f, 0.01f, 0.03f); bSpillDrops = true; break;
+	default: break;
+	}
 	for (ASofraGuest* Guest : Guests)
 	{
 		if (Guest)
@@ -339,6 +350,8 @@ void ASofraDirector::StartService(bool bRelight)
 			Guest->SetEating(false);
 			Guest->SetBowing(false);
 			Guest->SetWatchTarget(nullptr);
+			Guest->ClearSpill();
+			Guest->SetSpillStyle(SpillColor, bSpillDrops);
 		}
 	}
 	// Masada sadece bu servisin nesneleri durur.
@@ -564,7 +577,7 @@ void ASofraDirector::SoupDemoCaught()
 	// Herkes (yasli dahil) ona doner; o basini egip donup kalir.
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 6.f); }
 	}
 	Offender->SetEating(false);
 	Offender->SetBowing(true);
@@ -852,9 +865,10 @@ void ASofraDirector::TriggerViolation(FName RuleId)
 		DropHeld(Item->ItemId == Item_Salt ? SaltOfferSpot : HomeLocation(Item));
 	}
 
+	// Herkes basini kaldirip oyuncuya sinirli bakar (SofraGuest: AngryRaiseTime + AngryTurnTime, mumdan once).
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest) { Guest->SetStaring(true); }
+		if (Guest) { Guest->SetAngry(true); }
 	}
 	if (Masked && Masked->IsWalking())
 	{
