@@ -132,12 +132,14 @@ Dosyalar orada: hepsi 48 kHz, 16 bit WAV, tepe seviyesi -1 dB. Kaynak: ElevenLab
 
 Oyun kuralı yazıyla anlatmaz; arayüz de anlatmamalı. Ekranda ne kadar az şey olursa o kadar iyi.
 
-- [ ] Logo ve yazı tipi
-- [ ] Ana menü (başla, çık)
-- [ ] Duraklatma menüsü
-- [ ] Bakış noktası (şu an beyaz bir nokta; bir şeye bakınca büyüyor)
-- [ ] Elde nesne varken ve etkileşim anında görsel geri bildirim
-- [ ] Yanma ekranı ve yemeğin sonu ekranı
-- [ ] Ayarlar: ses seviyesi, fare hassasiyeti, grafik (düşük/orta)
+- [x] Logo ve yazı tipi
+- [x] Ana menü (başla, çık)
+- [x] Duraklatma menüsü
+- [x] Bakış noktası (şu an beyaz bir nokta; bir şeye bakınca büyüyor)
+- [x] Elde nesne varken ve etkileşim anında görsel geri bildirim
+- [x] Yanma ekranı ve yemeğin sonu ekranı
+- [x] Ayarlar: ses seviyesi, fare hassasiyeti, grafik (düşük/orta)
 
 Görseller PNG, klasör `Content/Sofra/UI`. Menüleri oyuna bağlamayı Kerem yapar.
+
+[UI önizlemeleri ve entegrasyon notları](ui/README.md)
