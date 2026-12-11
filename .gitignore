@@ -29,6 +29,7 @@ Binaries/Win64/*
 
 # Paketlenmis build'ler
 /Packaged/
+/Packaged.log
 *.zip
 *.tgz
 
