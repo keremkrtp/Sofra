@@ -45,6 +45,7 @@ namespace
 	const FName Rule_BeforeBell(TEXT("NoEatingBeforeBell"));
 	const FName Rule_ElderFirst(TEXT("ElderDrinksFirst"));
 	const FName Rule_LeftFood(TEXT("LeftFood"));
+	const FName Flag_ToastRung(TEXT("ToastRung"));
 
 	FName ServiceTag(ESofraService Service)
 	{
@@ -110,7 +111,8 @@ ASofraDirector::ASofraDirector()
 	FSofraRule DrinkRule;
 	DrinkRule.Id = TEXT("NoDrinkingBeforeBell");
 	DrinkRule.Action = ESofraAction::Drink;
-	DrinkRule.InactiveWhenFlag = Flag_BellRung;
+	// Kadehe ancak can iki kez calinca (kadeh kaldirma) dokunulur.
+	DrinkRule.InactiveWhenFlag = FName(TEXT("ToastRung"));
 	Rules.Add(DrinkRule);
 
 	// Servis 2: yasli ilk kasigi almadan corba icilmez (can calmis olsa bile).
@@ -231,11 +233,14 @@ void ASofraDirector::BeginPlay()
 	{
 		// Test boyunca can calmasin ki ihlal ve yanma denenebilsin.
 		BellTime = 600.f;
+		BellDelayMin = BellDelayMax = 600.f;
 	}
+	// Rastgele gecikmeler: test kosularinda sabit tohum (deterministik).
+	Rng.Initialize((bShotTest || bFlowTest) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
 	if (bFlowTest && !FParse::Param(FCommandLine::Get(), TEXT("SofraFull")))
 	{
 		// Akis testi servis surelerini kisaltir (kurallar ayni yoldan isler). -SofraFull: gercek sureler.
-		MealScale = 0.75f;
+		MealScale = 0.6f;
 	}
 
 	// -SofraService=2 gibi bir arguman dogrudan o servisten baslatir (1 ekmek, 2 corba, 3 maskeli, 4 tuz, 5 kadeh).
@@ -284,7 +289,7 @@ void ASofraDirector::Tick(float DeltaSeconds)
 
 	// Ekran geri bildirimi (HUD cizer): ihlal boyunca kenarlar kizarik kalir, sonra soner.
 	Hurt = bInViolation ? FMath::Max(Hurt - DeltaSeconds * 0.9f, 0.45f) : FMath::Max(Hurt - DeltaSeconds * 0.8f, 0.f);
-	if (Service != ESofraService::Masked || bFailed || bServiceDone)
+	if (!bRaid || bFailed || bServiceDone)
 	{
 		DreadTarget = 0.f;
 	}
@@ -324,7 +329,7 @@ void ASofraDirector::Tick(float DeltaSeconds)
 		}
 	}
 
-	if (Service == ESofraService::Masked)
+	if (bRaid)
 	{
 		TickMasked(DeltaSeconds);
 	}
@@ -389,6 +394,9 @@ void ASofraDirector::StartService(bool bRelight)
 		Timers.ClearTimer(*Handle);
 	}
 	bQuietClose = false;
+	bRaid = false;
+	bDutyDone = false;
+	LastRule = NAME_None;
 	DemoGuest.Reset();
 	HintGuests.Reset();
 	SaltGiver.Reset();
@@ -409,7 +417,7 @@ void ASofraDirector::StartService(bool bRelight)
 
 	// Yerken elde ne olacagi: ekmekte lokma, corbada ve tuzda kasik.
 	ESofraEatStyle EatStyle = ESofraEatStyle::None;
-	if (Service == ESofraService::Bread) { EatStyle = ESofraEatStyle::Bread; }
+	if (Service == ESofraService::Bread || Service == ESofraService::Masked || Service == ESofraService::Goblet) { EatStyle = ESofraEatStyle::Bread; }
 	else if (Service == ESofraService::Soup || Service == ESofraService::Salt) { EatStyle = ESofraEatStyle::Spoon; }
 	StopHeartbeat();
 	ResetProps();
@@ -462,7 +470,8 @@ void ASofraDirector::StartService(bool bRelight)
 	switch (Service)
 	{
 	case ESofraService::Bread:
-		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, BellTime, false);
+		// Can her serviste degisken bir sure sonra calar: ezberlenmez, beklenir.
+		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, Rng.FRandRange(BellDelayMin, BellDelayMax), false);
 		break;
 	case ESofraService::Soup:
 		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, SoupBellTime, false);
@@ -470,8 +479,8 @@ void ASofraDirector::StartService(bool bRelight)
 		Timers.SetTimer(ElderTimer, this, &ASofraDirector::ElderBegins, ElderTime, false);
 		break;
 	case ESofraService::Masked:
-		// Once yandakiler oyuncuya doner (MaskedOmen), sonra herkes basini eger (GuestsBow).
-		Timers.SetTimer(MaskedTimer, this, &ASofraDirector::MaskedOmen, FMath::Max(MaskedBowTime - MaskedOmenLead, 0.1f), false);
+		// Yemek servisi: can, yasli, sonra yemek surerken Maskeli gelir (ElderBegins -> MaskedOmen).
+		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, Rng.FRandRange(BellDelayMin, BellDelayMax), false);
 		break;
 	case ESofraService::Salt:
 	{
@@ -485,11 +494,8 @@ void ASofraDirector::StartService(bool bRelight)
 			break;
 		}
 		Salt->SetActorLocation(GuestTableSpot(Seating[0].Get()));
-		for (ASofraGuest* Guest : Guests)
-		{
-			if (Guest) { Guest->SetEating(true); }
-		}
-		Timers.SetTimer(SeqTimer, this, &ASofraDirector::SaltHop, SaltStartTime, false);
+		// Yemek servisi: can, yasli, sonra yemek surerken tuzluk dolasir (ElderBegins -> SaltHop).
+		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, Rng.FRandRange(BellDelayMin, BellDelayMax), false);
 		break;
 	}
 	case ESofraService::Goblet:
@@ -499,8 +505,8 @@ void ASofraDirector::StartService(bool bRelight)
 			CompleteService();
 			break;
 		}
-		// Can calinca kadehler kalkar (RingBell -> ToastRaise).
-		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, ToastTime, false);
+		// Yemek servisi: can, yasli, sonra ortasinda can iki kez calar ve kadehler kalkar (ElderBegins -> ToastBell).
+		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, Rng.FRandRange(BellDelayMin, BellDelayMax), false);
 		break;
 	default:
 		// GECICI: final yazilana kadar yemek burada biter ve bastan baslar.
@@ -620,18 +626,18 @@ void ASofraDirector::RingBell()
 		}), 1.6f, false);
 	}
 
-	if (Service == ESofraService::Goblet)
+	// Kurallar birikir: corbadan itibaren candan sonra yasli beklenir.
+	const bool bWaitElder = Service >= ESofraService::Soup;
+	if (Service > ESofraService::Soup)
 	{
-		StopWarning();
-		ToastRaise();
-		return;
+		GetWorldTimerManager().SetTimer(ElderTimer, this, &ASofraDirector::ElderBegins, Rng.FRandRange(ElderDelayMin, ElderDelayMax), false);
 	}
 
 	ASofraGuest* Elder = FindElder();
 	for (ASofraGuest* Guest : Guests)
 	{
 		if (!Guest) { continue; }
-		if (Service == ESofraService::Soup)
+		if (bWaitElder)
 		{
 			// Kimse baslamaz: herkes yasliya doner ve bekler.
 			if (Guest != Elder) { Guest->SetWatchTarget(Elder); }
@@ -641,12 +647,12 @@ void ASofraDirector::RingBell()
 			Guest->SetEating(true);
 		}
 	}
-	if (Service != ESofraService::Soup)
+	if (!bWaitElder)
 	{
-		// Corbada can calsa da kase hala yasak: yandaki bakmaya devam etsin.
+		// Yasli beklenirken can calsa da yemek hala yasak: yandaki bakmaya devam etsin.
 		StopWarning();
 	}
-	UE_LOG(LogSofra, Log, TEXT("Can caldi (%s)."), ServiceName(Service));
+	UE_LOG(LogSofra, Log, TEXT("Can caldi (%s, servis basindan %.1f sn sonra)."), ServiceName(Service), GetWorld()->GetTimeSeconds() - ServiceStartTime);
 }
 
 void ASofraDirector::ElderBegins()
@@ -661,7 +667,20 @@ void ASofraDirector::ElderBegins()
 	StopWarning();
 	EndHint();
 	GetWorldTimerManager().SetTimer(FollowTimer, this, &ASofraDirector::GuestsFollowElder, 2.f, false);
-	UE_LOG(LogSofra, Log, TEXT("Yasli ilk kasigi aldi: artik icilebilir."));
+	// Servisin ozel olayi yemek surerken gelir.
+	if (Service == ESofraService::Masked)
+	{
+		GetWorldTimerManager().SetTimer(MaskedTimer, this, &ASofraDirector::MaskedOmen, MaskedMealDelay, false);
+	}
+	else if (Service == ESofraService::Salt)
+	{
+		GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::SaltHop, SaltMealDelay, false);
+	}
+	else if (Service == ESofraService::Goblet)
+	{
+		GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastBell, ToastMealDelay, false);
+	}
+	UE_LOG(LogSofra, Log, TEXT("Yasli ilk lokmayi aldi (%s, servis basindan %.1f sn sonra): artik yenebilir."), ServiceName(Service), GetWorld()->GetTimeSeconds() - ServiceStartTime);
 }
 
 void ASofraDirector::GuestsFollowElder()
@@ -853,6 +872,7 @@ void ASofraDirector::MaskedOmen()
 		if (Guest) { Guest->SetStaring(true); }
 	}
 	// Muzik agirlasir: bir sey geliyor.
+	bRaid = true;
 	SetMusicPitch(0.72f);
 	GetWorldTimerManager().SetTimer(MaskedTimer, this, &ASofraDirector::GuestsBow, MaskedOmenLead, false);
 	UE_LOG(LogSofra, Log, TEXT("Yandaki misafirler oyuncuya dondu."));
@@ -864,7 +884,10 @@ void ASofraDirector::GuestsBow()
 	{
 		if (Guest)
 		{
+			// Ellerindekini birakip basini egerler.
 			Guest->SetStaring(false);
+			Guest->SetEating(false);
+			Guest->ReleaseHands();
 			Guest->SetBowing(true);
 		}
 	}
@@ -879,8 +902,8 @@ void ASofraDirector::MaskedEnters()
 	if (!Masked)
 	{
 		// Haritada maskeli yoksa servis takilmasin.
-		UE_LOG(LogSofra, Warning, TEXT("Haritada maskeli yok: servis atlaniyor."));
-		CompleteService();
+		UE_LOG(LogSofra, Warning, TEXT("Haritada maskeli yok: baskin atlaniyor."));
+		EndRaid();
 		return;
 	}
 	Masked->BeginWalk();
@@ -892,22 +915,14 @@ void ASofraDirector::MaskedEnters()
 
 void ASofraDirector::TickMasked(float DeltaSeconds)
 {
-	if (!Masked || bFailed || bServiceDone)
+	if (!Masked || !bRaid || bFailed || bServiceDone)
 	{
 		return;
 	}
 
 	if (Masked->IsFinished())
 	{
-		for (ASofraGuest* Guest : Guests)
-		{
-			if (Guest) { Guest->SetBowing(false); }
-		}
-		SetMusicPitch(1.f);
-		StopHeartbeat();
-		ResetCandleDim();
-		UE_LOG(LogSofra, Log, TEXT("Maskeli cikti."));
-		CompleteService();
+		EndRaid();
 		return;
 	}
 
@@ -1012,6 +1027,25 @@ void ASofraDirector::TickMasked(float DeltaSeconds)
 	}
 }
 
+void ASofraDirector::EndRaid()
+{
+	// Maskeli cikti: misafirler dogrulur, yemek kaldigi yerden surer.
+	bRaid = false;
+	ASofraGuest* Elder = FindElder();
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (!Guest) { continue; }
+		Guest->SetBowing(false);
+		if (Guest != Elder || !bElderFinished) { Guest->SetEating(true); }
+	}
+	if (WarningGuest.IsValid()) { StopWarning(); }
+	SetMusicPitch(1.f);
+	StopHeartbeat();
+	ResetCandleDim();
+	DreadTarget = 0.f;
+	UE_LOG(LogSofra, Log, TEXT("Maskeli cikti."));
+}
+
 // ---------------------------------------------------------------- kurallar
 
 const FSofraRule* ASofraDirector::FindViolatedRule(ESofraAction Action, FName Target) const
@@ -1075,6 +1109,7 @@ void ASofraDirector::ReportAction(ESofraAction Action, FName Target, AActor* Sou
 void ASofraDirector::TriggerViolation(FName RuleId)
 {
 	bInViolation = true;
+	LastRule = RuleId;
 	// Basili tus ihlalden sonra yeniden basilmali: tutmaya devam etmek ikinci ihlali getirmesin.
 	bHoldInput[0] = bHoldInput[1] = false;
 	BitePhase = 0;
@@ -1194,11 +1229,11 @@ void ASofraDirector::RestoreWatch(ASofraGuest* Guest)
 	Guest->SetStaring(false);
 	AActor* Target = nullptr;
 	float Height = 120.f;
-	if (Service == ESofraService::Soup && HasFlag(Flag_BellRung) && !HasFlag(Flag_ElderDrank) && Guest != FindElder() && Guest != DemoGuest.Get())
+	if (Service >= ESofraService::Soup && Service != ESofraService::Done && HasFlag(Flag_BellRung) && !HasFlag(Flag_ElderDrank) && Guest != FindElder() && Guest != DemoGuest.Get())
 	{
 		Target = FindElder();
 	}
-	else if (Service == ESofraService::Goblet && HasFlag(Flag_ToastPoured) && !bServiceDone)
+	else if (Service == ESofraService::Goblet && HasFlag(Flag_ToastPoured) && !bServiceDone && !bDutyDone)
 	{
 		Target = UGameplayStatics::GetPlayerPawn(this, 0);
 		Height = 0.f;
@@ -1230,7 +1265,15 @@ void ASofraDirector::ShowHint()
 	ASofraGuest* Elder = FindElder();
 	const FTransform Seat = GetSeat();
 
-	switch (Service)
+	// Kurallar birikir: ipucu servise degil, bozulan kurala gore gosterilir.
+	ESofraService Kind = ESofraService::Done;
+	if (LastRule == Rule_BeforeBell) { Kind = ESofraService::Bread; }
+	else if (LastRule == Rule_ElderFirst) { Kind = ESofraService::Soup; }
+	else if (LastRule == Rule_RaisedHead) { Kind = ESofraService::Masked; }
+	else if (LastRule == Rule_SaltWrongWay || LastRule == Rule_SaltRefused) { Kind = ESofraService::Salt; }
+	else if (LastRule == Rule_Drank || LastRule == Rule_DidNotPour) { Kind = ESofraService::Goblet; }
+
+	switch (Kind)
 	{
 	case ESofraService::Bread:
 		if (HasFlag(Flag_BellRung) || !BellActor.IsValid()) { return; }
@@ -1255,6 +1298,7 @@ void ASofraDirector::ShowHint()
 		}
 		break;
 	case ESofraService::Masked:
+		if (!bRaid) { return; }
 		// Basini eg: iki yandaki once oyuncuya bakar, sonra yeniden egilir.
 		for (ASofraGuest* Guest : { Near, Left })
 		{
@@ -1266,7 +1310,7 @@ void ASofraDirector::ShowHint()
 		UE_LOG(LogSofra, Log, TEXT("Ipucu: yandakiler bakip yeniden basini egiyor."));
 		return;
 	case ESofraService::Salt:
-		if (!HasFlag(Flag_SaltOffered)) { return; }
+		if (!HasFlag(Flag_SaltOffered) || bDutyDone) { return; }
 		// Saga ver: sagdaki elini acip uzatir ve bakar; soldaki onu gosterir.
 		if (Near)
 		{
@@ -1281,7 +1325,7 @@ void ASofraDirector::ShowHint()
 		}
 		break;
 	case ESofraService::Goblet:
-		if (bGobletHands) { return; }
+		if (bGobletHands || bDutyDone) { return; }
 		// Icme, dok: once eli kaldirir, sonra yana indirip doker (HintStep).
 		for (ASofraGuest* Guest : { Near, Next })
 		{
@@ -1696,7 +1740,7 @@ void ASofraDirector::UseHeld()
 			if (Guest) { Guest->SetWatchTarget(nullptr); }
 		}
 		UE_LOG(LogSofra, Log, TEXT("Tuzluk saga gecirildi."));
-		CompleteService();
+		DutyDone();
 		return;
 	}
 
@@ -1731,7 +1775,7 @@ void ASofraDirector::UseHeld()
 			if (Guest) { Guest->SetWatchTarget(nullptr); }
 		}
 		UE_LOG(LogSofra, Log, TEXT("Kadeh yere dokuldu."));
-		CompleteService();
+		DutyDone();
 	}
 }
 
@@ -1787,7 +1831,7 @@ void ASofraDirector::SaltHop()
 void ASofraDirector::DutyTimeout()
 {
 	// Yapilmasi gereken yapilmadi: uzatilan tuzluk alinmadi/gecirilmedi ya da kadeh dokulmedi.
-	if (bFailed || bServiceDone)
+	if (bFailed || bServiceDone || bDutyDone)
 	{
 		return;
 	}
@@ -1799,6 +1843,58 @@ void ASofraDirector::DutyTimeout()
 	}
 }
 
+void ASofraDirector::DutyDone()
+{
+	// Servisin ozel isi dogru yapildi: onay; yemek surer, servis yasli bitirince kapanir.
+	bDutyDone = true;
+	GetWorldTimerManager().ClearTimer(DutyTimer);
+	if (RightSound)
+	{
+		UGameplayStatics::PlaySound2D(this, RightSound, 0.6f);
+	}
+	for (ASofraGuest* Guest : { Seating.Num() > 0 ? Seating[0].Get() : nullptr, Seating.Num() > 1 ? Seating.Last().Get() : nullptr })
+	{
+		if (Guest) { Guest->Nod(); }
+	}
+	UE_LOG(LogSofra, Log, TEXT("Gorev tamam (%s): yemek suruyor, tabakta %d lokma."), ServiceName(Service), BitesLeft);
+}
+
+void ASofraDirector::ToastBell()
+{
+	if (bFailed || bServiceDone)
+	{
+		return;
+	}
+	if (bInViolation || bRaid)
+	{
+		// Ihlal ya da baskin bitsin, sonra.
+		GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastBell, 1.f, false);
+		return;
+	}
+	// Can iki kez calar: kadeh zamani.
+	SetFlag(Flag_ToastRung);
+	if (BellSound)
+	{
+		UGameplayStatics::PlaySound2D(this, BellSound);
+		FTimerHandle Second;
+		GetWorldTimerManager().SetTimer(Second, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			UGameplayStatics::PlaySound2D(this, BellSound);
+		}), 0.5f, false);
+	}
+	ASofraGuest* Ringer = FindElder();
+	if (Ringer && BellActor.IsValid())
+	{
+		Ringer->SetHandWorld(false, BellActor->GetActorLocation() + FVector(0.f, 0.f, 12.f), 12.f, 3.5f);
+		GetWorldTimerManager().SetTimer(BellHandTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			if (ASofraGuest* Elder = FindElder()) { Elder->ReleaseHand(false); }
+		}), 1.6f, false);
+	}
+	StopWarning();
+	ToastRaise();
+}
+
 void ASofraDirector::ToastRaise()
 {
 	// Yasli kadehini kaldirir, digerleri hemen ardindan. Kimse icmez.
@@ -1806,6 +1902,8 @@ void ASofraDirector::ToastRaise()
 	for (ASofraGuest* Guest : Guests)
 	{
 		if (!Guest) { continue; }
+		// Lokmalar birakilir: eller kadehe gider.
+		Guest->SetEating(false);
 		if (AActor* Goblet = GuestGoblets.FindRef(Guest).Get())
 		{
 			const FVector Up = Guest->GetActorLocation() + Guest->GetActorForwardVector() * 46.f + Guest->GetActorRightVector() * 16.f + FVector(0.f, 0.f, 118.f);
@@ -1860,18 +1958,21 @@ void ASofraDirector::ToastWait()
 			MoveProp(Goblet, HomeLocation(Goblet), HomeTransform ? HomeTransform->Rotator() : FRotator::ZeroRotator, 0.6f);
 		}
 		Guest->SetPouring(false);
-		Guest->SetWatchTarget(bServiceDone ? nullptr : Pawn, 2.5f, 0.f);
+		Guest->SetWatchTarget((bServiceDone || bDutyDone) ? nullptr : Pawn, 2.5f, 0.f);
 	}
-	// Kadehler masaya inince eller birakir.
+	// Kadehler masaya inince eller birakir, yemek surer.
 	GetWorldTimerManager().SetTimer(SeqTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
 		bGobletHands = false;
+		ASofraGuest* Elder = FindElder();
 		for (ASofraGuest* Guest : Guests)
 		{
-			if (Guest) { Guest->ReleaseHand(true); }
+			if (!Guest) { continue; }
+			Guest->ReleaseHand(true);
+			if (!bServiceDone && (Guest != Elder || !bElderFinished)) { Guest->SetEating(true); }
 		}
 	}), 0.7f, false);
-	if (!bServiceDone)
+	if (!bServiceDone && !bDutyDone)
 	{
 		GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, ToastPatience, false);
 	}
@@ -1891,9 +1992,9 @@ void ASofraDirector::ReportFocus(ASofraInteractable* Focus)
 	{
 		Timers.SetTimer(WarningTimer, this, &ASofraDirector::StartWarning, WarningDelay, false);
 	}
-	else if (Service != ESofraService::Masked)
+	else if (!bRaid)
 	{
-		// Maskeli servisinde uyariyi bakis acisi yonetir (TickMasked).
+		// Baskinda uyariyi bakis acisi yonetir (TickMasked).
 		StopWarning();
 	}
 }
@@ -1997,7 +2098,7 @@ void ASofraDirector::SetMusicPitch(float Pitch)
 
 bool ASofraDirector::IsMealService() const
 {
-	return Service == ESofraService::Bread || Service == ESofraService::Soup;
+	return Service != ESofraService::Done;
 }
 
 float ASofraDirector::MealLengthNow() const
@@ -2061,7 +2162,7 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 	}
 
 	// Servis saati: yasli tabagini bitirince servis kapanmaya baslar.
-	if (!bInViolation && !bServiceDone && !bElderFinished)
+	if (!bInViolation && !bServiceDone && !bElderFinished && !bRaid)
 	{
 		MealClock += DeltaSeconds;
 		if (MealClock >= MealLengthNow()) { ElderFinished(); }
@@ -2194,6 +2295,12 @@ void ASofraDirector::CloseMeal()
 		GetWorldTimerManager().SetTimer(MealTimer, this, &ASofraDirector::CloseMeal, 0.5f, false);
 		return;
 	}
+	if (bRaid || ((Service == ESofraService::Salt || Service == ESofraService::Goblet) && !bDutyDone))
+	{
+		// Baskin ya da servisin ozel isi (tuz, kadeh) bitmeden sofra kalkmaz; bekletmenin cezasi DutyTimeout'ta.
+		GetWorldTimerManager().SetTimer(MealTimer, this, &ASofraDirector::CloseMeal, 1.f, false);
+		return;
+	}
 	if (BitesLeft > 0)
 	{
 		// Ikrami geri cevirmek: tabak dolu kalkar.
@@ -2252,6 +2359,7 @@ void ASofraDirector::TickFlowTest()
 	auto EatAll = [this, &AimAtFood, InStep](const TCHAR* ShotName, bool bLeftHand) -> bool
 	{
 		if (bInViolation) { return false; }
+		if (BitesLeft <= 0) { SetHoldInput(false, bLeftHand); return true; }
 		AimAtFood();
 		if (TestSub < 100) { TestSub = 100; TestStepTime = GetWorld()->GetTimeSeconds(); return false; }
 		if (TestSub == 100 && InStep > 0.5f) { SetHoldInput(true, bLeftHand); TestSub = 101; }
@@ -2378,9 +2486,11 @@ void ASofraDirector::TickFlowTest()
 		break;
 	case 10: // maskeli: misafirler basini egdi
 		if (TestSub == 0 && Service == ESofraService::Masked && CardAlpha > 0.95f) { TestShot(TEXT("f4b_maskeli_baslik.png")); TestSub = -1; }
+		// Yemek servisi: can ve yasli beklenir, sonra baskin gelene kadar lokma lokma yenir.
+		if (Service == ESofraService::Masked && HasFlag(Flag_ElderDrank) && !HasFlag(Flag_Bowed) && !bInViolation) { AimAtFood(); SetHoldInput(true, false); }
 		if (Service == ESofraService::Masked && HasFlag(Flag_Bowed) && PC)
 		{
-			if (TestSub <= 0) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); TestSub = 1; TestStepTime = Now; }
+			if (TestSub <= 0) { SetHoldInput(false, false); PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); TestSub = 1; TestStepTime = Now; }
 			else if (InStep > 1.3f) { TestShot(TEXT("f5_maskeli_egildiler.png")); Next(); }
 		}
 		break;
@@ -2425,7 +2535,14 @@ void ASofraDirector::TickFlowTest()
 			}
 		}
 		break;
-	case 15: // tuz: once baslik karti, sonra tuzluk masayi dolasip oyuncuya uzatilir
+	case 15: // maskeli cikinca tabagi bitir; tuz: baslik karti, yemek, tuzluk masayi dolasip oyuncuya uzatilir
+		if (Service == ESofraService::Masked)
+		{
+			if (!bRaid && !bServiceDone) { EatAll(TEXT("f6d_et_lokma.png"), false); }
+			break;
+		}
+		if (TestSub >= 100) { TestSub = 0; }
+		if (Service == ESofraService::Salt && HasFlag(Flag_ElderDrank) && !HasFlag(Flag_SaltOffered) && !bInViolation) { AimAtFood(); SetHoldInput(true, false); }
 		if (TestSub == 0 && Service == ESofraService::Salt && CardAlpha > 0.95f)
 		{
 			UE_LOG(LogSofra, Log, TEXT("TEST baslik karti (tuz): yazi=%.2f kararma=%.2f"), CardAlpha, Fade);
@@ -2434,6 +2551,8 @@ void ASofraDirector::TickFlowTest()
 		}
 		if (Service == ESofraService::Salt && HasFlag(Flag_SaltOffered) && PC)
 		{
+			SetHoldInput(false, false);
+			UE_LOG(LogSofra, Log, TEXT("TEST tuz uzatildi: tabakta %d/%d lokma"), BitesLeft, BitesTotal);
 			PC->SetControlRotation(FRotator(-22.f, SeatYaw - 20.f, 0.f));
 			Next();
 		}
@@ -2469,9 +2588,18 @@ void ASofraDirector::TickFlowTest()
 	case 22:
 		if (InStep > 1.f) { TestShot(TEXT("f8_tuz_saga.png")); Next(); }
 		break;
-	case 23: // kadeh: can calar, kadehler kalkar
-		if (Service == ESofraService::Goblet && HasFlag(Flag_BellRung) && PC)
+	case 23: // tuzdan sonra tabagi bitir; kadeh: yemek, sonra can iki kez calar, kadehler kalkar
+		if (Service == ESofraService::Salt)
 		{
+			if (bDutyDone && !bServiceDone) { EatAll(TEXT("f8b_tuz_lokma.png"), false); }
+			break;
+		}
+		if (TestSub >= 100) { TestSub = 0; }
+		if (Service == ESofraService::Goblet && HasFlag(Flag_ElderDrank) && !HasFlag(Flag_ToastRung) && !bInViolation) { AimAtFood(); SetHoldInput(true, false); }
+		if (Service == ESofraService::Goblet && HasFlag(Flag_ToastRung) && PC)
+		{
+			SetHoldInput(false, false);
+			UE_LOG(LogSofra, Log, TEXT("TEST kadeh cani: tabakta %d/%d lokma"), BitesLeft, BitesTotal);
 			PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f));
 			Next();
 		}
@@ -2508,6 +2636,12 @@ void ASofraDirector::TickFlowTest()
 		if (InStep > 0.6f) { TestShot(TEXT("f11_kadeh_oyuncu.png")); Next(); }
 		break;
 	case 32:
+		if (Service == ESofraService::Goblet)
+		{
+			// Kadeh dokuldu: kalan lokmalari bitir.
+			if (bDutyDone && !bServiceDone && InStep > 2.5f) { EatAll(TEXT("f11b_son_lokma.png"), false); }
+			break;
+		}
 		if (Service == ESofraService::Done && PC) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); Next(); }
 		break;
 	case 33:

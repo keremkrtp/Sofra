@@ -152,6 +152,10 @@ namespace
 			AStaticMeshActor* Bread = Model(World, TEXT("Ekmek"), FVector(At.X, At.Y, TableTop + PlateTop), EFit::Width, BreadSize, FRotator(0.f, At.X * 7.f, 0.f));
 			if (!Bread) { Bread = Box(World, FVector(At.X, At.Y, TableTop + 5.f), FVector(0.17f, 0.12f, 0.07f), FLinearColor(0.45f, 0.27f, 0.1f)); }
 			Bread->Tags.Add(TEXT("Service.Bread"));
+			// Son servis (kadeh) de ekmekle kapanir; ucuncu serviste tabakta et olur (graybox).
+			Bread->Tags.Add(TEXT("Service.Goblet"));
+			AStaticMeshActor* Meat = Shape(World, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector(At.X, At.Y, TableTop + PlateTop + 3.f), FVector(0.15f, 0.11f, 0.06f), FLinearColor(0.32f, 0.09f, 0.05f), 0.6f);
+			Meat->Tags.Add(TEXT("Service.Masked"));
 			// Corba kasesi tuz servisinde de masada kalir: tuzluk corbanin ustunde sallanir.
 			AStaticMeshActor* Bowl = Model(World, TEXT("Kase"), FVector(At.X, At.Y, TableTop + PlateTop), EFit::Width, BowlSize);
 			if (!Bowl) { Bowl = Shape(World, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(At.X, At.Y, TableTop + 4.5f), FVector(0.18f, 0.18f, 0.06f), FLinearColor(0.55f, 0.22f, 0.05f), 0.4f); }
@@ -392,6 +396,45 @@ void SofraTestScene::Build(UWorld* World)
 		Soup->FinishSpawning(FTransform(Location));
 		Soup->SetActorScale3D(FVector(0.2f, 0.2f, 0.06f));
 		Soup->UseModel(TEXT("Kase"), EFit::Width, BowlSize, TableTop + PlateTop - Location.Z);
+	}
+
+	// Sonraki servislerin yemekleri (oyuncunun tabagi): 3 et (graybox), 4 yine kase, 5 son lokmalar (ekmek).
+	{
+		const FVector Location(-152.f, 0.f, TableTop + PlateTop + 3.f);
+		ASofraInteractable* Meat = SpawnDeferred<ASofraInteractable>(World, Location);
+		Meat->ItemId = TEXT("Meat");
+		Meat->Action = ESofraAction::Eat;
+		Meat->Service = ESofraService::Masked;
+		Meat->GrayboxColor = FLinearColor(0.32f, 0.09f, 0.05f);
+		Meat->Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+		Meat->FinishSpawning(FTransform(Location));
+		Meat->SetActorScale3D(FVector(0.18f, 0.13f, 0.07f));
+	}
+	{
+		const FVector Location(-152.f, 0.f, TableTop + 4.5f);
+		ASofraInteractable* Stew = SpawnDeferred<ASofraInteractable>(World, Location);
+		Stew->ItemId = TEXT("Stew");
+		Stew->Action = ESofraAction::Eat;
+		Stew->Service = ESofraService::Salt;
+		Stew->GrayboxColor = FLinearColor(0.5f, 0.3f, 0.08f);
+		Stew->Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+		Stew->FinishSpawning(FTransform(Location));
+		Stew->SetActorScale3D(FVector(0.2f, 0.2f, 0.06f));
+		Stew->UseModel(TEXT("Kase"), EFit::Width, BowlSize, TableTop + PlateTop - Location.Z);
+	}
+	{
+		const FVector Location(-152.f, 0.f, TableTop + 5.f);
+		ASofraInteractable* Last = SpawnDeferred<ASofraInteractable>(World, Location);
+		Last->ItemId = TEXT("LastBread");
+		Last->Action = ESofraAction::Eat;
+		Last->Service = ESofraService::Goblet;
+		Last->FinishSpawning(FTransform(Location));
+		Last->SetActorScale3D(FVector(0.2f, 0.14f, 0.08f));
+		if (SofraModels::Find(TEXT("Ekmek")))
+		{
+			Last->SetActorScale3D(FVector(0.21f, 0.21f, 0.08f));
+			Last->UseModel(TEXT("Ekmek"), EFit::Width, BreadSize, TableTop + PlateTop - Location.Z);
+		}
 	}
 
 	// Tuzluk: dorduncu serviste masayi dolasir (yonetmen yerlestirir), oyuncu alip sagina gecirir.

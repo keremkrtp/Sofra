@@ -154,7 +154,35 @@ public:
 
 	/** Yasli tabagini servis basindan kac saniye sonra bitirir (ekmek, corba, misafir, tuz, kadeh). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
-	TArray<float> MealLength = { 36.f, 44.f, 40.f, 42.f, 40.f };
+	TArray<float> MealLength = { 48.f, 58.f, 50.f, 58.f, 52.f };
+
+	// ---- Kurallar birikir: her servis can ile baslar, corbadan itibaren yasli beklenir ----
+
+	/** Can servis basindan en erken / en gec kac saniye sonra calar (rastgele). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float BellDelayMin = 4.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float BellDelayMax = 9.f;
+
+	/** Yasli ilk lokmasini candan en erken / en gec kac saniye sonra alir (rastgele; corbada ElderTime sabit). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float ElderDelayMin = 2.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float ElderDelayMax = 6.f;
+
+	/** Servis 3: yasli basladiktan kac saniye sonra Maskeli'nin habercisi gelir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float MaskedMealDelay = 8.f;
+
+	/** Servis 4: yasli basladiktan kac saniye sonra tuzluk dolasmaya baslar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float SaltMealDelay = 6.f;
+
+	/** Servis 5: yasli basladiktan kac saniye sonra can iki kez calar ve kadehler kalkar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float ToastMealDelay = 12.f;
 
 	/** Bakis tabagin yerine bu kadar (cm) yakin geciyorsa yemege bakiyor sayilir (yemek kuculse de). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
@@ -355,6 +383,17 @@ private:
 	/** Testte servis surelerini kisaltir (kurallar ayni yoldan isler). */
 	float MealScale = 1.f;
 	float ServiceStartTime = 0.f;
+	/** Maskeli baskini suruyor (habercisinden cikisina kadar): servis saati durur. */
+	bool bRaid = false;
+	/** Servisin ozel isi (tuzu gecirmek, kadehi dokmek) yapildi. */
+	bool bDutyDone = false;
+	/** Son bozulan kural: ipucu buna gore gosterilir. */
+	FName LastRule;
+	/** Can ve yasli gecikmeleri; test kosularinda sabit tohum. */
+	FRandomStream Rng;
+	void ToastBell();
+	void EndRaid();
+	void DutyDone();
 	/** Tabak dolu kalkti: servis onay sesi olmadan kapanir. */
 	bool bQuietClose = false;
 	FTimerHandle MealTimer;
