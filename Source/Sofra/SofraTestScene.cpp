@@ -51,6 +51,15 @@ namespace
 		}
 	}
 
+	const FVector GobletScale(0.075f, 0.075f, 0.14f);
+	const FLinearColor GobletColor(0.5f, 0.36f, 0.1f);
+
+	/** Misafir kadehi: yonetmen en yakin misafire baglar, kadeh servisinde kaldirip doktururur. */
+	void PlaceGoblet(UWorld* World, const FVector2D& At)
+	{
+		Shape(World, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(At.X, At.Y, TableTop + 7.f), GobletScale, GobletColor, 0.3f)->Tags.Add(TEXT("Service.Goblet"));
+	}
+
 	void PlaceGuest(UWorld* World, const FVector2D& At, float Yaw, bool bElder)
 	{
 		ASofraGuest* Guest = SpawnDeferred<ASofraGuest>(World, FVector(At.X, At.Y, 0.f), Yaw);
@@ -107,11 +116,14 @@ void SofraTestScene::Build(UWorld* World)
 	{
 		PlaceGuest(World, FVector2D(X, 108.f), -90.f, false);
 		PlaceSetting(World, FVector2D(X, 42.f), true);
+		PlaceGoblet(World, FVector2D(X + 24.f, 40.f));
 		PlaceGuest(World, FVector2D(X, -108.f), 90.f, false);
 		PlaceSetting(World, FVector2D(X, -42.f), true);
+		PlaceGoblet(World, FVector2D(X - 24.f, -40.f));
 	}
 	PlaceGuest(World, FVector2D(228.f, 0.f), 180.f, true);
 	PlaceSetting(World, FVector2D(158.f, 0.f), true);
+	PlaceGoblet(World, FVector2D(168.f, -24.f));
 
 	// Can: yaslinin onunde.
 	Shape(World, TEXT("/Engine/BasicShapes/Cone.Cone"), FVector(150.f, 30.f, TableTop + 7.f), FVector(0.12f, 0.12f, 0.14f), FLinearColor(0.8f, 0.6f, 0.15f), 0.3f);
@@ -148,6 +160,34 @@ void SofraTestScene::Build(UWorld* World)
 		Soup->Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
 		Soup->FinishSpawning(FTransform(Location));
 		Soup->SetActorScale3D(FVector(0.2f, 0.2f, 0.06f));
+	}
+
+	// Tuzluk: dorduncu serviste masayi dolasir (yonetmen yerlestirir), oyuncu alip sagina gecirir.
+	{
+		// Kup ve soguk beyaz: sonmus can mumlariyla (silindir) karismasin.
+		const FVector Location(-95.f, 0.f, TableTop + 4.5f);
+		ASofraInteractable* Salt = SpawnDeferred<ASofraInteractable>(World, Location);
+		Salt->ItemId = TEXT("Salt");
+		Salt->Action = ESofraAction::Pass;
+		Salt->Service = ESofraService::Salt;
+		Salt->bCarry = true;
+		Salt->GrayboxColor = FLinearColor(0.75f, 0.85f, 1.f);
+		Salt->FinishSpawning(FTransform(Location));
+		Salt->SetActorScale3D(FVector(0.085f, 0.085f, 0.09f));
+	}
+
+	// Oyuncunun kadehi: besinci serviste alinir, icilmez, yere dokulur.
+	{
+		const FVector Location(-150.f, 30.f, TableTop + 7.f);
+		ASofraInteractable* Goblet = SpawnDeferred<ASofraInteractable>(World, Location);
+		Goblet->ItemId = TEXT("Goblet");
+		Goblet->Action = ESofraAction::Drink;
+		Goblet->Service = ESofraService::Goblet;
+		Goblet->bCarry = true;
+		Goblet->GrayboxColor = GobletColor;
+		Goblet->Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+		Goblet->FinishSpawning(FTransform(Location));
+		Goblet->SetActorScale3D(GobletScale);
 	}
 
 	// Kapi (yaslinin arkasindaki duvarda, yana kacik) ve maskelinin yolu.

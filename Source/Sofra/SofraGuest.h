@@ -68,7 +68,7 @@ public:
 
 	/** Kafayi bir aktore cevir (corbada yasliyi beklerken). nullptr: birak. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
-	void SetWatchTarget(AActor* Target, float Speed = 4.f);
+	void SetWatchTarget(AActor* Target, float Speed = 4.f, float Height = 120.f);
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsStaring() const { return bStaring; }
@@ -82,6 +82,7 @@ private:
 	bool bBowing = false;
 	TWeakObjectPtr<AActor> WatchTarget;
 	float WatchSpeed = 4.f;
+	float WatchHeight = 120.f;
 	float EatPhase = 0.f;
 	float EatRate = 1.f;
 };

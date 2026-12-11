@@ -24,6 +24,8 @@ enum class ESofraService : uint8
 	Bread,
 	Soup,
 	Masked,
+	Salt,
+	Goblet,
 	Done
 };
 

@@ -6,10 +6,11 @@ Ekip 6 kişi. İsmi belli olmayan roller "belirlenecek" olarak duruyor.
 |---|---|---|
 | 1 | Kod ve birleştirme | Kerem |
 | 2 | Sahne ve ışık | Hüseyin |
-| 3 | Rig ve animasyon | belirlenecek |
+| 3 | Rig ve animasyon | Hüseyin |
 | 4 | Modelleme (Tripo) | Efe |
 | 5 | Ses ve müzik | Serhat |
 | 6 | Tasarım, test ve sunum | belirlenecek |
+| 7 | UI/UX tasarımı | Alp |
 
 Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
 
@@ -27,8 +28,8 @@ Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
 - [x] Kural sistemi
 - [ ] Misafir tepkileri: kafa dönmesi, öksürük, ipucu
 - [x] Üç mum ve yanma
-- [ ] Servis akışı (5 servis) ve final — ekmek, çorba, maskeli çalışıyor; tuz, kadeh, final kaldı
-- [x] Maskeli servisine atlama tuşu (1 ekmek, 2 çorba, 3 maskeli)
+- [ ] Servis akışı (5 servis) ve final — beş servis de çalışıyor (ekmek, çorba, maskeli, tuz, kadeh); final kaldı
+- [x] Servise atlama tuşları (1 ekmek, 2 çorba, 3 maskeli, 4 tuz, 5 kadeh)
 - [x] Paketlenmiş build
 
 ## 2. Sahne ve ışık (Hüseyin)
@@ -40,7 +41,7 @@ Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
 - [ ] Post process ve sis
 - [ ] Yanma anında ışıkların kapanması
 
-## 3. Rig ve animasyon
+## 3. Rig ve animasyon (Hüseyin)
 
 Kafa dönmesi kodla yapılır, animasyonu gerekmez.
 
@@ -98,6 +99,19 @@ Format WAV, klasör `Content/Sofra/Audio`.
 
 - [ ] Beş servisin saniye saniye akış tablosu (hangi misafir ne zaman ne yapıyor)
 - [ ] Ekip dışından birine oynatma, takıldığı yerleri not etme
-- [ ] Logo ve ana menü
 - [ ] Jüri sunumu (2-3 dakika)
 - [ ] Teslim sayfası ve kısa video
+
+## 7. UI/UX tasarımı (Alp)
+
+Oyun kuralı yazıyla anlatmaz; arayüz de anlatmamalı. Ekranda ne kadar az şey olursa o kadar iyi.
+
+- [ ] Logo ve yazı tipi
+- [ ] Ana menü (başla, çık)
+- [ ] Duraklatma menüsü
+- [ ] Bakış noktası (şu an beyaz bir nokta; bir şeye bakınca büyüyor)
+- [ ] Elde nesne varken ve etkileşim anında görsel geri bildirim
+- [ ] Yanma ekranı ve yemeğin sonu ekranı
+- [ ] Ayarlar: ses seviyesi, fare hassasiyeti, grafik (düşük/orta)
+
+Görseller PNG, klasör `Content/Sofra/UI`. Menüleri oyuna bağlamayı Kerem yapar.

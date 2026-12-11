@@ -65,6 +65,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
 	float MaskedEnterDelay = 2.5f;
 
+	/** Tuz servisi basladiktan kac saniye sonra tuzluk dolasmaya baslar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float SaltStartTime = 3.f;
+
+	/** Tuzluk bir misafirden digerine kac saniyede bir gecer. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float SaltHopInterval = 1.5f;
+
+	/** Uzatilan (ya da elde tutulan) tuzluk bu kadar saniye bekletilirse ihlal. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float SaltPatience = 7.f;
+
+	/** Kadeh servisi basladiktan kac saniye sonra can calar ve kadehler kalkar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float ToastTime = 4.f;
+
+	/** Kalkan kadehler kac saniye havada kalir (sonra yere dokulur). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float ToastHold = 4.f;
+
+	/** Herkes doktukten sonra oyuncu kac saniye beklenir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float ToastPatience = 9.f;
+
+	/** Elde nesne varken "yana bakiyor" sayilmak icin gereken aci (derece). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
+	float SideAimDegrees = 22.f;
+
 	/** Servis tamamlaninca sonrakine gecmeden once beklenen sure. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
 	float AdvanceDelay = 4.f;
@@ -122,6 +150,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void ReportAction(ESofraAction Action, FName Target, AActor* Source);
 
+	/** Oyuncu tikladi. Focus: baktigi nesne (nullptr olabilir). Elinde nesne varsa onu kullanir. */
+	void PlayerInteract(ASofraInteractable* Focus);
+
 	/** Oyuncunun baktigi nesne degisti (nullptr: hicbir seye bakmiyor). */
 	void ReportFocus(ASofraInteractable* Focus);
 
@@ -178,6 +209,24 @@ private:
 	void StopMusic();
 	void SetMusicPitch(float Pitch);
 
+	// Tasinan nesneler (tuzluk, kadeh) ve masadaki hareketli esyalar.
+	void BuildSeating();
+	void ResetProps();
+	void MoveProp(AActor* Actor, const FVector& Location, const FRotator& Rotation, float Duration, float Delay = 0.f);
+	void TickMoves(float DeltaSeconds);
+	void PickUp(ASofraInteractable* Item);
+	void DropHeld(const FVector& Location);
+	void UseHeld();
+	void GetAim(float& OutYaw, float& OutPitch) const;
+	FTransform GetSeat() const;
+	FVector GuestTableSpot(const ASofraGuest* Guest) const;
+	FVector HomeLocation(const AActor* Actor) const;
+	void SaltHop();
+	void DutyTimeout();
+	void ToastRaise();
+	void ToastPour();
+	void ToastWait();
+
 	// Otomatik testler (-SofraShot, -SofraFlow).
 	void RunShotTest();
 	void TickFlowTest();
@@ -208,6 +257,35 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USoundAttenuation> StepAttenuation;
 
+	struct FPropMove
+	{
+		TWeakObjectPtr<AActor> Actor;
+		FVector FromLocation = FVector::ZeroVector;
+		FVector ToLocation = FVector::ZeroVector;
+		FQuat FromRotation = FQuat::Identity;
+		FQuat ToRotation = FQuat::Identity;
+		float Elapsed = 0.f;
+		float Duration = 0.5f;
+		float Delay = 0.f;
+		bool bStarted = false;
+	};
+	TArray<FPropMove> Moves;
+
+	/** Nesnelerin haritadaki ilk yerleri: her servis basinda buraya doner. */
+	TMap<TWeakObjectPtr<AActor>, FTransform> Home;
+
+	/** Misafirler, oyuncunun sagindakinden baslayip masayi dolasarak solundakine kadar. */
+	TArray<TWeakObjectPtr<ASofraGuest>> Seating;
+
+	/** Her misafirin kadehi ("Service.Goblet" etiketli en yakin esya). */
+	TMap<TWeakObjectPtr<ASofraGuest>, TWeakObjectPtr<AActor>> GuestGoblets;
+
+	TWeakObjectPtr<ASofraInteractable> Held;
+	float HeldSince = 0.f;
+	FVector SaltOfferSpot = FVector::ZeroVector;
+	int32 SaltIndex = 0;
+	bool bTestWrong = false;
+
 	TSet<FName> Flags;
 	TWeakObjectPtr<ASofraGuest> WarningGuest;
 	TWeakObjectPtr<ASofraGuest> DemoGuest;
@@ -229,6 +307,8 @@ private:
 	FTimerHandle AdvanceTimer;
 	FTimerHandle MaskedTimer;
 	FTimerHandle DemoTimer;
+	FTimerHandle SeqTimer;
+	FTimerHandle DutyTimer;
 
 	FTimerHandle TestTimer;
 	int32 TestStep = 0;

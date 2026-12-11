@@ -107,14 +107,10 @@ void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 
 void ASofraPlayerPawn::OnInteract(const FInputActionValue& Value)
 {
-	ASofraInteractable* Target = Focus.Get();
-	if (!Target)
-	{
-		return;
-	}
+	// Odak bos olsa da bildirilir: elde tutulan nesne (tuzluk, kadeh) bakis yonune gore kullanilir.
 	if (ASofraDirector* D = GetDirector())
 	{
-		D->ReportAction(Target->Action, Target->ItemId, Target);
+		D->PlayerInteract(Focus.Get());
 	}
 }
 
@@ -139,6 +135,8 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 			{ EKeys::One, ESofraService::Bread },
 			{ EKeys::Two, ESofraService::Soup },
 			{ EKeys::Three, ESofraService::Masked },
+			{ EKeys::Four, ESofraService::Salt },
+			{ EKeys::Five, ESofraService::Goblet },
 		};
 		for (const FJump& Jump : Jumps)
 		{

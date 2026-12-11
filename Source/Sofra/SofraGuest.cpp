@@ -88,10 +88,11 @@ void ASofraGuest::SetBowing(bool bInBowing)
 	bBowing = bInBowing;
 }
 
-void ASofraGuest::SetWatchTarget(AActor* Target, float Speed)
+void ASofraGuest::SetWatchTarget(AActor* Target, float Speed, float Height)
 {
 	WatchTarget = Target;
 	WatchSpeed = Speed;
+	WatchHeight = Height;
 }
 
 void ASofraGuest::Tick(float DeltaSeconds)
@@ -118,7 +119,7 @@ void ASofraGuest::Tick(float DeltaSeconds)
 	}
 	else if (const AActor* Watch = WatchTarget.Get())
 	{
-		Target = Watch->GetActorLocation() + FVector(0.f, 0.f, 120.f);
+		Target = Watch->GetActorLocation() + FVector(0.f, 0.f, WatchHeight);
 		Speed = WatchSpeed;
 	}
 	else if (bEating)

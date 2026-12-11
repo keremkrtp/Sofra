@@ -30,6 +30,16 @@ namespace
 	const FName Tag_Bread(TEXT("Service.Bread"));
 	const FName Tag_Soup(TEXT("Service.Soup"));
 	const FName Tag_Masked(TEXT("Service.Masked"));
+	const FName Tag_Salt(TEXT("Service.Salt"));
+	const FName Tag_Goblet(TEXT("Service.Goblet"));
+	const FName Flag_SaltOffered(TEXT("SaltOffered"));
+	const FName Flag_ToastPoured(TEXT("ToastPoured"));
+	const FName Item_Salt(TEXT("Salt"));
+	const FName Item_Goblet(TEXT("Goblet"));
+	const FName Rule_SaltWrongWay(TEXT("SaltPassedLeft"));
+	const FName Rule_SaltRefused(TEXT("SaltRefused"));
+	const FName Rule_Drank(TEXT("DrankFromGoblet"));
+	const FName Rule_DidNotPour(TEXT("DidNotPour"));
 
 	FName ServiceTag(ESofraService Service)
 	{
@@ -38,8 +48,19 @@ namespace
 		case ESofraService::Bread: return Tag_Bread;
 		case ESofraService::Soup: return Tag_Soup;
 		case ESofraService::Masked: return Tag_Masked;
+		case ESofraService::Salt: return Tag_Salt;
+		case ESofraService::Goblet: return Tag_Goblet;
 		default: return NAME_None;
 		}
+	}
+
+	bool IsServiceProp(const AActor* Actor)
+	{
+		for (const FName Tag : { Tag_Bread, Tag_Soup, Tag_Masked, Tag_Salt, Tag_Goblet })
+		{
+			if (Actor->ActorHasTag(Tag)) { return true; }
+		}
+		return false;
 	}
 
 	const TCHAR* ServiceName(ESofraService Service)
@@ -49,6 +70,8 @@ namespace
 		case ESofraService::Bread: return TEXT("ekmek");
 		case ESofraService::Soup: return TEXT("corba");
 		case ESofraService::Masked: return TEXT("maskeli");
+		case ESofraService::Salt: return TEXT("tuz");
+		case ESofraService::Goblet: return TEXT("kadeh");
 		default: return TEXT("bitti");
 		}
 	}
@@ -94,6 +117,16 @@ ASofraDirector::ASofraDirector()
 	Rules.Add(ElderRule);
 
 	// Servis 3 (maskeliye bakilmaz) bakis acisiyla olculur: TickMasked.
+
+	// Servis 4: tuzluk ancak sana uzatilinca alinir. Sola vermek ve bekletmek: UseHeld, DutyTimeout.
+	FSofraRule SaltRule;
+	SaltRule.Id = TEXT("TakeOnlyWhenOffered");
+	SaltRule.Action = ESofraAction::Pass;
+	SaltRule.Target = Item_Salt;
+	SaltRule.InactiveWhenFlag = Flag_SaltOffered;
+	Rules.Add(SaltRule);
+
+	// Servis 5: kadehe can calmadan dokunulmaz (NoDrinkingBeforeBell). Icmek ve dokmemek: UseHeld, DutyTimeout.
 }
 
 ASofraDirector* ASofraDirector::Get(const UObject* WorldContext)
@@ -131,11 +164,20 @@ void ASofraDirector::BeginPlay()
 	}
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
-		if (It->ActorHasTag(Tag_Bread) || It->ActorHasTag(Tag_Soup) || It->ActorHasTag(Tag_Masked))
+		if (IsServiceProp(*It))
 		{
 			ServiceProps.Add(*It);
 		}
 	}
+	for (ASofraInteractable* Item : Interactables)
+	{
+		Home.Add(Item, Item->GetActorTransform());
+	}
+	for (AActor* Prop : ServiceProps)
+	{
+		Home.Add(Prop, Prop->GetActorTransform());
+	}
+	BuildSeating();
 
 	// Can mumlari soldan saga sirayla sonsun.
 	Candles.Sort([](const ASofraCandle& A, const ASofraCandle& B)
@@ -173,12 +215,12 @@ void ASofraDirector::BeginPlay()
 		BellTime = 600.f;
 	}
 
-	// -SofraService=2 gibi bir arguman dogrudan o servisten baslatir (1 ekmek, 2 corba, 3 maskeli).
+	// -SofraService=2 gibi bir arguman dogrudan o servisten baslatir (1 ekmek, 2 corba, 3 maskeli, 4 tuz, 5 kadeh).
 	Service = StartingService;
 	int32 ServiceIndex = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("SofraService="), ServiceIndex))
 	{
-		Service = static_cast<ESofraService>(FMath::Clamp(ServiceIndex - 1, 0, static_cast<int32>(ESofraService::Masked)));
+		Service = static_cast<ESofraService>(FMath::Clamp(ServiceIndex - 1, 0, static_cast<int32>(ESofraService::Goblet)));
 	}
 
 	StartService(true);
@@ -189,7 +231,9 @@ void ASofraDirector::BeginPlay()
 	}
 	else if (bFlowTest)
 	{
-		TestStep = 0;
+		// Tuzdan ya da kadehten baslatilan testte can tam oldugu icin once bilerek yanlis yapilir.
+		bTestWrong = Service >= ESofraService::Salt;
+		TestStep = Service == ESofraService::Goblet ? 23 : (Service == ESofraService::Salt ? 15 : 0);
 		TestStepTime = GetWorld()->GetTimeSeconds();
 		GetWorldTimerManager().SetTimer(TestTimer, this, &ASofraDirector::TickFlowTest, 0.1f, true);
 	}
@@ -198,6 +242,20 @@ void ASofraDirector::BeginPlay()
 void ASofraDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickMoves(DeltaSeconds);
+
+	// Elde tutulan nesne bakisin sag altinda durur.
+	if (ASofraInteractable* Item = Held.Get())
+	{
+		if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			const FRotator View = Camera->GetCameraRotation();
+			const FRotationMatrix Axes(View);
+			const FVector Want = Camera->GetCameraLocation() + Axes.GetUnitAxis(EAxis::X) * 42.f + Axes.GetUnitAxis(EAxis::Y) * 15.f - Axes.GetUnitAxis(EAxis::Z) * 13.f;
+			Item->SetActorLocationAndRotation(FMath::VInterpTo(Item->GetActorLocation(), Want, DeltaSeconds, 18.f), FRotator(0.f, View.Yaw, 0.f));
+		}
+	}
+
 	if (Service == ESofraService::Masked)
 	{
 		TickMasked(DeltaSeconds);
@@ -258,12 +316,13 @@ void ASofraDirector::StartService(bool bRelight)
 	WarningGuest.Reset();
 
 	FTimerManager& Timers = GetWorldTimerManager();
-	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer })
+	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer })
 	{
 		Timers.ClearTimer(*Handle);
 	}
 	DemoGuest.Reset();
 	StopHeartbeat();
+	ResetProps();
 
 	// Can mumlari sadece bastan baslarken yanar; ortam mumlari her serviste.
 	for (ASofraCandle* Candle : Candles)
@@ -310,8 +369,37 @@ void ASofraDirector::StartService(bool bRelight)
 	case ESofraService::Masked:
 		Timers.SetTimer(MaskedTimer, this, &ASofraDirector::GuestsBow, MaskedBowTime, false);
 		break;
+	case ESofraService::Salt:
+	{
+		// Tuzluk oyuncunun sagindaki misafirden baslar, masayi hep ayni yone dolasip soldan oyuncuya gelir.
+		ASofraInteractable* Salt = FindItem(Item_Salt);
+		SaltIndex = 0;
+		if (!Salt || Seating.Num() == 0)
+		{
+			UE_LOG(LogSofra, Warning, TEXT("Haritada tuzluk ya da misafir yok: servis atlaniyor."));
+			CompleteService();
+			break;
+		}
+		Salt->SetActorLocation(GuestTableSpot(Seating[0].Get()));
+		for (ASofraGuest* Guest : Guests)
+		{
+			if (Guest) { Guest->SetEating(true); }
+		}
+		Timers.SetTimer(SeqTimer, this, &ASofraDirector::SaltHop, SaltStartTime, false);
+		break;
+	}
+	case ESofraService::Goblet:
+		if (!FindItem(Item_Goblet))
+		{
+			UE_LOG(LogSofra, Warning, TEXT("Haritada kadeh yok: servis atlaniyor."));
+			CompleteService();
+			break;
+		}
+		// Can calinca kadehler kalkar (RingBell -> ToastRaise).
+		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, ToastTime, false);
+		break;
 	default:
-		// GECICI: tuz, kadeh ve final yazilana kadar yemek burada biter ve bastan baslar.
+		// GECICI: final yazilana kadar yemek burada biter ve bastan baslar.
 		for (ASofraGuest* Guest : Guests)
 		{
 			if (Guest) { Guest->SetEating(true); }
@@ -368,6 +456,13 @@ void ASofraDirector::RingBell()
 	if (BellSound)
 	{
 		UGameplayStatics::PlaySound2D(this, BellSound);
+	}
+
+	if (Service == ESofraService::Goblet)
+	{
+		StopWarning();
+		ToastRaise();
+		return;
 	}
 
 	ASofraGuest* Elder = FindElder();
@@ -725,8 +820,18 @@ void ASofraDirector::ReportAction(ESofraAction Action, FName Target, AActor* Sou
 		return;
 	}
 
-	// Serbest eylem: servisin nesnesi yenir/icilir ve servis tamamlanir.
 	ASofraInteractable* Item = Cast<ASofraInteractable>(Source);
+	if (Item && Item->bCarry)
+	{
+		// Tuzluk, kadeh: tuketilmez, ele alinir. Sonrasi UseHeld.
+		if (Item->Service == Service && !bServiceDone)
+		{
+			PickUp(Item);
+		}
+		return;
+	}
+
+	// Serbest eylem: servisin nesnesi yenir/icilir ve servis tamamlanir.
 	if (Item && Item->Service == Service && !bServiceDone)
 	{
 		Item->Consume();
@@ -740,6 +845,12 @@ void ASofraDirector::TriggerViolation(FName RuleId)
 	bInViolation = true;
 	StopWarning();
 	StopMusic();
+
+	// Elindeki nesne masaya doner: tuzluk uzatildigi yere, kadeh kendi yerine.
+	if (const ASofraInteractable* Item = Held.Get())
+	{
+		DropHeld(Item->ItemId == Item_Salt ? SaltOfferSpot : HomeLocation(Item));
+	}
 
 	for (ASofraGuest* Guest : Guests)
 	{
@@ -804,7 +915,7 @@ void ASofraDirector::Fail()
 {
 	bFailed = true;
 	FTimerManager& Timers = GetWorldTimerManager();
-	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer })
+	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer })
 	{
 		Timers.ClearTimer(*Handle);
 	}
@@ -818,6 +929,402 @@ void ASofraDirector::Fail()
 	UE_LOG(LogSofra, Log, TEXT("YANDIN: %s servisi bastan baslayacak."), ServiceName(Service));
 	Timers.SetTimer(FailTimer, this, &ASofraDirector::RestartAfterFail, 3.f, false);
 }
+
+// ---------------------------------------------------------------- tasinan nesneler: tuz ve kadeh
+
+FTransform ASofraDirector::GetSeat() const
+{
+	return PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform;
+}
+
+FVector ASofraDirector::HomeLocation(const AActor* Actor) const
+{
+	const FTransform* Found = Home.Find(const_cast<AActor*>(Actor));
+	return Found ? Found->GetLocation() : (Actor ? Actor->GetActorLocation() : FVector::ZeroVector);
+}
+
+void ASofraDirector::BuildSeating()
+{
+	const FTransform Seat = GetSeat();
+	const FVector SeatLocation = Seat.GetLocation();
+
+	// Masanin ortasi: oturanlarin agirlik merkezi.
+	FVector Center = SeatLocation;
+	int32 Count = 1;
+	for (const ASofraGuest* Guest : Guests)
+	{
+		if (Guest) { Center += Guest->GetActorLocation(); ++Count; }
+	}
+	Center /= Count;
+
+	// Oyuncunun sagindan baslayip masayi dolasan sira (herkes kendi sagina verir).
+	const float SeatAngle = FMath::RadiansToDegrees(FMath::Atan2(SeatLocation.Y - Center.Y, SeatLocation.X - Center.X));
+	auto Turn = [Center, SeatAngle](const ASofraGuest& Guest)
+	{
+		const FVector At = Guest.GetActorLocation();
+		const float Angle = FMath::RadiansToDegrees(FMath::Atan2(At.Y - Center.Y, At.X - Center.X));
+		return FMath::Fmod(SeatAngle - Angle + 720.f, 360.f);
+	};
+	TArray<ASofraGuest*> Sorted;
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest) { Sorted.Add(Guest); }
+	}
+	Sorted.Sort([&Turn](const ASofraGuest& A, const ASofraGuest& B) { return Turn(A) < Turn(B); });
+	Seating.Reset();
+	for (ASofraGuest* Guest : Sorted)
+	{
+		Seating.Add(Guest);
+	}
+
+	// Her misafirin kadehi: en yakin "Service.Goblet" etiketli esya.
+	GuestGoblets.Reset();
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (!Guest) { continue; }
+		AActor* Nearest = nullptr;
+		float NearestDistance = FMath::Square(160.f);
+		for (AActor* Prop : ServiceProps)
+		{
+			if (!Prop || !Prop->ActorHasTag(Tag_Goblet)) { continue; }
+			const float Distance = FVector::DistSquared2D(Prop->GetActorLocation(), Guest->GetActorLocation());
+			if (Distance < NearestDistance)
+			{
+				NearestDistance = Distance;
+				Nearest = Prop;
+			}
+		}
+		if (Nearest) { GuestGoblets.Add(Guest, Nearest); }
+	}
+
+	// Tuzlugun oyuncuya uzatildigi yer: onunde, solunda, masanin ustunde.
+	const ASofraInteractable* Salt = FindItem(Item_Salt);
+	SaltOfferSpot = SeatLocation + Seat.GetRotation().GetForwardVector() * 70.f - Seat.GetRotation().GetRightVector() * 32.f;
+	SaltOfferSpot.Z = Salt ? Salt->GetActorLocation().Z : SeatLocation.Z - 37.f;
+}
+
+FVector ASofraDirector::GuestTableSpot(const ASofraGuest* Guest) const
+{
+	if (!Guest)
+	{
+		return SaltOfferSpot;
+	}
+	// Misafirin onunde, tabaginin saginda.
+	FVector Spot = Guest->GetActorLocation() + Guest->GetActorForwardVector() * 62.f + Guest->GetActorRightVector() * 22.f;
+	Spot.Z = SaltOfferSpot.Z;
+	return Spot;
+}
+
+void ASofraDirector::ResetProps()
+{
+	Moves.Reset();
+	Held.Reset();
+	for (const TPair<TWeakObjectPtr<AActor>, FTransform>& Pair : Home)
+	{
+		if (AActor* Actor = Pair.Key.Get())
+		{
+			Actor->SetActorLocationAndRotation(Pair.Value.GetLocation(), Pair.Value.GetRotation());
+		}
+	}
+}
+
+void ASofraDirector::MoveProp(AActor* Actor, const FVector& Location, const FRotator& Rotation, float Duration, float Delay)
+{
+	if (!Actor)
+	{
+		return;
+	}
+	if (Delay <= 0.f)
+	{
+		Moves.RemoveAll([Actor](const FPropMove& Move) { return Move.Actor == Actor; });
+	}
+	FPropMove Move;
+	Move.Actor = Actor;
+	Move.ToLocation = Location;
+	Move.ToRotation = Rotation.Quaternion();
+	Move.Duration = FMath::Max(Duration, 0.01f);
+	Move.Delay = Delay;
+	Moves.Add(Move);
+}
+
+void ASofraDirector::TickMoves(float DeltaSeconds)
+{
+	for (int32 Index = Moves.Num() - 1; Index >= 0; --Index)
+	{
+		FPropMove& Move = Moves[Index];
+		AActor* Actor = Move.Actor.Get();
+		if (!Actor)
+		{
+			Moves.RemoveAt(Index);
+			continue;
+		}
+		if (Move.Delay > 0.f)
+		{
+			Move.Delay -= DeltaSeconds;
+			continue;
+		}
+		if (!Move.bStarted)
+		{
+			Move.bStarted = true;
+			Move.FromLocation = Actor->GetActorLocation();
+			Move.FromRotation = Actor->GetActorQuat();
+		}
+		Move.Elapsed += DeltaSeconds;
+		const float Alpha = FMath::Clamp(Move.Elapsed / Move.Duration, 0.f, 1.f);
+		const float Smooth = FMath::SmoothStep(0.f, 1.f, Alpha);
+		Actor->SetActorLocationAndRotation(FMath::Lerp(Move.FromLocation, Move.ToLocation, Smooth), FQuat::Slerp(Move.FromRotation, Move.ToRotation, Smooth));
+		if (Alpha >= 1.f)
+		{
+			Moves.RemoveAt(Index);
+		}
+	}
+}
+
+void ASofraDirector::GetAim(float& OutYaw, float& OutPitch) const
+{
+	OutYaw = 0.f;
+	OutPitch = 0.f;
+	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		const FRotator View = Camera->GetCameraRotation();
+		// Arti: saga, eksi: sola. Koltugun baktigi yone gore.
+		OutYaw = FMath::FindDeltaAngleDegrees(GetSeat().Rotator().Yaw, View.Yaw);
+		OutPitch = FRotator::NormalizeAxis(View.Pitch);
+	}
+}
+
+void ASofraDirector::PlayerInteract(ASofraInteractable* Focus)
+{
+	if (bFailed || bInViolation)
+	{
+		return;
+	}
+	if (Held.IsValid())
+	{
+		UseHeld();
+		return;
+	}
+	if (Focus)
+	{
+		ReportAction(Focus->Action, Focus->ItemId, Focus);
+	}
+}
+
+void ASofraDirector::PickUp(ASofraInteractable* Item)
+{
+	Moves.RemoveAll([Item](const FPropMove& Move) { return Move.Actor == Item; });
+	// Elde iken bakis taramasini kesmesin.
+	Item->SetActorEnableCollision(false);
+	Held = Item;
+	HeldSince = GetWorld()->GetTimeSeconds();
+	StopWarning();
+	if (Item->ItemId == Item_Salt)
+	{
+		// Elde bekletmek de reddetmek sayilir.
+		GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, SaltPatience, false);
+	}
+	UE_LOG(LogSofra, Log, TEXT("Ele alindi: %s"), *Item->ItemId.ToString());
+}
+
+void ASofraDirector::DropHeld(const FVector& Location)
+{
+	ASofraInteractable* Item = Held.Get();
+	Held.Reset();
+	if (!Item)
+	{
+		return;
+	}
+	Item->SetActorEnableCollision(true);
+	const FTransform* HomeTransform = Home.Find(Item);
+	MoveProp(Item, Location, HomeTransform ? HomeTransform->Rotator() : FRotator::ZeroRotator, 0.35f);
+}
+
+void ASofraDirector::UseHeld()
+{
+	ASofraInteractable* Item = Held.Get();
+	// Alirken yanlislikla cift tiklamak kural bozmasin.
+	if (!Item || bServiceDone || GetWorld()->GetTimeSeconds() - HeldSince < 0.35f)
+	{
+		return;
+	}
+	float Yaw = 0.f;
+	float Pitch = 0.f;
+	GetAim(Yaw, Pitch);
+
+	if (Item->ItemId == Item_Salt)
+	{
+		if (Yaw <= -SideAimDegrees)
+		{
+			// Geldigi yone geri vermek.
+			TriggerViolation(Rule_SaltWrongWay);
+			return;
+		}
+		if (Yaw < SideAimDegrees)
+		{
+			// Ne saga ne sola bakiyor: bir sey olmaz.
+			return;
+		}
+		ASofraGuest* Right = Seating.Num() > 0 ? Seating[0].Get() : nullptr;
+		DropHeld(GuestTableSpot(Right));
+		GetWorldTimerManager().ClearTimer(DutyTimer);
+		for (ASofraGuest* Guest : Guests)
+		{
+			if (Guest) { Guest->SetWatchTarget(nullptr); }
+		}
+		UE_LOG(LogSofra, Log, TEXT("Tuzluk saga gecirildi."));
+		CompleteService();
+		return;
+	}
+
+	if (Item->ItemId == Item_Goblet)
+	{
+		// Yere dokmek: yana ve asagi bakarken (ya da iyice asagi). Baska her yone tiklamak icmektir.
+		const bool bPour = (Pitch <= -SideAimDegrees && FMath::Abs(Yaw) >= SideAimDegrees) || Pitch <= -45.f;
+		if (!bPour)
+		{
+			TriggerViolation(Rule_Drank);
+			return;
+		}
+		Held.Reset();
+		Item->SetActorEnableCollision(true);
+		if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			const FRotator View = Camera->GetCameraRotation();
+			const FVector Tip = Camera->GetCameraLocation() + View.Vector() * 46.f - FVector(0.f, 0.f, 14.f);
+			MoveProp(Item, Tip, FRotator(0.f, View.Yaw, 115.f), 0.35f);
+		}
+		const FTransform* HomeTransform = Home.Find(Item);
+		MoveProp(Item, HomeLocation(Item), HomeTransform ? HomeTransform->Rotator() : FRotator::ZeroRotator, 0.5f, 1.5f);
+		GetWorldTimerManager().ClearTimer(DutyTimer);
+		for (ASofraGuest* Guest : Guests)
+		{
+			if (Guest) { Guest->SetWatchTarget(nullptr); }
+		}
+		UE_LOG(LogSofra, Log, TEXT("Kadeh yere dokuldu."));
+		CompleteService();
+	}
+}
+
+void ASofraDirector::SaltHop()
+{
+	ASofraInteractable* Salt = FindItem(Item_Salt);
+	if (!Salt || bFailed || bServiceDone || !Seating.IsValidIndex(SaltIndex))
+	{
+		return;
+	}
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest) { Guest->SetWatchTarget(nullptr); }
+	}
+	ASofraGuest* From = Seating[SaltIndex].Get();
+	const FRotator Upright = Salt->GetActorRotation();
+
+	if (Seating.IsValidIndex(SaltIndex + 1))
+	{
+		// Bir sonraki misafire: veren alana, alan verene bakar.
+		ASofraGuest* To = Seating[SaltIndex + 1].Get();
+		MoveProp(Salt, GuestTableSpot(To), Upright, 0.7f);
+		if (From && To)
+		{
+			From->SetWatchTarget(To, 5.f);
+			To->SetWatchTarget(From, 5.f);
+		}
+		++SaltIndex;
+		GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::SaltHop, SaltHopInterval, false);
+		return;
+	}
+
+	// Son misafir (oyuncunun solundaki) tuzlugu oyuncuya uzatir ve ona bakarak bekler.
+	MoveProp(Salt, SaltOfferSpot, Upright, 0.8f);
+	if (From)
+	{
+		From->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 5.f, 0.f);
+	}
+	SetFlag(Flag_SaltOffered);
+	GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, SaltPatience, false);
+	UE_LOG(LogSofra, Log, TEXT("Tuzluk oyuncuya uzatildi."));
+}
+
+void ASofraDirector::DutyTimeout()
+{
+	// Yapilmasi gereken yapilmadi: uzatilan tuzluk alinmadi/gecirilmedi ya da kadeh dokulmedi.
+	if (bFailed || bServiceDone)
+	{
+		return;
+	}
+	const bool bSalt = Service == ESofraService::Salt;
+	GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, (bSalt ? SaltPatience : ToastPatience) + StareDuration, false);
+	if (!bInViolation)
+	{
+		TriggerViolation(bSalt ? Rule_SaltRefused : Rule_DidNotPour);
+	}
+}
+
+void ASofraDirector::ToastRaise()
+{
+	// Yasli kadehini kaldirir, digerleri hemen ardindan. Kimse icmez.
+	ASofraGuest* Elder = FindElder();
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (!Guest) { continue; }
+		if (AActor* Goblet = GuestGoblets.FindRef(Guest).Get())
+		{
+			const FVector Up = Guest->GetActorLocation() + Guest->GetActorForwardVector() * 46.f + Guest->GetActorRightVector() * 16.f + FVector(0.f, 0.f, 118.f);
+			MoveProp(Goblet, Up, Goblet->GetActorRotation(), 0.8f, Guest == Elder ? 0.f : FMath::FRandRange(0.5f, 0.9f));
+		}
+		if (Guest != Elder) { Guest->SetWatchTarget(Elder, 4.f); }
+	}
+	GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastPour, ToastHold, false);
+	UE_LOG(LogSofra, Log, TEXT("Can caldi (kadeh): kadehler kalkti."));
+}
+
+void ASofraDirector::ToastPour()
+{
+	if (bFailed)
+	{
+		return;
+	}
+	// Herkes kadehini yanina indirip yere doker; gozler kadehte.
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (!Guest) { continue; }
+		if (AActor* Goblet = GuestGoblets.FindRef(Guest).Get())
+		{
+			const FVector Side = Guest->GetActorLocation() + Guest->GetActorRightVector() * 46.f + Guest->GetActorForwardVector() * 8.f + FVector(0.f, 0.f, 92.f);
+			MoveProp(Goblet, Side, FRotator(0.f, Guest->GetActorRotation().Yaw, 115.f), 0.6f);
+			Guest->SetWatchTarget(Goblet, 5.f, 0.f);
+		}
+	}
+	SetFlag(Flag_ToastPoured);
+	GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastWait, 2.6f, false);
+	UE_LOG(LogSofra, Log, TEXT("Misafirler kadehlerini yere doktu."));
+}
+
+void ASofraDirector::ToastWait()
+{
+	if (bFailed)
+	{
+		return;
+	}
+	// Kadehler masaya doner. Oyuncu henuz dokmediyse herkes ona donup bekler.
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (!Guest) { continue; }
+		if (AActor* Goblet = GuestGoblets.FindRef(Guest).Get())
+		{
+			const FTransform* HomeTransform = Home.Find(Goblet);
+			MoveProp(Goblet, HomeLocation(Goblet), HomeTransform ? HomeTransform->Rotator() : FRotator::ZeroRotator, 0.6f);
+		}
+		Guest->SetWatchTarget(bServiceDone ? nullptr : Pawn, 2.5f, 0.f);
+	}
+	if (!bServiceDone)
+	{
+		GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, ToastPatience, false);
+	}
+}
+
+// ---------------------------------------------------------------- uyari
 
 void ASofraDirector::ReportFocus(ASofraInteractable* Focus)
 {
@@ -939,7 +1446,9 @@ void ASofraDirector::TickFlowTest()
 		TestStepTime = Now;
 	};
 
-	if (Now > 240.f)
+	const float SeatYaw = GetSeat().Rotator().Yaw;
+
+	if (Now > 400.f)
 	{
 		UE_LOG(LogSofra, Error, TEXT("TEST ZAMAN ASIMI: adim %d, servis %s"), TestStep, ServiceName(Service));
 		FPlatformMisc::RequestExit(false);
@@ -1000,10 +1509,74 @@ void ASofraDirector::TickFlowTest()
 	case 14: // gozunu tabagina indir
 		if (InStep > 0.3f && PC) { PC->SetControlRotation(FRotator(-50.f, 0.f, 0.f)); Next(); }
 		break;
-	case 15:
-		if (Service == ESofraService::Done) { TestShot(TEXT("f7_bitti.png")); Next(); }
+	case 15: // tuz: tuzluk masayi dolasip oyuncuya uzatilir
+		if (Service == ESofraService::Salt && HasFlag(Flag_SaltOffered) && PC)
+		{
+			PC->SetControlRotation(FRotator(-22.f, SeatYaw - 20.f, 0.f));
+			Next();
+		}
 		break;
 	case 16:
+		if (InStep > 1.2f) { TestShot(TEXT("f7_tuz_uzatildi.png")); PlayerInteract(FindItem(Item_Salt)); Next(); }
+		break;
+	case 17: // can tamsa once yanlis yone (sola) ver
+		if (InStep > 0.6f && PC)
+		{
+			if (bTestWrong) { PC->SetControlRotation(FRotator(-10.f, SeatYaw - 60.f, 0.f)); }
+			Next();
+		}
+		break;
+	case 18:
+		if (InStep > 0.4f) { if (bTestWrong) { PlayerInteract(nullptr); } Next(); }
+		break;
+	case 19: // ihlal bittiyse tuzlugu yeniden al
+		if (!bInViolation && InStep > 0.5f) { if (!Held.IsValid()) { PlayerInteract(FindItem(Item_Salt)); } Next(); }
+		break;
+	case 20: // saga bak
+		if (InStep > 0.4f && PC) { PC->SetControlRotation(FRotator(-10.f, SeatYaw + 60.f, 0.f)); Next(); }
+		break;
+	case 21:
+		if (InStep > 0.4f) { PlayerInteract(nullptr); Next(); }
+		break;
+	case 22:
+		if (InStep > 1.f) { TestShot(TEXT("f8_tuz_saga.png")); Next(); }
+		break;
+	case 23: // kadeh: can calar, kadehler kalkar
+		if (Service == ESofraService::Goblet && HasFlag(Flag_BellRung) && PC)
+		{
+			PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f));
+			Next();
+		}
+		break;
+	case 24:
+		if (InStep > 2.2f) { TestShot(TEXT("f9_kadeh_kalkti.png")); Next(); }
+		break;
+	case 25:
+		// Onceki adim candan ~2.3 sn sonra bitti: dokme hareketi otursun diye ToastHold'a gore bekle.
+		if (HasFlag(Flag_ToastPoured) && InStep > ToastHold - 1.f) { TestShot(TEXT("f10_kadeh_dokuldu.png")); Next(); }
+		break;
+	case 26:
+		if (InStep > 1.4f) { PlayerInteract(FindItem(Item_Goblet)); Next(); }
+		break;
+	case 27: // can yeterliyse once ic (duz bakarken tikla)
+		if (InStep > 0.6f) { if (bTestWrong && GetCandlesLeft() >= 2) { PlayerInteract(nullptr); } Next(); }
+		break;
+	case 28:
+		if (!bInViolation && InStep > 0.5f) { if (!Held.IsValid()) { PlayerInteract(FindItem(Item_Goblet)); } Next(); }
+		break;
+	case 29: // yana ve asagi bak
+		if (InStep > 0.4f && PC) { PC->SetControlRotation(FRotator(-38.f, SeatYaw + 50.f, 0.f)); Next(); }
+		break;
+	case 30:
+		if (InStep > 0.6f) { PlayerInteract(nullptr); Next(); }
+		break;
+	case 31:
+		if (InStep > 0.6f) { TestShot(TEXT("f11_kadeh_oyuncu.png")); Next(); }
+		break;
+	case 32:
+		if (Service == ESofraService::Done && PC) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); Next(); }
+		break;
+	case 33:
 		if (InStep > 2.f)
 		{
 			UE_LOG(LogSofra, Log, TEXT("TEST BITTI: kalan can %d"), GetCandlesLeft());

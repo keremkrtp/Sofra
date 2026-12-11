@@ -1,5 +1,7 @@
 @echo off
-rem Uc servisi ekransiz bastan sona oynatir (corbada ve maskelide birer kez bilerek kural bozar),
+rem Bes servisi ekransiz bastan sona oynatir (corbada ve maskelide birer kez bilerek kural bozar).
+rem "run_flow_test.bat -SofraService=4" tuzdan baslar ve tuzda/kadehte de bilerek kural bozar.
+rem Her iki kosuda
 rem Saved\Shots altina goruntu birakir ve cikar. Sonuc: Saved\Logs\Sofra.log icinde LogSofra satirlari.
 setlocal
 set "UE=C:\Program Files\Epic Games\UE_5.8"
