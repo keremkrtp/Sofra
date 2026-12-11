@@ -43,6 +43,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
 	bool bGrayboxColors = true;
 
+	/** Mumun altindaki samdan ayaginin boyu (cm). Samdan modeli aktorun bu kadar altindan baslar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	float StandHeight = 0.f;
+
+	/** Samdan modeli takildi mi (takilmadiysa sahne graybox ayak koyar). */
+	bool HasModel() const { return bModel; }
+
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void Extinguish();
 
@@ -64,6 +71,7 @@ private:
 	TObjectPtr<class UMaterialInstanceDynamic> FlameMaterial;
 
 	bool bLit = true;
+	bool bModel = false;
 	float FlickerSeed = 0.f;
 	float Dim = 1.f;
 	/** Sondukten sonra fitilden yukselen duman icin sayac (sn). */

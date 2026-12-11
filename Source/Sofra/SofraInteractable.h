@@ -20,6 +20,16 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
+	/** Gercek model (UseModel ile takilir). Takilinca Mesh gizlenir ve yalniz tiklama hacmi olarak kalir. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> Visual;
+
+	/**
+	 * Aktor olceklendikten SONRA cagir. Modeli hedef olcuye getirir, tabanini aktor orijinine gore BaseZ'ye oturtur.
+	 * Model yuklenemezse false doner ve graybox sekil kalir.
+	 */
+	bool UseModel(FName Name, SofraModels::EFit Mode, float TargetCm, float BaseZ, const FRotator& Rotation = FRotator::ZeroRotator);
+
 	/** Kurallarin hedef olarak kullandigi isim: Bread, Soup, Glass, Salt... */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	FName ItemId = TEXT("Bread");

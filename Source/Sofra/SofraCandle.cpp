@@ -54,7 +54,9 @@ void ASofraCandle::OnConstruction(const FTransform& Transform)
 	FlickerSeed = FMath::FRandRange(0.f, 100.f);
 	if (bGrayboxColors)
 	{
-		SofraGraybox::Paint(Wax, FLinearColor(0.75f, 0.68f, 0.5f));
+		// Samdan modeli mumuyla birlikte gelir: fitili alevin hemen altinda (17.5 cm) biter, ayagi masaya iner.
+		bModel = SofraModels::Fit(Wax, TEXT("Samdan"), SofraModels::EFit::Height, 17.5f + StandHeight, FRotator(0.f, FlickerSeed * 3.6f, 0.f), FVector(0.f, 0.f, -StandHeight)) != nullptr;
+		if (!bModel) { SofraGraybox::Paint(Wax, FLinearColor(0.75f, 0.68f, 0.5f)); }
 		FlameMaterial = SofraGraybox::Paint(Flame, FLinearColor(1.f, 0.55f, 0.15f), 40.f);
 	}
 	Light->SetIntensity(BaseIntensity);

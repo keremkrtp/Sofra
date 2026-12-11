@@ -19,6 +19,27 @@ ASofraInteractable::ASofraInteractable()
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	Mesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+
+	Visual = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Visual"));
+	Visual->SetupAttachment(Mesh);
+	Visual->SetMobility(EComponentMobility::Movable);
+	Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// Kucuk nesne: golgesi okunmuyor, mum isiginda pahali.
+	Visual->SetCastShadow(false);
+}
+
+bool ASofraInteractable::UseModel(FName Name, SofraModels::EFit Mode, float TargetCm, float BaseZ, const FRotator& Rotation)
+{
+	UMaterialInstanceDynamic* ModelMaterial = SofraModels::Fit(Visual, Name, Mode, TargetCm, Rotation, FVector(0.f, 0.f, BaseZ));
+	if (!ModelMaterial)
+	{
+		return false;
+	}
+	// Parlama nabzi ayni parametreyle ("Emissive") modelin materyalinde calisir.
+	Material = ModelMaterial;
+	Material->SetScalarParameterValue(TEXT("Emissive"), IdleGlow);
+	Mesh->SetVisibility(false);
+	return true;
 }
 
 void ASofraInteractable::OnConstruction(const FTransform& Transform)
