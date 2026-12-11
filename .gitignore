@@ -1,0 +1,38 @@
+# Unreal uretilen klasorler
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/
+Plugins/*/Intermediate/
+Plugins/*/Binaries/
+
+# Binaries: sadece editor DLL'i ve modules dosyasi repoda (ekip Visual Studio'suz acsin diye)
+Binaries/*
+!Binaries/Win64/
+Binaries/Win64/*
+!Binaries/Win64/UnrealEditor-Sofra.dll
+!Binaries/Win64/UnrealEditor.modules
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.sln
+*.slnx
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+*.xcworkspace
+*.xcodeproj
+
+# Paketlenmis build'ler
+/Packaged/
+*.zip
+*.tgz
+
+# Isletim sistemi
+Thumbs.db
+.DS_Store
+desktop.ini

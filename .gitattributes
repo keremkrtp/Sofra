@@ -1,0 +1,25 @@
+* text=auto
+
+# Unreal ve medya dosyalari binary: git birlestirmeye calismasin
+*.uasset binary
+*.umap binary
+*.ubulk binary
+*.uexp binary
+*.dll binary
+*.fbx binary
+*.blend binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tga binary
+*.exr binary
+*.hdr binary
+*.psd binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.mp4 binary
+*.ttf binary
+*.otf binary
+
+*.bat text eol=crlf
