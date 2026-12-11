@@ -23,3 +23,5 @@ Content/Sofra/UI kaynak PNG klasörü. Kerem, PNG'leri Unreal Editor'da /Game/So
 - Servis sırasında kural, tuş hatırlatıcısı ve can sayacı gösterme. Çan, misafirler, müzik ve mumlar sahnedeki tepkileri verir.
 
 Görsel paket ve önizlemeler hazır. UMG bağlantıları Kerem'e ait.
+
+Ana menü ve finalde bakır sini kenarı, dokuma bordürü ve şamdanda mum kullanıldı. Menüdeki mum dekoratiftir. Oyundaki üç mum masanın parçasıdır.
