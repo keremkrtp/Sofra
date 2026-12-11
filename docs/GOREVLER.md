@@ -6,7 +6,7 @@ Ekip 6 kişi. İsmi belli olmayan roller "belirlenecek" olarak duruyor.
 |---|---|---|
 | 1 | Kod ve birleştirme | Kerem |
 | 2 | Sahne ve ışık | Hüseyin |
-| 3 | Rig ve animasyon | Hüseyin |
+| 3 | Rig ve animasyon | Enes |
 | 4 | Modelleme (Tripo) | Efe |
 | 5 | Ses ve müzik | Serhat |
 | 6 | Tasarım, test ve sunum | belirlenecek |
@@ -41,7 +41,7 @@ Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
 - [ ] Post process ve sis
 - [ ] Yanma anında ışıkların kapanması
 
-## 3. Rig ve animasyon (Hüseyin)
+## 3. Rig ve animasyon (Enes)
 
 Kafa dönmesi kodla yapılır, animasyonu gerekmez.
 
