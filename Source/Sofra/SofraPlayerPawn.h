@@ -48,25 +48,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	float MaxYaw = 105.f;
 
-	/** Bakis yumusakligi: kamera fareyi bu hizla takip eder (dusuk = agir). */
+	/** Bakis yumusakligi: kamera fareyi bu hizla takip eder (dusuk = agir). 0: yumusatma yok, fare dogrudan cevirir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
-	float LookSmoothing = 6.f;
+	float LookSmoothing = 0.f;
 
-	/** Kafa saniyede en fazla kac derece doner. Fare ne kadar hizli olursa olsun bunu gecmez. */
+	/** Kafa saniyede en fazla kac derece doner. 0: sinir yok. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
-	float MaxTurnRate = 100.f;
+	float MaxTurnRate = 0.f;
 
 	/** Mum sonerken bakisin muma donme suresi. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
-	float CandleFocusTurnTime = 0.7f;
+	float CandleFocusTurnTime = 0.4f;
 
-	/** Mum sondukten sonra bakis mumda kac saniye kilitli kalir. */
+	/** Mum sondukten sonra bakis mumda kac saniye kilitli kalir. 0: donus biter bitmez serbest. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
-	float CandleFocusHold = 1.2f;
+	float CandleFocusHold = 0.f;
+
+	/** Muma donus en fazla bu kadar surer (cagiran daha uzun istese de). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
+	float CandleFocusMaxTime = 0.4f;
+
+	/** Muma donerken fare yok sayilsin mi. Kapali: fare oynarsa donus hemen biter, oyuncu kendi bakar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
+	bool bCandleFocusLocksMouse = false;
 
 	/** Odaklanirken mum net, arkasi bulanik olsun (alan derinligi). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
-	bool bCandleFocusBlur = true;
+	bool bCandleFocusBlur = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	float CandleFocusFstop = 1.4f;

@@ -169,13 +169,22 @@ void ASofraPlayerPawn::SyncLook()
 
 void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 {
-	// Mum odagindayken bakis kilitli.
+	const FVector2D Axis = Value.Get<FVector2D>();
 	if (FocusLeft > 0.f)
 	{
-		return;
+		// Mum odagi: kilit acik degilse fare oynar oynamaz donus biter, oyuncu kendi bakar.
+		if (bCandleFocusLocksMouse)
+		{
+			return;
+		}
+		if (!Axis.IsNearlyZero())
+		{
+			FocusLeft = 0.f;
+			TargetYaw = LookYaw;
+			TargetPitch = LookPitch;
+		}
 	}
-	// Fare kamerayi degil hedefi cevirir; kamera TickLook'ta agir agir yetisir.
-	const FVector2D Axis = Value.Get<FVector2D>();
+	// Fare hedefi cevirir; yumusatma kapaliysa (LookSmoothing 0) kamera ayni karede oraya gecer.
 	TargetYaw = FMath::Clamp(TargetYaw + Axis.X * LookSensitivity, -MaxYaw, MaxYaw);
 	const float PitchDelta = Axis.Y * LookSensitivity * (bInvertY ? -1.f : 1.f);
 	TargetPitch = FMath::Clamp(TargetPitch + PitchDelta, MinPitch, MaxPitch);
@@ -253,6 +262,12 @@ void ASofraPlayerPawn::FocusOn(const FVector& WorldPoint, float Seconds, float T
 	FocusElapsed = 0.f;
 	FocusTurn = FMath::Max(TurnSeconds, 0.05f);
 	FocusLeft = FMath::Max(Seconds, FocusTurn);
+	if (CandleFocusMaxTime > 0.f)
+	{
+		// Donus kisa tutulur: bakis muma gider ama oyuncuyu orada tutmaz.
+		FocusTurn = FMath::Min(FocusTurn, CandleFocusMaxTime);
+		FocusLeft = FMath::Min(FocusLeft, CandleFocusMaxTime);
+	}
 	FlinchLeft = 0.f;
 }
 
@@ -298,10 +313,10 @@ void ASofraPlayerPawn::TickLook(float DeltaSeconds)
 	}
 	else
 	{
-		// Kafa agir: fareyi yumusakca takip eder ve hiz siniri asilmaz.
-		const float MaxStep = MaxTurnRate * DeltaSeconds;
-		const float WantYaw = FMath::FInterpTo(LookYaw, TargetYaw, DeltaSeconds, LookSmoothing);
-		const float WantPitch = FMath::FInterpTo(LookPitch, TargetPitch, DeltaSeconds, LookSmoothing);
+		// Varsayilan: fare dogrudan cevirir. LookSmoothing > 0 ise yumusak takip, MaxTurnRate > 0 ise hiz siniri.
+		const float MaxStep = MaxTurnRate > 0.f ? MaxTurnRate * DeltaSeconds : 100000.f;
+		const float WantYaw = LookSmoothing > 0.f ? FMath::FInterpTo(LookYaw, TargetYaw, DeltaSeconds, LookSmoothing) : TargetYaw;
+		const float WantPitch = LookSmoothing > 0.f ? FMath::FInterpTo(LookPitch, TargetPitch, DeltaSeconds, LookSmoothing) : TargetPitch;
 		LookYaw += FMath::Clamp(WantYaw - LookYaw, -MaxStep, MaxStep);
 		LookPitch += FMath::Clamp(WantPitch - LookPitch, -MaxStep, MaxStep);
 	}
