@@ -2,6 +2,9 @@
 
 Game jam projesi. Unreal Engine 5.8, C++.
 
+- Oyun tasarımı: [docs/OYUN.md](docs/OYUN.md)
+- Görev dağılımı: [docs/GOREVLER.md](docs/GOREVLER.md)
+
 ## Kurulum
 
 1. Epic Games Launcher'dan **Unreal Engine 5.8** kur (bu repo 5.8.4 ile derlendi).

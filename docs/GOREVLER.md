@@ -1,0 +1,103 @@
+# Görev dağılımı
+
+Ekip 6 kişi. İsmi belli olmayan roller "belirlenecek" olarak duruyor.
+
+| # | Rol | Kim |
+|---|---|---|
+| 1 | Kod ve birleştirme | Kerem |
+| 2 | Sahne ve ışık | belirlenecek |
+| 3 | Rig ve animasyon | belirlenecek |
+| 4 | Modelleme (Tripo) | Efe |
+| 5 | Ses ve müzik | belirlenecek |
+| 6 | Tasarım, test ve sunum | belirlenecek |
+
+Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
+
+## Herkes için kurallar
+
+- Önce çirkin ama çalışan hali, sonra güzeli. Modeller gelene kadar küple oynanır.
+- Herkes kendi klasörüne koyar. Haritaya yerleştirmeyi sahne sorumlusu yapar.
+- Ana haritaya (`Content/Sofra/Maps`) sadece sahne sorumlusu dokunur. Kod ayrı bir test haritasında yazılır.
+- Git kuralları `README.md` içinde.
+
+## 1. Kod ve birleştirme (Kerem)
+
+- [ ] Küplerle çalışan ekmek sahnesi: dokun, müzik kesilsin, kafalar dönsün, mum sönsün
+- [ ] Oturan oyuncu: bakış sınırı, etkileşim, beş fiil
+- [ ] Kural sistemi
+- [ ] Misafir tepkileri: kafa dönmesi, öksürük, ipucu
+- [ ] Üç mum ve yanma
+- [ ] Servis akışı (5 servis) ve final
+- [ ] Maskeli servisine atlama tuşu
+- [ ] Paketlenmiş build
+
+## 2. Sahne ve ışık
+
+- [ ] Oda ve masa düzeni (küplerle taslak)
+- [ ] Mum ışığı, karanlık oda atmosferi
+- [ ] Kapı ve maskelinin yürüyüş yolu
+- [ ] Gelen modelleri sahneye yerleştirme
+- [ ] Post process ve sis
+- [ ] Yanma anında ışıkların kapanması
+
+## 3. Rig ve animasyon
+
+Kafa dönmesi kodla yapılır, animasyonu gerekmez.
+
+- [ ] Figürü rigleme (Mixamo otomatik rig yeter)
+- [ ] Oturarak bekleme
+- [ ] Yeme, içme
+- [ ] Kadeh kaldırma ve yere dökme
+- [ ] Yandakine uzatma
+- [ ] Başını öne eğme
+- [ ] Maskelinin yürüyüşü
+
+## 4. Modelleme (Efe, Tripo)
+
+Öncelik sırasıyla:
+
+- [ ] Cübbeli, maskeli misafir figürü (tek model, 6-7 kez kopyalanacak)
+- [ ] Masa
+- [ ] Sandalye
+- [ ] Tabak
+- [ ] Ekmek
+- [ ] Mum ve şamdan
+- [ ] Çan
+- [ ] Çorba kasesi ve kaşık
+- [ ] Kadeh
+- [ ] Tuzluk
+- [ ] Maskeli (misafirden farklı maske, ayakta)
+- [ ] Yaşlı için ayırt edici bir parça (farklı maske ya da başlık)
+- [ ] Kapı
+- [ ] Duvar süsleri (zaman kalırsa)
+
+Teslim kuralları:
+
+- Format FBX, klasör `Content/Sofra/Props` ve `Content/Sofra/Characters`.
+- Dosya başına 100 MB sınırı var. Tripo çıktıları ağır olur, düşük poligon seçeneğiyle al. Hedef: prop başına 20 bin üçgenin altı, figür 50 bin üçgenin altı.
+- Doku en fazla 2K.
+- Bütün modellerde aynı stil tarifini kullan ki sahne tutarlı dursun.
+- Figür rig için T ya da A pozunda olsun, cübbe kolları gövdeye yapışmasın.
+
+## 5. Ses ve müzik
+
+- [ ] Aniden kesilebilen müzik döngüsü
+- [ ] Çan
+- [ ] Mum sönme
+- [ ] Oda ambiyansı
+- [ ] Öksürük
+- [ ] Çatal kaşık, kadeh sesleri
+- [ ] Maskelinin ayak sesi
+- [ ] Kapı
+- [ ] Yanma sesi
+- [ ] Final müziği
+
+Format WAV, klasör `Content/Sofra/Audio`.
+
+## 6. Tasarım, test ve sunum
+
+- [ ] Beş servisin saniye saniye akış tablosu (hangi misafir ne zaman ne yapıyor)
+- [ ] Ekip dışından birine oynatma, takıldığı yerleri not etme
+- [ ] Logo ve ana menü
+- [ ] Jüri sunumu (2-3 dakika)
+- [ ] Teslim sayfası ve kısa video
