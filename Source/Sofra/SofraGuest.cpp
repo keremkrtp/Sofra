@@ -111,24 +111,60 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(ArmRight, Sleeve);
 		SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
 
+		// Gercek govde: ayakta, A pozunda tek parca model. Materyal (M_Sofra_Body) yerel konuma gore kirpar:
+		// govde bileseninde kafa ve kollar gizlenir, kafa bileseninde yalniz boyun ustu gorunur.
+		// Olcek 175 cm; 42 cm asagi indirilir ki omuz (99) ve kafa (120) graybox'taki yerlerine gelsin:
+		// bel sandalyeye oturur, bacaklar zeminin altinda kalir. Kirpma esikleri model birimi (model ~98 birim).
+		const float BodyDrop = -42.f;
+		const float NeckZ = 108.f;
+		float HeadLift = 0.f;
+		if (UMaterialInstanceDynamic* BodyMaterial = SofraModels::Fit(Body, TEXT("Misafir_Govde"), SofraModels::EFit::Height, 175.f, FRotator::ZeroRotator, FVector(0.f, 0.f, BodyDrop)))
+		{
+			BodyMaterial->SetScalarParameterValue(TEXT("ClipZMax"), 84.5f);
+			BodyMaterial->SetScalarParameterValue(TEXT("ClipY"), 11.f);
+			// Bel alti: etek sandalyenin oturagindan (42 cm) asagi tasmasin.
+			BodyMaterial->SetScalarParameterValue(TEXT("ClipZMin"), 47.f);
+			// Kumas: misafirlerde koyu, yaslida kirmizi. Kol silindirleri ayni tonda, eller ten rengi.
+			// Kol rengi = dokudaki kaftan rengi (0.13, 0.037, 0.035) x Tint.
+			BodyMaterial->SetVectorParameterValue(TEXT("Tint"), bElder ? FLinearColor(1.0f, 0.32f, 0.3f) : FLinearColor(0.36f, 0.34f, 0.4f));
+			const FLinearColor Cloth = bElder ? FLinearColor(0.13f, 0.012f, 0.0105f) : FLinearColor(0.047f, 0.013f, 0.014f);
+			const FLinearColor HandSkin(0.42f, 0.24f, 0.16f);
+			SofraGraybox::Paint(ArmLeft, Cloth);
+			SofraGraybox::Paint(ArmRight, Cloth);
+			SofraGraybox::Paint(HandLeft, HandSkin, 0.05f, 0.6f);
+			SofraGraybox::Paint(HandRight, HandSkin, 0.05f, 0.6f);
+
+			// Kafa: donus ekseni boyunda olsun diye HeadPivot boyna iner; maske ayni kadar yukari kayar.
+			HeadLift = 120.f - NeckZ;
+			HeadPivot->SetRelativeLocation(FVector(0.f, 0.f, NeckZ));
+			if (UMaterialInstanceDynamic* HeadMaterial = SofraModels::Fit(Head, TEXT("Misafir_Govde"), SofraModels::EFit::Height, 175.f, FRotator::ZeroRotator, FVector(0.f, 0.f, BodyDrop - NeckZ)))
+			{
+				HeadMaterial->SetScalarParameterValue(TEXT("ClipZMin"), 82.5f);
+				HeadMaterial->SetScalarParameterValue(TEXT("ClipY"), 6.5f);
+			}
+		}
+		const bool bBodyModel = HeadLift > 0.f;
+
 		// Gercek maske: HeadPivot'a bagli, kafayla birlikte doner. Goz delikleri modelde var; kure gozler gizlenir.
 		// Kafa kuresi graybox'ta iri (30 cm): maskeler MODELLER.md olcusunden biraz buyuk tutulur.
 		bool bMaskModel = false;
 		if (bElder)
 		{
 			// Yasli: kavuk + sarik + yarim maske tek parca; kafayi icine alir.
-			bMaskModel = SofraModels::Fit(Mask, TEXT("Maske_Yasli"), SofraModels::EFit::Height, 42.f, FRotator::ZeroRotator, FVector(1.f, 0.f, -9.f)) != nullptr;
-			if (bMaskModel) { Head->SetRelativeScale3D(FVector(0.2f)); }
+			bMaskModel = SofraModels::Fit(Mask, TEXT("Maske_Yasli"), SofraModels::EFit::Height, 42.f, FRotator::ZeroRotator, FVector(1.f, 0.f, -9.f + HeadLift)) != nullptr;
+			if (bMaskModel && !bBodyModel) { Head->SetRelativeScale3D(FVector(0.2f)); }
 		}
 		else
 		{
-			UMaterialInstanceDynamic* MaskMaterial = SofraModels::Fit(Mask, TEXT("Maske_Misafir"), SofraModels::EFit::Height, 25.f, FRotator::ZeroRotator, FVector(11.f, 0.f, -1.f), true);
+			// Model kafada yuz one cikik ve kucuk: maske biraz one ve asagi gelir.
+			const FVector MaskAt = bBodyModel ? FVector(10.5f, 0.f, -4.f + HeadLift) : FVector(11.f, 0.f, -1.f);
+			UMaterialInstanceDynamic* MaskMaterial = SofraModels::Fit(Mask, TEXT("Maske_Misafir"), SofraModels::EFit::Height, bBodyModel ? 22.f : 25.f, FRotator::ZeroRotator, MaskAt, true);
 			bMaskModel = MaskMaterial != nullptr;
 			if (bMaskModel)
 			{
 				// Acik renk maske mumun dibinde patliyor: biraz koyulastir.
 				MaskMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.7f, 0.67f, 0.6f));
-				Head->SetRelativeScale3D(FVector(0.25f));
+				if (!bBodyModel) { Head->SetRelativeScale3D(FVector(0.25f)); }
 			}
 		}
 		if (bMaskModel)

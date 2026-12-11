@@ -265,6 +265,10 @@ namespace
 			{ TEXT("m6_sofra.png"), FVector(5.f, -30.f, 175.f), FVector(5.f, 25.f, 75.f) },
 			{ TEXT("m7_oyuncu.png"), FVector(-225.f, 0.f, 118.f), FVector(-150.f, 0.f, 75.f) },
 			{ TEXT("m8_karsi.png"), FVector(-225.f, 0.f, 118.f), FVector(228.f, 40.f, 125.f) },
+			{ TEXT("m9_yan_misafir.png"), FVector(-225.f, 0.f, 118.f), FVector(-95.f, 108.f, 95.f) },
+			{ TEXT("m10_yan_alt.png"), FVector(-225.f, 0.f, 118.f), FVector(-95.f, -108.f, 40.f) },
+			{ TEXT("m11_misafir_profil.png"), FVector(-150.f, 215.f, 125.f), FVector(-95.f, 108.f, 95.f) },
+			{ TEXT("m12_misafir_on.png"), FVector(5.f, 30.f, 118.f), FVector(5.f, 108.f, 108.f) },
 		};
 		const int32 Count = UE_ARRAY_COUNT(Shots);
 		ACameraActor* Camera = World->SpawnActor<ACameraActor>(FVector(0.f, 0.f, 150.f), FRotator::ZeroRotator);

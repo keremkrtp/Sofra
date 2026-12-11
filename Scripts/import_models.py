@@ -37,10 +37,56 @@ MODELS = [
 ]
 
 
-def make_master():
-    path, name = MASTER.rsplit("/", 1)
-    if eal.does_asset_exist(MASTER):
-        mat = eal.load_asset(MASTER)
+# Govde materyali: M_Sofra_Prop ile ayni, ek olarak modelin yerel konumuna gore kirpar (Masked, cift yuzlu).
+# Oturan misafirde A pozundaki kollar ve kafa boyle gizlenir; kafa ayni modelden ters kirpmayla ayri cizilir.
+BODY_MASTER = "/Game/Sofra/Materials/M_Sofra_Body"
+BODY_MODELS = ("Misafir_Govde",)
+
+
+def add_clip(mat, node):
+    world = node(unreal.MaterialExpressionWorldPosition, -900, 1400)
+    local = node(unreal.MaterialExpressionTransformPosition, -700, 1400)
+    local.set_editor_property("transform_source_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD)
+    local.set_editor_property("transform_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+    mel.connect_material_expressions(world, "", local, "")
+
+    def axis(g, b, y):
+        mask = node(unreal.MaterialExpressionComponentMask, -500, y)
+        for prop, value in (("r", False), ("g", g), ("b", b), ("a", False)):
+            mask.set_editor_property(prop, value)
+        mel.connect_material_expressions(local, "", mask, "")
+        return mask
+
+    def param(pname, default, y):
+        scalar = node(unreal.MaterialExpressionScalarParameter, -500, y)
+        scalar.set_editor_property("parameter_name", pname)
+        scalar.set_editor_property("default_value", default)
+        return scalar
+
+    def binary(cls, a, b, x, y):
+        out = node(cls, x, y)
+        mel.connect_material_expressions(a, "", out, "A")
+        mel.connect_material_expressions(b, "", out, "B")
+        return out
+
+    side = node(unreal.MaterialExpressionAbs, -350, 1400)
+    mel.connect_material_expressions(axis(True, False, 1400), "", side, "")
+    height = axis(False, True, 1550)
+    # Uc mesafe de artiysa gorunur: |Y| < ClipY, ClipZMin < Z < ClipZMax (model birimi; model ~98 birim boyunda).
+    inside_y = binary(unreal.MaterialExpressionSubtract, param("ClipY", 100000.0, 1700), side, -200, 1400)
+    above = binary(unreal.MaterialExpressionSubtract, height, param("ClipZMin", -100000.0, 1800), -200, 1550)
+    below = binary(unreal.MaterialExpressionSubtract, param("ClipZMax", 100000.0, 1900), height, -200, 1700)
+    nearest = binary(unreal.MaterialExpressionMin, binary(unreal.MaterialExpressionMin, inside_y, above, 0, 1450), below, 150, 1550)
+    mel.connect_material_property(nearest, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("opacity_mask_clip_value", 0.01)
+
+
+def make_master(master=MASTER, clip=False):
+    path, name = master.rsplit("/", 1)
+    if eal.does_asset_exist(master):
+        mat = eal.load_asset(master)
         mel.delete_all_material_expressions(mat)
     else:
         mat = tools.create_asset(name, path, unreal.Material, unreal.MaterialFactoryNew())
@@ -87,8 +133,10 @@ def make_master():
         scalar.set_editor_property("default_value", default)
         mel.connect_material_property(scalar, "", prop)
 
+    if clip:
+        add_clip(mat, node)
     mel.recompile_material(mat)
-    unreal.log(f"SOFRA_MODEL materyal: {MASTER} kayit={eal.save_asset(MASTER)}")
+    unreal.log(f"SOFRA_MODEL materyal: {master} kayit={eal.save_asset(master)}")
     return mat
 
 
@@ -197,11 +245,12 @@ def import_model(cat, name, tris, metallic, roughness, master):
 def main():
     only = [s for s in os.environ.get("SOFRA_ONLY", "").split(",") if s]
     master = make_master()
+    body_master = make_master(BODY_MASTER, True)
     done = 0
     for cat, name, tris, metallic, roughness in MODELS:
         if only and name not in only:
             continue
-        if import_model(cat, name, tris, metallic, roughness, master):
+        if import_model(cat, name, tris, metallic, roughness, body_master if name in BODY_MODELS else master):
             done += 1
     unreal.log(f"SOFRA_MODEL bitti: {done} model")
 
