@@ -101,20 +101,27 @@ void ASofraHUD::DrawHUD()
 	const bool bRing = D ? D->WantsRing(Focus) : Focus != nullptr;
 	const float CenterX = Width * 0.5f;
 	const float CenterY = Height * 0.5f;
+	// Parlak mum isiginda kaybolmasin: once koyu kalin cizgi, ustune ince acik renk.
 	if (bRing)
 	{
-		const float Radius = 11.f * Scale;
-		const int32 Segments = 24;
-		const FLinearColor Color(1.f, 0.95f, 0.8f, 0.95f);
-		for (int32 Index = 0; Index < Segments; ++Index)
+		const float Radius = 17.f * Scale;
+		const int32 Segments = 32;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
 		{
-			const float A = 2.f * PI * Index / Segments;
-			const float B = 2.f * PI * (Index + 1) / Segments;
-			DrawLine(CenterX + Radius * FMath::Cos(A), CenterY + Radius * FMath::Sin(A), CenterX + Radius * FMath::Cos(B), CenterY + Radius * FMath::Sin(B), Color, 2.f * Scale);
+			const FLinearColor Color = Pass == 0 ? FLinearColor(0.f, 0.f, 0.f, 0.9f) : FLinearColor(1.f, 0.93f, 0.7f, 1.f);
+			const float Thick = (Pass == 0 ? 6.f : 2.5f) * Scale;
+			for (int32 Index = 0; Index < Segments; ++Index)
+			{
+				const float A = 2.f * PI * Index / Segments;
+				const float B = 2.f * PI * (Index + 1) / Segments;
+				DrawLine(CenterX + Radius * FMath::Cos(A), CenterY + Radius * FMath::Sin(A), CenterX + Radius * FMath::Cos(B), CenterY + Radius * FMath::Sin(B), Color, Thick);
+			}
 		}
 	}
-	const float Dot = (bRing ? 4.f : 3.f) * Scale;
-	DrawRect(FLinearColor(1.f, 1.f, 1.f, bRing ? 0.95f : 0.5f), CenterX - Dot * 0.5f, CenterY - Dot * 0.5f, Dot, Dot);
+	const float Dot = (bRing ? 5.f : 4.f) * Scale;
+	const float DotOut = Dot + 4.f * Scale;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), CenterX - DotOut * 0.5f, CenterY - DotOut * 0.5f, DotOut, DotOut);
+	DrawRect(FLinearColor(1.f, 0.96f, 0.82f, 1.f), CenterX - Dot * 0.5f, CenterY - Dot * 0.5f, Dot, Dot);
 
 	// Servis arasi: ekran kararir, yeni servisle acilir.
 	const float Fade = D ? D->GetFade() : 0.f;

@@ -1743,7 +1743,7 @@ void ASofraDirector::ToastPour()
 		}
 	}
 	SetFlag(Flag_ToastPoured);
-	GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastWait, 2.6f, false);
+	GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastWait, 2.f, false);
 	UE_LOG(LogSofra, Log, TEXT("Misafirler kadehlerini yere doktu."));
 }
 
@@ -1934,7 +1934,21 @@ void ASofraDirector::TickFlowTest()
 		if (Service == ESofraService::Bread && HasFlag(Flag_BellRung)) { Next(); }
 		break;
 	case 1: // can caldi: misafirler elleriyle yiyor
-		if (InStep > 1.5f) { TestShot(TEXT("f1_ekmek_can.png")); Next(); }
+		if (TestSub == 0 && InStep > 1.5f) { TestShot(TEXT("f1_ekmek_can.png")); TestSub = 1; }
+		else if (TestSub == 1 && InStep > 1.9f && PC)
+		{
+			// Nisangah parlak zeminde de secilmeli: en yakin yanan mumun alevine bak.
+			const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+			const FVector Eye = Camera ? Camera->GetCameraLocation() : GetSeat().GetLocation();
+			const ASofraCandle* Best = nullptr;
+			for (const ASofraCandle* Candle : Candles)
+			{
+				if (Candle && Candle->IsLit() && (!Best || FVector::DistSquared(Candle->GetActorLocation(), Eye) < FVector::DistSquared(Best->GetActorLocation(), Eye))) { Best = Candle; }
+			}
+			if (Best && Best->Flame) { PC->SetControlRotation((Best->Flame->GetComponentLocation() - Eye).Rotation()); }
+			TestSub = 2;
+		}
+		else if (TestSub == 2 && InStep > 2.7f) { TestShot(TEXT("f1a_nisangah_alev.png")); Next(); }
 		break;
 	case 2: // ekmege bak (parlamali, nisangah halka olmali), sonra tikla
 		if (TestSub == 0 && InStep > 0.4f && PC) { PC->SetControlRotation(FRotator(-30.f, SeatYaw, 0.f)); TestSub = 1; }

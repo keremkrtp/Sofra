@@ -69,7 +69,7 @@ public:
 	FVector HandTarget = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
-	float WalkSpeed = 110.f;
+	float WalkSpeed = 170.f;
 
 	/** Oyuncunun bakisinin olculdugu nokta, zeminden yukseklik. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")

@@ -44,31 +44,31 @@ public:
 
 	/** Ekmek servisi basladiktan kac saniye sonra can calar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float BellTime = 15.f;
+	float BellTime = 7.5f;
 
 	/** Corba servisinde can erken calar; tuzak, yaslinin henuz baslamamis olmasi. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float SoupBellTime = 5.f;
+	float SoupBellTime = 3.f;
 
 	/** Corba servisi basladiktan kac saniye sonra sabirsiz misafir kasesine uzanir (ve yakalanir). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float SoupDemoTime = 7.5f;
+	float SoupDemoTime = 4.5f;
 
 	/** Corba servisi basladiktan kac saniye sonra yasli ilk kasigi alir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float ElderTime = 17.f;
+	float ElderTime = 11.f;
 
 	/** Maskeli servisi basladiktan kac saniye sonra misafirler basini eger. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float MaskedBowTime = 4.5f;
+	float MaskedBowTime = 3.5f;
 
 	/** Baslar egilmeden kac saniye once yandaki misafirler oyuncuya doner ("simdi beni izle"). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float MaskedOmenLead = 2.f;
+	float MaskedOmenLead = 1.5f;
 
 	/** Baslar egildikten kac saniye sonra maskeli kapida belirir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float MaskedEnterDelay = 4.f;
+	float MaskedEnterDelay = 2.f;
 
 	/** Ihlalden sonra yandaki misafirler dogrusunu kac saniye gosterir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
@@ -76,11 +76,11 @@ public:
 
 	/** Tuz servisi basladiktan kac saniye sonra tuzluk dolasmaya baslar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float SaltStartTime = 3.f;
+	float SaltStartTime = 2.5f;
 
-	/** Tuzluk bir misafirden digerine kac saniyede bir gecer. */
+	/** Tuzluk bir misafirden digerine kac saniyede bir gecer (el hareketi ~1,07 sn surer). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float SaltHopInterval = 1.5f;
+	float SaltHopInterval = 1.1f;
 
 	/** Uzatilan (ya da elde tutulan) tuzluk bu kadar saniye bekletilirse ihlal. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
@@ -88,11 +88,11 @@ public:
 
 	/** Kadeh servisi basladiktan kac saniye sonra can calar ve kadehler kalkar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float ToastTime = 4.f;
+	float ToastTime = 3.5f;
 
 	/** Kalkan kadehler kac saniye havada kalir (sonra yere dokulur). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float ToastHold = 4.f;
+	float ToastHold = 3.f;
 
 	/** Herkes doktukten sonra oyuncu kac saniye beklenir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
@@ -104,7 +104,7 @@ public:
 
 	/** Servis tamamlaninca sonrakine gecmeden once beklenen sure. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
-	float AdvanceDelay = 4.f;
+	float AdvanceDelay = 2.5f;
 
 	/** Ihlalde misafirler oyuncuya kac saniye bakar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Timing")
