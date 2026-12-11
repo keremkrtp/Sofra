@@ -5,10 +5,10 @@ Ekip 6 kişi. İsmi belli olmayan roller "belirlenecek" olarak duruyor.
 | # | Rol | Kim |
 |---|---|---|
 | 1 | Kod ve birleştirme | Kerem |
-| 2 | Sahne ve ışık | belirlenecek |
+| 2 | Sahne ve ışık | Hüseyin |
 | 3 | Rig ve animasyon | belirlenecek |
 | 4 | Modelleme (Tripo) | Efe |
-| 5 | Ses ve müzik | belirlenecek |
+| 5 | Ses ve müzik | Serhat |
 | 6 | Tasarım, test ve sunum | belirlenecek |
 
 Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
@@ -31,7 +31,7 @@ Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
 - [x] Maskeli servisine atlama tuşu (1 ekmek, 2 çorba, 3 maskeli)
 - [x] Paketlenmiş build
 
-## 2. Sahne ve ışık
+## 2. Sahne ve ışık (Hüseyin)
 
 - [ ] Oda ve masa düzeni (küplerle taslak)
 - [ ] Mum ışığı, karanlık oda atmosferi
@@ -79,7 +79,7 @@ Teslim kuralları:
 - Bütün modellerde aynı stil tarifini kullan ki sahne tutarlı dursun.
 - Figür rig için T ya da A pozunda olsun, cübbe kolları gövdeye yapışmasın.
 
-## 5. Ses ve müzik
+## 5. Ses ve müzik (Serhat)
 
 - [ ] Aniden kesilebilen müzik döngüsü
 - [ ] Çan
