@@ -131,6 +131,27 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	// 1, 2, 3: servise atla (test ve sunum icin).
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		struct FJump { FKey Key; ESofraService Value; };
+		const FJump Jumps[] = {
+			{ EKeys::One, ESofraService::Bread },
+			{ EKeys::Two, ESofraService::Soup },
+			{ EKeys::Three, ESofraService::Masked },
+		};
+		for (const FJump& Jump : Jumps)
+		{
+			if (PC->WasInputKeyJustPressed(Jump.Key))
+			{
+				if (ASofraDirector* D = GetDirector())
+				{
+					D->JumpToService(Jump.Value);
+				}
+			}
+		}
+	}
+
 	// Neye baktigini bul: kol mesafesinde ince bir kure supurmesi.
 	const FVector Start = Camera->GetComponentLocation();
 	const FVector End = Start + Camera->GetForwardVector() * Reach;

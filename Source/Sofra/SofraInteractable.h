@@ -27,6 +27,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	ESofraAction Action = ESofraAction::Eat;
 
+	/** Hangi serviste masada durur. Diger servislerde gizlidir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	ESofraService Service = ESofraService::Bread;
+
 	/** Temel sekil kullanilirken rengi. Gercek model gelince bGrayboxColors kapatilir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
 	bool bGrayboxColors = true;

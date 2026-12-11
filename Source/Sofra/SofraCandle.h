@@ -36,6 +36,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	float BaseIntensity = 14.f;
 
+	/** Golge atan nokta isiklar pahalidir; her mumda acma. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	bool bCastShadows = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
 	bool bGrayboxColors = true;
 

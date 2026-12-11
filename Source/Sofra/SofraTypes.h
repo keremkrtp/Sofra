@@ -17,6 +17,16 @@ enum class ESofraAction : uint8
 	Look
 };
 
+/** Yemegin servisleri, sirasiyla. Done: yemek bitti. */
+UENUM(BlueprintType)
+enum class ESofraService : uint8
+{
+	Bread,
+	Soup,
+	Masked,
+	Done
+};
+
 /**
  * Yasak kurali: Action (ve verilmisse Target) su kosullarda yasaktir:
  * ActiveWhenFlag bos ya da set edilmis, VE InactiveWhenFlag set edilmemis.

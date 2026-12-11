@@ -2,9 +2,12 @@
 #include "SofraCandle.h"
 #include "SofraGuest.h"
 #include "SofraInteractable.h"
+#include "SofraMasked.h"
 #include "SofraPlayerPawn.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
@@ -18,8 +21,21 @@ DEFINE_LOG_CATEGORY_STATIC(LogSofra, Log, All);
 namespace
 {
 	const FName Flag_BellRung(TEXT("BellRung"));
-	const FName Flag_BreadEaten(TEXT("BreadEaten"));
+	const FName Flag_ElderDrank(TEXT("ElderDrank"));
 	const FName Item_Bread(TEXT("Bread"));
+	const FName Item_Soup(TEXT("Soup"));
+	const FName Rule_LookedAtMasked(TEXT("LookedAtMasked"));
+
+	const TCHAR* ServiceName(ESofraService Service)
+	{
+		switch (Service)
+		{
+		case ESofraService::Bread: return TEXT("ekmek");
+		case ESofraService::Soup: return TEXT("corba");
+		case ESofraService::Masked: return TEXT("maskeli");
+		default: return TEXT("bitti");
+		}
+	}
 
 	USoundBase* LoadPlaceholderSound(const TCHAR* AssetName)
 	{
@@ -34,17 +50,34 @@ namespace
 
 ASofraDirector::ASofraDirector()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 
 	SeatTransform = FTransform(FRotator::ZeroRotator, FVector(-225.f, 0.f, 118.f));
 
+	// Bayraklar her servisin basinda sifirlanir; kurallar hepsinde gecerlidir.
 	// Servis 1: can calmadan yemege dokunulmaz.
-	FSofraRule BreadRule;
-	BreadRule.Id = TEXT("NoEatingBeforeBell");
-	BreadRule.Action = ESofraAction::Eat;
-	BreadRule.InactiveWhenFlag = Flag_BellRung;
-	Rules.Add(BreadRule);
+	FSofraRule EatRule;
+	EatRule.Id = TEXT("NoEatingBeforeBell");
+	EatRule.Action = ESofraAction::Eat;
+	EatRule.InactiveWhenFlag = Flag_BellRung;
+	Rules.Add(EatRule);
+
+	FSofraRule DrinkRule;
+	DrinkRule.Id = TEXT("NoDrinkingBeforeBell");
+	DrinkRule.Action = ESofraAction::Drink;
+	DrinkRule.InactiveWhenFlag = Flag_BellRung;
+	Rules.Add(DrinkRule);
+
+	// Servis 2: yasli ilk kasigi almadan corba icilmez (can calmis olsa bile).
+	FSofraRule ElderRule;
+	ElderRule.Id = TEXT("ElderDrinksFirst");
+	ElderRule.Action = ESofraAction::Drink;
+	ElderRule.Target = Item_Soup;
+	ElderRule.InactiveWhenFlag = Flag_ElderDrank;
+	Rules.Add(ElderRule);
+
+	// Servis 3 (maskeliye bakilmaz) bakis acisiyla olculur: TickMasked.
 }
 
 ASofraDirector* ASofraDirector::Get(const UObject* WorldContext)
@@ -75,6 +108,11 @@ void ASofraDirector::BeginPlay()
 	{
 		Interactables.Add(*It);
 	}
+	for (TActorIterator<ASofraMasked> It(GetWorld()); It; ++It)
+	{
+		Masked = *It;
+		break;
+	}
 
 	// Can mumlari soldan saga sirayla sonsun.
 	Candles.Sort([](const ASofraCandle& A, const ASofraCandle& B)
@@ -91,21 +129,45 @@ void ASofraDirector::BeginPlay()
 		Pawn->SitAt(PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform);
 	}
 
-	UE_LOG(LogSofra, Log, TEXT("Sofra kuruldu: %d misafir, %d mum (%d can), %d nesne"), Guests.Num(), Candles.Num(), GetCandlesLeft(), Interactables.Num());
+	UE_LOG(LogSofra, Log, TEXT("Sofra kuruldu: %d misafir, %d mum (%d can), %d nesne, maskeli=%s"), Guests.Num(), Candles.Num(), GetCandlesLeft(), Interactables.Num(), Masked ? TEXT("var") : TEXT("yok"));
 	UE_LOG(LogSofra, Log, TEXT("Sesler: muzik=%s can=%s mum=%s"), *GetNameSafe(MusicLoop), *GetNameSafe(BellSound), *GetNameSafe(SnuffSound));
 
 	const bool bShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraShot"));
+	const bool bFlowTest = FParse::Param(FCommandLine::Get(), TEXT("SofraFlow"));
 	if (bShotTest)
 	{
 		// Test boyunca can calmasin ki ihlal ve yanma denenebilsin.
 		BellTime = 600.f;
 	}
 
-	StartService();
+	// -SofraService=2 gibi bir arguman dogrudan o servisten baslatir (1 ekmek, 2 corba, 3 maskeli).
+	Service = StartingService;
+	int32 ServiceIndex = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SofraService="), ServiceIndex))
+	{
+		Service = static_cast<ESofraService>(FMath::Clamp(ServiceIndex - 1, 0, static_cast<int32>(ESofraService::Masked)));
+	}
+
+	StartService(true);
 
 	if (bShotTest)
 	{
 		RunShotTest();
+	}
+	else if (bFlowTest)
+	{
+		TestStep = 0;
+		TestStepTime = GetWorld()->GetTimeSeconds();
+		GetWorldTimerManager().SetTimer(TestTimer, this, &ASofraDirector::TickFlowTest, 0.1f, true);
+	}
+}
+
+void ASofraDirector::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (Service == ESofraService::Masked)
+	{
+		TickMasked(DeltaSeconds);
 	}
 }
 
@@ -127,22 +189,53 @@ void ASofraDirector::SetFlag(FName Flag)
 	Flags.Add(Flag);
 }
 
-void ASofraDirector::StartService()
+ASofraGuest* ASofraDirector::FindElder() const
+{
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest && Guest->bElder)
+		{
+			return Guest;
+		}
+	}
+	return nullptr;
+}
+
+ASofraInteractable* ASofraDirector::FindItem(FName ItemId) const
+{
+	for (ASofraInteractable* Item : Interactables)
+	{
+		if (Item && Item->ItemId == ItemId)
+		{
+			return Item;
+		}
+	}
+	return nullptr;
+}
+
+// ---------------------------------------------------------------- servis akisi
+
+void ASofraDirector::StartService(bool bRelight)
 {
 	bFailed = false;
 	bInViolation = false;
+	bServiceDone = false;
+	LookTime = 0.f;
 	Flags.Reset();
 	WarningGuest.Reset();
 
 	FTimerManager& Timers = GetWorldTimerManager();
-	Timers.ClearTimer(CandleTimer);
-	Timers.ClearTimer(StareTimer);
-	Timers.ClearTimer(WarningTimer);
-	Timers.ClearTimer(FailTimer);
-
-	for (ASofraCandle* Candle : Candles)
+	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer })
 	{
-		if (Candle) { Candle->Relight(); }
+		Timers.ClearTimer(*Handle);
+	}
+
+	if (bRelight)
+	{
+		for (ASofraCandle* Candle : Candles)
+		{
+			if (Candle) { Candle->Relight(); }
+		}
 	}
 	for (ASofraGuest* Guest : Guests)
 	{
@@ -150,16 +243,87 @@ void ASofraDirector::StartService()
 		{
 			Guest->SetStaring(false);
 			Guest->SetEating(false);
+			Guest->SetBowing(false);
+			Guest->SetWatchTarget(nullptr);
 		}
 	}
+	// Masada sadece bu servisin nesneleri durur.
 	for (ASofraInteractable* Item : Interactables)
 	{
-		if (Item) { Item->Restore(); }
+		if (!Item) { continue; }
+		if (Item->Service == Service) { Item->Restore(); }
+		else { Item->Consume(); }
+	}
+	if (Masked)
+	{
+		Masked->ResetWalk();
 	}
 
+	SetMusicPitch(1.f);
 	StartMusic();
-	Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, BellTime, false);
-	UE_LOG(LogSofra, Log, TEXT("Servis basladi: ekmek. Can %0.1f sn sonra calacak."), BellTime);
+
+	switch (Service)
+	{
+	case ESofraService::Bread:
+		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, BellTime, false);
+		break;
+	case ESofraService::Soup:
+		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, SoupBellTime, false);
+		Timers.SetTimer(ElderTimer, this, &ASofraDirector::ElderBegins, ElderTime, false);
+		break;
+	case ESofraService::Masked:
+		Timers.SetTimer(MaskedTimer, this, &ASofraDirector::GuestsBow, MaskedBowTime, false);
+		break;
+	default:
+		// GECICI: tuz, kadeh ve final yazilana kadar yemek burada biter ve bastan baslar.
+		for (ASofraGuest* Guest : Guests)
+		{
+			if (Guest) { Guest->SetEating(true); }
+		}
+		Timers.SetTimer(AdvanceTimer, this, &ASofraDirector::RestartMeal, 8.f, false);
+		break;
+	}
+
+	UE_LOG(LogSofra, Log, TEXT("Servis basladi: %s (kalan can: %d)"), ServiceName(Service), GetCandlesLeft());
+}
+
+void ASofraDirector::RestartAfterFail()
+{
+	StartService(true);
+}
+
+void ASofraDirector::RestartMeal()
+{
+	Service = ESofraService::Bread;
+	StartService(true);
+}
+
+void ASofraDirector::JumpToService(ESofraService NewService)
+{
+	Service = NewService;
+	StartService(true);
+}
+
+void ASofraDirector::CompleteService()
+{
+	if (bServiceDone)
+	{
+		return;
+	}
+	bServiceDone = true;
+	StopWarning();
+	UE_LOG(LogSofra, Log, TEXT("Servis tamam: %s"), ServiceName(Service));
+	GetWorldTimerManager().SetTimer(AdvanceTimer, this, &ASofraDirector::AdvanceService, AdvanceDelay, false);
+}
+
+void ASofraDirector::AdvanceService()
+{
+	if (Service != ESofraService::Done)
+	{
+		Service = static_cast<ESofraService>(static_cast<uint8>(Service) + 1);
+	}
+	// Mumlar servisler arasinda yenilenmez: can butun yemek boyunca ayni.
+	StartService(false);
 }
 
 void ASofraDirector::RingBell()
@@ -169,13 +333,139 @@ void ASofraDirector::RingBell()
 	{
 		UGameplayStatics::PlaySound2D(this, BellSound);
 	}
+
+	ASofraGuest* Elder = FindElder();
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest) { Guest->SetEating(true); }
+		if (!Guest) { continue; }
+		if (Service == ESofraService::Soup)
+		{
+			// Kimse baslamaz: herkes yasliya doner ve bekler.
+			if (Guest != Elder) { Guest->SetWatchTarget(Elder); }
+		}
+		else
+		{
+			Guest->SetEating(true);
+		}
+	}
+	if (Service != ESofraService::Soup)
+	{
+		// Corbada can calsa da kase hala yasak: yandaki bakmaya devam etsin.
+		StopWarning();
+	}
+	UE_LOG(LogSofra, Log, TEXT("Can caldi (%s)."), ServiceName(Service));
+}
+
+void ASofraDirector::ElderBegins()
+{
+	SetFlag(Flag_ElderDrank);
+	if (ASofraGuest* Elder = FindElder())
+	{
+		Elder->SetEating(true);
 	}
 	StopWarning();
-	UE_LOG(LogSofra, Log, TEXT("Can caldi: artik yenebilir."));
+	GetWorldTimerManager().SetTimer(FollowTimer, this, &ASofraDirector::GuestsFollowElder, 1.5f, false);
+	UE_LOG(LogSofra, Log, TEXT("Yasli ilk kasigi aldi: artik icilebilir."));
 }
+
+void ASofraDirector::GuestsFollowElder()
+{
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest)
+		{
+			Guest->SetWatchTarget(nullptr);
+			Guest->SetEating(true);
+		}
+	}
+}
+
+void ASofraDirector::GuestsBow()
+{
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest) { Guest->SetBowing(true); }
+	}
+	// Muzik agirlasir: bir sey geliyor.
+	SetMusicPitch(0.72f);
+	GetWorldTimerManager().SetTimer(MaskedTimer, this, &ASofraDirector::MaskedEnters, MaskedEnterDelay, false);
+	UE_LOG(LogSofra, Log, TEXT("Misafirler basini egdi."));
+}
+
+void ASofraDirector::MaskedEnters()
+{
+	if (!Masked)
+	{
+		// Haritada maskeli yoksa servis takilmasin.
+		UE_LOG(LogSofra, Warning, TEXT("Haritada maskeli yok: servis atlaniyor."));
+		CompleteService();
+		return;
+	}
+	Masked->BeginWalk();
+	UE_LOG(LogSofra, Log, TEXT("Maskeli iceri girdi."));
+}
+
+void ASofraDirector::TickMasked(float DeltaSeconds)
+{
+	if (!Masked || bFailed || bServiceDone)
+	{
+		return;
+	}
+
+	if (Masked->IsFinished())
+	{
+		for (ASofraGuest* Guest : Guests)
+		{
+			if (Guest) { Guest->SetBowing(false); }
+		}
+		SetMusicPitch(1.f);
+		UE_LOG(LogSofra, Log, TEXT("Maskeli cikti."));
+		CompleteService();
+		return;
+	}
+
+	if (!Masked->IsWalking() || bInViolation)
+	{
+		return;
+	}
+
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (!Camera)
+	{
+		return;
+	}
+	const FVector ToMasked = (Masked->GetGazePoint() - Camera->GetCameraLocation()).GetSafeNormal();
+	const float Dot = FVector::DotProduct(Camera->GetCameraRotation().Vector(), ToMasked);
+	const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Dot, -1.f, 1.f)));
+
+	if (Angle < LookConeDegrees)
+	{
+		LookTime += DeltaSeconds;
+		if (LookTime >= LookGrace)
+		{
+			TriggerViolation(Rule_LookedAtMasked);
+			return;
+		}
+	}
+	else
+	{
+		// Negatif deger ihlal sonrasi taninan nefes payidir; sifira dogru erir.
+		LookTime = LookTime < 0.f ? FMath::Min(0.f, LookTime + DeltaSeconds) : 0.f;
+	}
+
+	// Bakis yaklasinca yandaki misafir uyarir.
+	const bool bWarn = Angle < WarnConeDegrees;
+	if (bWarn && !WarningGuest.IsValid())
+	{
+		StartWarning();
+	}
+	else if (!bWarn && WarningGuest.IsValid())
+	{
+		StopWarning();
+	}
+}
+
+// ---------------------------------------------------------------- kurallar
 
 const FSofraRule* ASofraDirector::FindViolatedRule(ESofraAction Action, FName Target) const
 {
@@ -211,23 +501,21 @@ void ASofraDirector::ReportAction(ESofraAction Action, FName Target, AActor* Sou
 
 	if (const FSofraRule* Rule = FindViolatedRule(Action, Target))
 	{
-		TriggerViolation(*Rule);
+		TriggerViolation(Rule->Id);
 		return;
 	}
 
-	// Serbest eylem.
-	if (Action == ESofraAction::Eat && Target == Item_Bread && !HasFlag(Flag_BreadEaten))
+	// Serbest eylem: servisin nesnesi yenir/icilir ve servis tamamlanir.
+	ASofraInteractable* Item = Cast<ASofraInteractable>(Source);
+	if (Item && Item->Service == Service && !bServiceDone)
 	{
-		if (ASofraInteractable* Item = Cast<ASofraInteractable>(Source))
-		{
-			Item->Consume();
-		}
-		SetFlag(Flag_BreadEaten);
-		UE_LOG(LogSofra, Log, TEXT("Ekmek yendi: servis 1 tamam."));
+		Item->Consume();
+		UE_LOG(LogSofra, Log, TEXT("Serbest eylem: %s"), *Target.ToString());
+		CompleteService();
 	}
 }
 
-void ASofraDirector::TriggerViolation(const FSofraRule& Rule)
+void ASofraDirector::TriggerViolation(FName RuleId)
 {
 	bInViolation = true;
 	StopWarning();
@@ -237,11 +525,16 @@ void ASofraDirector::TriggerViolation(const FSofraRule& Rule)
 	{
 		if (Guest) { Guest->SetStaring(true); }
 	}
+	if (Masked && Masked->IsWalking())
+	{
+		// Maskeli de durur ve oyuncuya doner.
+		Masked->SetHalted(true);
+	}
 
 	FTimerManager& Timers = GetWorldTimerManager();
 	Timers.SetTimer(CandleTimer, this, &ASofraDirector::SnuffNextCandle, CandleDelay, false);
 	Timers.SetTimer(StareTimer, this, &ASofraDirector::EndViolation, StareDuration, false);
-	UE_LOG(LogSofra, Log, TEXT("IHLAL: %s"), *Rule.Id.ToString());
+	UE_LOG(LogSofra, Log, TEXT("IHLAL: %s"), *RuleId.ToString());
 }
 
 void ASofraDirector::SnuffNextCandle()
@@ -274,9 +567,15 @@ void ASofraDirector::EndViolation()
 		return;
 	}
 	bInViolation = false;
+	// Maskeliden gozunu cekebilmesi icin kisa bir nefes payi.
+	LookTime = -1.5f;
 	for (ASofraGuest* Guest : Guests)
 	{
 		if (Guest) { Guest->SetStaring(false); }
+	}
+	if (Masked)
+	{
+		Masked->SetHalted(false);
 	}
 	StartMusic();
 }
@@ -285,16 +584,18 @@ void ASofraDirector::Fail()
 {
 	bFailed = true;
 	FTimerManager& Timers = GetWorldTimerManager();
-	Timers.ClearTimer(BellTimer);
-	Timers.ClearTimer(StareTimer);
+	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer })
+	{
+		Timers.ClearTimer(*Handle);
+	}
 
 	// Butun isiklar soner, misafirler bakmaya devam eder.
 	for (ASofraCandle* Candle : Candles)
 	{
 		if (Candle) { Candle->Extinguish(); }
 	}
-	UE_LOG(LogSofra, Log, TEXT("YANDIN: servis bastan baslayacak."));
-	Timers.SetTimer(FailTimer, this, &ASofraDirector::StartService, 3.f, false);
+	UE_LOG(LogSofra, Log, TEXT("YANDIN: %s servisi bastan baslayacak."), ServiceName(Service));
+	Timers.SetTimer(FailTimer, this, &ASofraDirector::RestartAfterFail, 3.f, false);
 }
 
 void ASofraDirector::ReportFocus(ASofraInteractable* Focus)
@@ -307,8 +608,9 @@ void ASofraDirector::ReportFocus(ASofraInteractable* Focus)
 	{
 		Timers.SetTimer(WarningTimer, this, &ASofraDirector::StartWarning, WarningDelay, false);
 	}
-	else
+	else if (Service != ESofraService::Masked)
 	{
+		// Maskeli servisinde uyariyi bakis acisi yonetir (TickMasked).
 		StopWarning();
 	}
 }
@@ -369,7 +671,7 @@ void ASofraDirector::StartMusic()
 	}
 	if (!MusicComponent)
 	{
-		MusicComponent = UGameplayStatics::SpawnSound2D(this, MusicLoop, 1.f, 1.f, 0.f, nullptr, false, false);
+		MusicComponent = UGameplayStatics::SpawnSound2D(this, MusicLoop, 1.f, MusicPitch, 0.f, nullptr, false, false);
 	}
 	else if (!MusicComponent->IsPlaying())
 	{
@@ -386,20 +688,125 @@ void ASofraDirector::StopMusic()
 	}
 }
 
+void ASofraDirector::SetMusicPitch(float Pitch)
+{
+	MusicPitch = Pitch;
+	if (MusicComponent)
+	{
+		MusicComponent->SetPitchMultiplier(Pitch);
+	}
+}
+
+// ---------------------------------------------------------------- otomatik testler
+
+void ASofraDirector::TestShot(const TCHAR* Name)
+{
+	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Name, false, false);
+}
+
+void ASofraDirector::TickFlowTest()
+{
+	// -SofraFlow: uc servisi bastan sona oynar. Corbada ve maskelide birer kez bilerek kural bozar.
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float InStep = Now - TestStepTime;
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+
+	auto Next = [this, Now]()
+	{
+		UE_LOG(LogSofra, Log, TEXT("TEST adim %d tamam (%.1f sn)"), TestStep, Now);
+		++TestStep;
+		TestStepTime = Now;
+	};
+
+	if (Now > 240.f)
+	{
+		UE_LOG(LogSofra, Error, TEXT("TEST ZAMAN ASIMI: adim %d, servis %s"), TestStep, ServiceName(Service));
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+
+	switch (TestStep)
+	{
+	case 0: // ekmek: cani bekle
+		if (Service == ESofraService::Bread && HasFlag(Flag_BellRung)) { Next(); }
+		break;
+	case 1:
+		if (InStep > 1.5f) { TestShot(TEXT("f1_ekmek_can.png")); Next(); }
+		break;
+	case 2:
+		if (InStep > 0.5f) { ReportAction(ESofraAction::Eat, Item_Bread, FindItem(Item_Bread)); Next(); }
+		break;
+	case 3: // corba: can caldi, yasli henuz baslamadi
+		if (Service == ESofraService::Soup && HasFlag(Flag_BellRung)) { Next(); }
+		break;
+	case 4:
+		if (InStep > 1.5f) { TestShot(TEXT("f2_corba_bekleme.png")); Next(); }
+		break;
+	case 5: // tuzaga dus
+		if (InStep > 0.5f) { ReportAction(ESofraAction::Drink, Item_Soup, FindItem(Item_Soup)); Next(); }
+		break;
+	case 6:
+		if (InStep > 1.5f) { TestShot(TEXT("f3_corba_ihlal.png")); Next(); }
+		break;
+	case 7:
+		if (HasFlag(Flag_ElderDrank) && !bInViolation) { Next(); }
+		break;
+	case 8:
+		if (InStep > 2.5f) { TestShot(TEXT("f4_corba_yasli.png")); Next(); }
+		break;
+	case 9:
+		if (InStep > 0.5f) { ReportAction(ESofraAction::Drink, Item_Soup, FindItem(Item_Soup)); Next(); }
+		break;
+	case 10: // maskeli
+		if (Service == ESofraService::Masked && Masked && Masked->IsWalking()) { Next(); }
+		break;
+	case 11:
+		if (InStep > 1.5f) { TestShot(TEXT("f5_maskeli_giris.png")); Next(); }
+		break;
+	case 12: // maskeliye bak
+		if (InStep > 0.5f && PC && Masked)
+		{
+			if (const APlayerCameraManager* Camera = PC->PlayerCameraManager)
+			{
+				PC->SetControlRotation((Masked->GetGazePoint() - Camera->GetCameraLocation()).Rotation());
+			}
+			if (bInViolation) { Next(); }
+		}
+		break;
+	case 13:
+		if (InStep > 1.5f) { TestShot(TEXT("f6_maskeli_ihlal.png")); Next(); }
+		break;
+	case 14: // gozunu tabagina indir
+		if (InStep > 0.3f && PC) { PC->SetControlRotation(FRotator(-50.f, 0.f, 0.f)); Next(); }
+		break;
+	case 15:
+		if (Service == ESofraService::Done) { TestShot(TEXT("f7_bitti.png")); Next(); }
+		break;
+	case 16:
+		if (InStep > 2.f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST BITTI: kalan can %d"), GetCandlesLeft());
+			FPlatformMisc::RequestExit(false);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
 void ASofraDirector::RunShotTest()
 {
 	// -SofraShot: goruntu al, ekmege dokun, tekrar goruntu al, cik. Otomatik kontrol icin.
 	float Delay = 8.f;
 	FParse::Value(FCommandLine::Get(), TEXT("SofraShotDelay="), Delay);
-	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Shots");
 
-	auto Shot = [this, Dir](const TCHAR* Name, float Time)
+	auto Shot = [this](const TCHAR* Name, float Time)
 	{
 		FTimerHandle Handle;
-		const FString File = Dir / Name;
-		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [File]()
+		const FString File(Name);
+		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this, File]()
 		{
-			FScreenshotRequest::RequestScreenshot(File, false, false);
+			TestShot(*File);
 		}), Time, false);
 	};
 
@@ -408,12 +815,7 @@ void ASofraDirector::RunShotTest()
 		FTimerHandle Handle;
 		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
-			ASofraInteractable* Bread = nullptr;
-			for (ASofraInteractable* Item : Interactables)
-			{
-				if (Item && Item->ItemId == Item_Bread) { Bread = Item; break; }
-			}
-			ReportAction(ESofraAction::Eat, Item_Bread, Bread);
+			ReportAction(ESofraAction::Eat, Item_Bread, FindItem(Item_Bread));
 		}), Time, false);
 	};
 

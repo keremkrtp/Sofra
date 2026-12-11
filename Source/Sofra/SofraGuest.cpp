@@ -83,6 +83,16 @@ void ASofraGuest::SetEating(bool bInEating)
 	bEating = bInEating;
 }
 
+void ASofraGuest::SetBowing(bool bInBowing)
+{
+	bBowing = bInBowing;
+}
+
+void ASofraGuest::SetWatchTarget(AActor* Target)
+{
+	WatchTarget = Target;
+}
+
 void ASofraGuest::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -98,6 +108,17 @@ void ASofraGuest::Tick(float DeltaSeconds)
 			Target = Camera->GetCameraLocation();
 			Speed = StareSpeed;
 		}
+	}
+	else if (bBowing)
+	{
+		// Gozler tabakta, bas iyice onde.
+		Target = PivotLocation + GetActorForwardVector() * 40.f + FVector(0.f, 0.f, -70.f);
+		Speed = 6.f;
+	}
+	else if (const AActor* Watch = WatchTarget.Get())
+	{
+		Target = Watch->GetActorLocation() + FVector(0.f, 0.f, 120.f);
+		Speed = 4.f;
 	}
 	else if (bEating)
 	{

@@ -58,6 +58,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void SetEating(bool bInEating);
 
+	/** Basini one eg (maskeli iceri girince). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetBowing(bool bInBowing);
+
+	/** Kafayi bir aktore cevir (corbada yasliyi beklerken). nullptr: birak. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetWatchTarget(AActor* Target);
+
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsStaring() const { return bStaring; }
 
@@ -67,6 +75,8 @@ public:
 private:
 	bool bStaring = false;
 	bool bEating = false;
+	bool bBowing = false;
+	TWeakObjectPtr<AActor> WatchTarget;
 	float EatPhase = 0.f;
 	float EatRate = 1.f;
 };

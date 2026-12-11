@@ -52,6 +52,7 @@ void ASofraCandle::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(Flame, FLinearColor(1.f, 0.55f, 0.15f), 40.f);
 	}
 	Light->SetIntensity(BaseIntensity);
+	Light->SetCastShadows(bCastShadows);
 }
 
 void ASofraCandle::Tick(float DeltaSeconds)

@@ -3,6 +3,7 @@
 #include "SofraDirector.h"
 #include "SofraGuest.h"
 #include "SofraInteractable.h"
+#include "SofraMasked.h"
 #include "SofraTypes.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -55,7 +56,7 @@ namespace
 		Guest->FinishSpawning(FTransform(FRotator(0.f, Yaw, 0.f), FVector(At.X, At.Y, 0.f)));
 	}
 
-	void PlaceCandle(UWorld* World, const FVector2D& At, bool bLife, float Intensity, float Height = 0.f)
+	void PlaceCandle(UWorld* World, const FVector2D& At, bool bLife, float Intensity, float Height = 0.f, bool bShadows = false)
 	{
 		const FVector Location(At.X, At.Y, TableTop + Height);
 		if (Height > 0.f)
@@ -66,6 +67,7 @@ namespace
 		ASofraCandle* Candle = SpawnDeferred<ASofraCandle>(World, Location);
 		Candle->bLifeCandle = bLife;
 		Candle->BaseIntensity = Intensity;
+		Candle->bCastShadows = bShadows;
 		Candle->FinishSpawning(FTransform(Location));
 	}
 }
@@ -128,9 +130,41 @@ void SofraTestScene::Build(UWorld* World)
 	{
 		PlaceCandle(World, FVector2D(-112.f, Y), true, 9.f);
 	}
-	PlaceCandle(World, FVector2D(-40.f, 0.f), false, 16.f, 22.f);
-	PlaceCandle(World, FVector2D(60.f, 0.f), false, 16.f, 22.f);
+	// Golgeyi sadece iki yuksek samdan atar: alti golgeli isik laptopta pahaliydi.
+	PlaceCandle(World, FVector2D(-40.f, 0.f), false, 16.f, 22.f, true);
+	PlaceCandle(World, FVector2D(60.f, 0.f), false, 16.f, 22.f, true);
 	PlaceCandle(World, FVector2D(125.f, -28.f), false, 12.f, 14.f);
+
+	// Corba kasesi: ikinci serviste ekmegin yerinde durur.
+	{
+		const FVector Location(-152.f, 0.f, TableTop + 4.5f);
+		ASofraInteractable* Soup = SpawnDeferred<ASofraInteractable>(World, Location);
+		Soup->ItemId = TEXT("Soup");
+		Soup->Action = ESofraAction::Drink;
+		Soup->Service = ESofraService::Soup;
+		Soup->GrayboxColor = FLinearColor(0.55f, 0.22f, 0.05f);
+		Soup->Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+		Soup->FinishSpawning(FTransform(Location));
+		Soup->SetActorScale3D(FVector(0.2f, 0.2f, 0.06f));
+	}
+
+	// Kapi (yaslinin arkasindaki duvarda, yana kacik) ve maskelinin yolu.
+	Box(World, FVector(688.f, 330.f, 110.f), FVector(0.1f, 1.1f, 2.2f), FLinearColor(0.05f, 0.025f, 0.012f));
+	{
+		ASofraMasked* Masked = SpawnDeferred<ASofraMasked>(World, FVector::ZeroVector);
+		Masked->Path = {
+			FVector(640.f, 330.f, 0.f),   // kapi
+			FVector(330.f, 240.f, 0.f),
+			FVector(-330.f, 240.f, 0.f),
+			FVector(-385.f, 0.f, 0.f),    // oyuncunun tam arkasi
+			FVector(-330.f, -240.f, 0.f),
+			FVector(330.f, -240.f, 0.f),
+			FVector(425.f, 0.f, 0.f),     // yaslinin arkasi: oyuncunun tam karsisi
+			FVector(640.f, 330.f, 0.f),   // cikis
+		};
+		Masked->PauseAt = { 3, 6 };
+		Masked->FinishSpawning(FTransform::Identity);
+	}
 
 	// Cok los, soguk bir dolgu isigi: siluetler tamamen kaybolmasin.
 	{
