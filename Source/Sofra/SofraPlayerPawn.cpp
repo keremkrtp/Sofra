@@ -86,6 +86,12 @@ void ASofraPlayerPawn::BeginPlay()
 	SofraGraybox::Paint(HandMesh, FLinearColor(0.78f, 0.6f, 0.46f), 0.05f, 0.6f);
 	SofraGraybox::Paint(ArmMesh, FLinearColor(0.1f, 0.08f, 0.12f));
 	SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
+
+	// Muma odakta alan derinligi: ayarlar hazir, agirligi odakla birlikte acilir.
+	Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
+	Camera->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+	Camera->PostProcessSettings.DepthOfFieldFstop = CandleFocusFstop;
+	Camera->PostProcessBlendWeight = 0.f;
 }
 
 void ASofraPlayerPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -124,6 +130,9 @@ void ASofraPlayerPawn::SitAt(const FTransform& Seat)
 	BaseYaw = Seat.Rotator().Yaw;
 	LookYaw = 0.f;
 	LookPitch = -8.f;
+	TargetYaw = LookYaw;
+	TargetPitch = LookPitch;
+	FocusLeft = 0.f;
 	SetActorRotation(FRotator(0.f, BaseYaw, 0.f));
 	ApplyLook();
 	bHandPlaced = false;
@@ -133,7 +142,9 @@ void ASofraPlayerPawn::ApplyLook()
 {
 	if (AController* C = GetController())
 	{
-		C->SetControlRotation(FRotator(LookPitch, BaseYaw + LookYaw, 0.f));
+		AppliedRotation = FRotator(LookPitch, BaseYaw + LookYaw, 0.f);
+		bLookApplied = true;
+		C->SetControlRotation(AppliedRotation);
 	}
 }
 
@@ -145,16 +156,23 @@ void ASofraPlayerPawn::SyncLook()
 		const FRotator Rotation = C->GetControlRotation();
 		LookYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(BaseYaw, Rotation.Yaw), -MaxYaw, MaxYaw);
 		LookPitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch), MinPitch, MaxPitch);
+		TargetYaw = LookYaw;
+		TargetPitch = LookPitch;
 	}
 }
 
 void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 {
+	// Mum odagindayken bakis kilitli.
+	if (FocusLeft > 0.f)
+	{
+		return;
+	}
+	// Fare kamerayi degil hedefi cevirir; kamera TickLook'ta agir agir yetisir.
 	const FVector2D Axis = Value.Get<FVector2D>();
-	LookYaw = FMath::Clamp(LookYaw + Axis.X * LookSensitivity, -MaxYaw, MaxYaw);
+	TargetYaw = FMath::Clamp(TargetYaw + Axis.X * LookSensitivity, -MaxYaw, MaxYaw);
 	const float PitchDelta = Axis.Y * LookSensitivity * (bInvertY ? -1.f : 1.f);
-	LookPitch = FMath::Clamp(LookPitch + PitchDelta, MinPitch, MaxPitch);
-	ApplyLook();
+	TargetPitch = FMath::Clamp(TargetPitch + PitchDelta, MinPitch, MaxPitch);
 }
 
 void ASofraPlayerPawn::OnInteract(const FInputActionValue& Value)
@@ -203,6 +221,76 @@ void ASofraPlayerPawn::FlinchTo(float Yaw, float Pitch)
 	FlinchYaw = FMath::Clamp(Yaw, -MaxYaw, MaxYaw);
 	FlinchPitch = FMath::Clamp(Pitch, MinPitch, MaxPitch);
 	FlinchLeft = 0.45f;
+}
+
+void ASofraPlayerPawn::FocusOn(const FVector& WorldPoint, float Seconds, float TurnSeconds)
+{
+	SyncLook();
+	FocusPoint = WorldPoint;
+	FocusFromYaw = LookYaw;
+	FocusFromPitch = LookPitch;
+	FocusElapsed = 0.f;
+	FocusTurn = FMath::Max(TurnSeconds, 0.05f);
+	FocusLeft = FMath::Max(Seconds, FocusTurn);
+	FlinchLeft = 0.f;
+}
+
+void ASofraPlayerPawn::TickLook(float DeltaSeconds)
+{
+	const AController* C = GetController();
+	if (!C)
+	{
+		return;
+	}
+
+	// Baska kod (otomatik test) kamerayi kendisi cevirdiyse ona uy: odak ve yumusatma onu ezmesin.
+	if (bLookApplied && !C->GetControlRotation().Equals(AppliedRotation, 0.05f))
+	{
+		SyncLook();
+		FocusLeft = 0.f;
+		FlinchLeft = 0.f;
+	}
+
+	if (FocusLeft > 0.f)
+	{
+		// Nereye bakiyor olursa olsun muma doner, sonra orada kalir.
+		FocusLeft -= DeltaSeconds;
+		FocusElapsed += DeltaSeconds;
+		const FVector Eye = Camera->GetComponentLocation();
+		const FRotator ToPoint = (FocusPoint - Eye).Rotation();
+		const float ToYaw = FMath::Clamp(FMath::FindDeltaAngleDegrees(BaseYaw, ToPoint.Yaw), -MaxYaw, MaxYaw);
+		const float ToPitch = FMath::Clamp(FRotator::NormalizeAxis(ToPoint.Pitch), MinPitch, MaxPitch);
+		const float Alpha = FMath::SmoothStep(0.f, 1.f, FocusElapsed / FocusTurn);
+		LookYaw = FMath::Lerp(FocusFromYaw, ToYaw, Alpha);
+		LookPitch = FMath::Lerp(FocusFromPitch, ToPitch, Alpha);
+		TargetYaw = LookYaw;
+		TargetPitch = LookPitch;
+		Camera->PostProcessSettings.DepthOfFieldFocalDistance = FMath::Max(static_cast<float>(FVector::Dist(Eye, FocusPoint)), 10.f);
+	}
+	else if (FlinchLeft > 0.f)
+	{
+		FlinchLeft -= DeltaSeconds;
+		LookYaw = FMath::FInterpTo(LookYaw, FlinchYaw, DeltaSeconds, 9.f);
+		LookPitch = FMath::FInterpTo(LookPitch, FlinchPitch, DeltaSeconds, 9.f);
+		TargetYaw = LookYaw;
+		TargetPitch = LookPitch;
+	}
+	else
+	{
+		// Kafa agir: fareyi yumusakca takip eder ve hiz siniri asilmaz.
+		const float MaxStep = MaxTurnRate * DeltaSeconds;
+		const float WantYaw = FMath::FInterpTo(LookYaw, TargetYaw, DeltaSeconds, LookSmoothing);
+		const float WantPitch = FMath::FInterpTo(LookPitch, TargetPitch, DeltaSeconds, LookSmoothing);
+		LookYaw += FMath::Clamp(WantYaw - LookYaw, -MaxStep, MaxStep);
+		LookPitch += FMath::Clamp(WantPitch - LookPitch, -MaxStep, MaxStep);
+	}
+	ApplyLook();
+
+	// Odakta mum net, arkasi bulanik; odak bitince yavasca kaybolur.
+	const float BlurTarget = (bCandleFocusBlur && FocusLeft > 0.f) ? 1.f : 0.f;
+	BlurWeight = FMath::FInterpConstantTo(BlurWeight, BlurTarget, DeltaSeconds, 2.5f);
+	Camera->PostProcessSettings.DepthOfFieldFstop = CandleFocusFstop;
+	Camera->PostProcessBlendWeight = BlurWeight;
 }
 
 void ASofraPlayerPawn::TickHand(float DeltaSeconds)
@@ -294,14 +382,7 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 		}
 	}
 
-	if (FlinchLeft > 0.f)
-	{
-		FlinchLeft -= DeltaSeconds;
-		LookYaw = FMath::FInterpTo(LookYaw, FlinchYaw, DeltaSeconds, 9.f);
-		LookPitch = FMath::FInterpTo(LookPitch, FlinchPitch, DeltaSeconds, 9.f);
-		ApplyLook();
-	}
-
+	TickLook(DeltaSeconds);
 	TickHand(DeltaSeconds);
 
 	// Neye baktigini bul: kol mesafesinde ince bir kure supurmesi.

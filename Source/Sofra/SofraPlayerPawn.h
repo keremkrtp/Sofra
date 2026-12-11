@@ -48,6 +48,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	float MaxYaw = 105.f;
 
+	/** Bakis yumusakligi: kamera fareyi bu hizla takip eder (dusuk = agir). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
+	float LookSmoothing = 6.f;
+
+	/** Kafa saniyede en fazla kac derece doner. Fare ne kadar hizli olursa olsun bunu gecmez. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
+	float MaxTurnRate = 100.f;
+
+	/** Mum sonerken bakisin muma donme suresi. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
+	float CandleFocusTurnTime = 0.7f;
+
+	/** Mum sondukten sonra bakis mumda kac saniye kilitli kalir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
+	float CandleFocusHold = 1.2f;
+
+	/** Odaklanirken mum net, arkasi bulanik olsun (alan derinligi). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
+	bool bCandleFocusBlur = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
+	float CandleFocusFstop = 1.4f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	float MinPitch = -65.f;
 
@@ -88,6 +111,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void FlinchTo(float Yaw, float Pitch);
 
+	/**
+	 * Bakisi, nereye bakiyor olursa olsun, verilen noktaya cevirir ve orada kilitler (fare yok sayilir).
+	 * TurnSeconds icinde doner, toplam Seconds boyunca kilitli kalir. Mum sonerken kullanilir.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void FocusOn(const FVector& WorldPoint, float Seconds, float TurnSeconds);
+
+	UFUNCTION(BlueprintPure, Category = "Sofra")
+	bool IsFocusing() const { return FocusLeft > 0.f; }
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
@@ -98,6 +131,7 @@ private:
 	void ApplyLook();
 	void SyncLook();
 	void TickHand(float DeltaSeconds);
+	void TickLook(float DeltaSeconds);
 	void OnLook(const FInputActionValue& Value);
 	void OnInteract(const FInputActionValue& Value);
 	ASofraDirector* GetDirector();
@@ -128,5 +162,21 @@ private:
 	float FlinchLeft = 0.f;
 	float FlinchYaw = 0.f;
 	float FlinchPitch = 0.f;
+
+	// Farenin istedigi yon; kamera (LookYaw/LookPitch) buna yumusakca gider.
+	float TargetYaw = 0.f;
+	float TargetPitch = -8.f;
+	// Son uygulanan bakis: baska kod (test) kamerayi cevirdiyse anlamak icin.
+	FRotator AppliedRotation = FRotator::ZeroRotator;
+	bool bLookApplied = false;
+
+	// Muma odak.
+	FVector FocusPoint = FVector::ZeroVector;
+	float FocusLeft = 0.f;
+	float FocusElapsed = 0.f;
+	float FocusTurn = 0.7f;
+	float FocusFromYaw = 0.f;
+	float FocusFromPitch = 0.f;
+	float BlurWeight = 0.f;
 	bool bHandPlaced = false;
 };

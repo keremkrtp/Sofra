@@ -672,6 +672,12 @@ void ASofraDirector::SoupDemoCaught()
 	{
 		Nearest->Extinguish();
 		if (SnuffSound) { UGameplayStatics::PlaySound2D(this, SnuffSound); }
+		// Sonen muma bak: kural bozulunca ne oldugunu gor. Kisa tutulur, yakalanan misafir de oradadir.
+		ASofraPlayerPawn* Pawn = GetPawn();
+		if (Pawn && Nearest->Flame)
+		{
+			Pawn->FocusOn(Nearest->Flame->GetComponentLocation(), 0.6f + Pawn->CandleFocusTurnTime, Pawn->CandleFocusTurnTime);
+		}
 	}
 
 	GetWorldTimerManager().SetTimer(DemoTimer, this, &ASofraDirector::SoupDemoEnd, 2.8f, false);
@@ -996,7 +1002,25 @@ void ASofraDirector::TriggerViolation(FName RuleId)
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
 		Pawn->SetHeldActor(nullptr);
-		Pawn->FlinchTo(0.f, -13.f);
+		// Bakis, nereye donuk olursa olsun sonecek can mumuna doner: mum gozunun onunde soner.
+		// Sira SnuffNextCandle ile ayni: ilk yanan can mumu.
+		const ASofraCandle* Next = nullptr;
+		for (const ASofraCandle* Candle : Candles)
+		{
+			if (Candle && Candle->bLifeCandle && Candle->IsLit())
+			{
+				Next = Candle;
+				break;
+			}
+		}
+		if (Next && Next->Flame)
+		{
+			Pawn->FocusOn(Next->Flame->GetComponentLocation(), CandleDelay + Pawn->CandleFocusHold, FMath::Min(Pawn->CandleFocusTurnTime, CandleDelay));
+		}
+		else
+		{
+			Pawn->FlinchTo(0.f, -13.f);
+		}
 	}
 
 	// Elindeki nesne masaya doner: tuzluk uzatildigi yere, kadeh kendi yerine.
