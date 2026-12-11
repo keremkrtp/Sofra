@@ -1,5 +1,7 @@
 # Temel asset'leri olusturur: test haritasi ve duz renk materyali.
 # Calistirma: UnrealEditor-Cmd.exe Sofra.uproject -run=pythonscript -script=Scripts/make_base_assets.py
+import os
+
 import unreal
 
 tools = unreal.AssetToolsHelpers.get_asset_tools()
@@ -49,6 +51,34 @@ def make_test_map():
     unreal.log(f"SOFRA_ASSET olustu: {full} kayit={ok}")
 
 
+def import_placeholder_audio():
+    # Scripts/make_placeholder_audio.py ciktilarini iceri alir. Dosya yoksa atlar.
+    src = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()) + "PlaceholderAudio/"
+    dest = "/Game/Sofra/Audio/Placeholder"
+    tasks = []
+    for name in ["S_Music_Loop", "S_Bell", "S_Snuff"]:
+        wav = src + name + ".wav"
+        if not os.path.exists(wav):
+            unreal.log(f"SOFRA_ASSET ses yok, atlandi: {wav}")
+            continue
+        task = unreal.AssetImportTask()
+        task.filename = wav
+        task.destination_path = dest
+        task.automated = True
+        task.replace_existing = True
+        task.save = True
+        tasks.append(task)
+    if tasks:
+        tools.import_asset_tasks(tasks)
+    loop = eal.load_asset(dest + "/S_Music_Loop")
+    if loop:
+        loop.set_editor_property("looping", True)
+        eal.save_asset(dest + "/S_Music_Loop")
+    for name in ["S_Music_Loop", "S_Bell", "S_Snuff"]:
+        unreal.log(f"SOFRA_ASSET ses {name}: {eal.does_asset_exist(dest + '/' + name)}")
+
+
 make_flat_material()
 make_test_map()
+import_placeholder_audio()
 unreal.log("SOFRA_ASSET bitti")
