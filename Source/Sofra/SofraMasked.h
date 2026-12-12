@@ -105,7 +105,7 @@ public:
 
 	/** Su an adim atiyor mu (durmus ya da beklemiyor). Ayak sesi icin. */
 	UFUNCTION(BlueprintPure, Category = "Sofra")
-	bool IsMoving() const { return State == EState::Walking && !bHalted && PauseLeft <= 0.f; }
+	bool IsMoving() const { return (State == EState::Walking && !bHalted && PauseLeft <= 0.f && !bStaged) || bStageMoving; }
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsFinished() const { return State == EState::Finished; }
@@ -143,6 +143,19 @@ public:
 	bool IsPausedAtPoint() const { return State == EState::Walking && PauseLeft > 0.f && !bAtReach && !bHoldFacing && !bHalted; }
 	/** Ensedeki noktaya henuz varmadan yolda yuruyor mu (gosteri icin durdurulabilir). */
 	bool IsBeforeReach() const { return State == EState::Walking && Index <= ReachAt && !bAtReach && PauseLeft <= 0.f && !bHoldFacing && !bHalted; }
+
+	/** Gosteri: govdesiyle verilen ayak noktasina yurur, Yaw'a doner ve oraya varinca Lean derece one egilir.
+	 *  Yol beklemede kalir; EndStage sonrasi dogrulur ve yoluna kaldigi yerden doner.
+	 *  (Simdilik butun aktor dondurulur; omurga egimi SetBodyLean gelince ona baglanir.) */
+	void StageAt(const FVector& Feet, float Yaw, float Lean);
+	void EndStage() { bStaged = false; }
+	bool IsStaged() const { return bStaged || StageLeanNow > 0.5f; }
+	/** Egilmesini tamamladi mi (gosteri buna gore zamanlanir). */
+	bool IsLeaned() const { return bStaged && StageLean > 1.f && StageLeanNow > StageLean * 0.8f; }
+	/** Maskenin dunya konumu (kamera ve misafirin bakisi icin). */
+	FVector GetMaskLocation() const;
+	/** Maske ayaklarin ne kadar ustunde (egilme hesabi icin). */
+	float GetMaskHeight() const;
 
 	/** Yolun ilk noktasi: girdigi kapi. */
 	FVector GetDoorSpot() const { return BasePath.Num() > 0 ? BasePath[0] : GetActorLocation(); }
@@ -205,6 +218,15 @@ private:
 	/** Yolda bir noktaya donup bekleme (kural bozan misafirin arkasinda). */
 	bool bHoldFacing = false;
 	FVector HoldFacePoint = FVector::ZeroVector;
+	// Gosteri (StageAt): hedef ayak noktasi, yon, egim.
+	void TickStage(float DeltaSeconds);
+	bool bStaged = false;
+	bool bStageMoving = false;
+	FVector StageFeet = FVector::ZeroVector;
+	float StageYaw = 0.f;
+	float StageLean = 0.f;
+	float StageLeanNow = 0.f;
+	mutable float UprightMaskHeight = 180.f;
 
 	/** Pelerin, manset ve uzun soluk el icin yalnizca gorsel alt bilesenler. */
 	UPROPERTY()

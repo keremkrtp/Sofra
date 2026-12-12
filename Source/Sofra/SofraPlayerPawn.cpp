@@ -170,12 +170,13 @@ void ASofraPlayerPawn::EnsureInputAssets()
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Sofra"));
 	MappingContext->MapKey(LookAction, EKeys::Mouse2D);
-	MappingContext->MapKey(InteractAction, EKeys::LeftMouseButton);
+	// Iki el (Kerem onayi): sol fare tusu sol el, sag fare tusu (ve E) sag el.
+	// Sofra kurali sag elle yemek: icgudusuyle sol tiklayan oyuncuyu komsusu ilk seferde uyarir.
+	MappingContext->MapKey(InteractAction, EKeys::RightMouseButton);
 	MappingContext->MapKey(InteractAction, EKeys::E);
-	// Iki el: sol tus (ve E) sag el, sag tus sol el.
 	InteractLeftAction = NewObject<UInputAction>(this, TEXT("IA_InteractLeft"));
 	InteractLeftAction->ValueType = EInputActionValueType::Boolean;
-	MappingContext->MapKey(InteractLeftAction, EKeys::RightMouseButton);
+	MappingContext->MapKey(InteractLeftAction, EKeys::LeftMouseButton);
 }
 
 void ASofraPlayerPawn::BeginPlay()
@@ -340,6 +341,12 @@ void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 		return;
 	}
 	const FVector2D Axis = Value.Get<FVector2D>();
+	if (ASofraDirector* D = GetDirector(); D && D->WantsSpoonMouse())
+	{
+		// Corba kasigi kalkarken fare yatay hareketi kasigi dengeler; bakis yerinde kalir.
+		D->AddSpoonMouse(Axis.X * LookSensitivity * MouseSpeedScale);
+		return;
+	}
 	if (FocusLeft > 0.f)
 	{
 		// Mum odagi: kilit acik degilse fare oynar oynamaz donus biter, oyuncu kendi bakar.
@@ -380,7 +387,7 @@ void ASofraPlayerPawn::OnInteract(const FInputActionValue& Value)
 			D->SkipIntro();
 			return;
 		}
-		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sol tus basildi (sag el), odak=%s"), Focus.IsValid() ? *Focus->ItemId.ToString() : TEXT("yok")); }
+		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sag tus basildi (sag el), odak=%s"), Focus.IsValid() ? *Focus->ItemId.ToString() : TEXT("yok")); }
 		// Yemek basili tutarak yenir (yonetmen her karede bakar); diger nesneler tek tikla.
 		D->SetHoldInput(true, false);
 		D->PlayerInteract(Focus.Get());
@@ -391,7 +398,7 @@ void ASofraPlayerPawn::OnInteractReleased(const FInputActionValue& Value)
 {
 	if (ASofraDirector* D = GetDirector())
 	{
-		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sol tus birakildi")); }
+		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sag tus birakildi")); }
 		D->SetHoldInput(false, false);
 	}
 }
@@ -402,10 +409,11 @@ void ASofraPlayerPawn::OnInteractLeft(const FInputActionValue& Value)
 	{
 		return;
 	}
-	// Sag fare tusu: sol el. Ayni yol, el bilgisi yonetmene gider.
+	// Sol fare tusu: sol el. Ayni yol, el bilgisi yonetmene gider.
 	if (ASofraDirector* D = GetDirector())
 	{
-		if (D->IsTitleScreen())
+		// Menuden donen tik masaya dokunmaz (sol tus menuyu de tiklar).
+		if (D->IsTitleScreen() || D->WasRecentlyUnpaused())
 		{
 			return;
 		}
@@ -414,7 +422,7 @@ void ASofraPlayerPawn::OnInteractLeft(const FInputActionValue& Value)
 			D->SkipIntro();
 			return;
 		}
-		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sag tus basildi (sol el), odak=%s"), Focus.IsValid() ? *Focus->ItemId.ToString() : TEXT("yok")); }
+		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sol tus basildi (sol el), odak=%s"), Focus.IsValid() ? *Focus->ItemId.ToString() : TEXT("yok")); }
 		D->SetHoldInput(true, true);
 		D->PlayerInteract(Focus.Get());
 	}
@@ -424,7 +432,7 @@ void ASofraPlayerPawn::OnInteractLeftReleased(const FInputActionValue& Value)
 {
 	if (ASofraDirector* D = GetDirector())
 	{
-		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sag tus birakildi")); }
+		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sol tus birakildi")); }
 		D->SetHoldInput(false, true);
 	}
 }

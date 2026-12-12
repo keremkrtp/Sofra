@@ -244,10 +244,10 @@ ASofraMasked::ASofraMasked()
 	CloseLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CloseLight"));
 	CloseLight->SetupAttachment(CloseRoot);
 	// Yuzun onunde ve altinda: los, soguk, alttan vuran isik (burun ve goz oyuklari golgede kalsin).
-	CloseLight->SetRelativeLocation(FVector(22.f, 6.f, -14.f));
+	CloseLight->SetRelativeLocation(FVector(13.f, 3.f, -8.f));
 	CloseLight->SetIntensityUnits(ELightUnits::Candelas);
 	CloseLight->SetIntensity(1.2f);
-	CloseLight->SetAttenuationRadius(48.f);
+	CloseLight->SetAttenuationRadius(24.f); // yalniz yuz: yakindaki el/kol aydinlanip patlamasin
 	CloseLight->SetLightColor(FLinearColor(0.5f, 0.62f, 1.f));
 	CloseLight->SetCastShadows(false);
 	for (UPrimitiveComponent* Part : { (UPrimitiveComponent*)CloseMask, (UPrimitiveComponent*)CloseEyeL, (UPrimitiveComponent*)CloseEyeR })
@@ -281,10 +281,10 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(Elbow, Cloak, 0.f, 0.96f);
 		for (UStaticMeshComponent* Part : CloakTrimParts) { SofraGraybox::Paint(Part, CloakTrim, 0.f, 0.92f); }
 		// Omzun ustunden inen uzun el: soluk kemik rengi, cok hafif isima (parlayan beyaz leke olmasin).
-		for (UStaticMeshComponent* Part : PaleHandParts) { SofraGraybox::Paint(Part, PaleBone, 0.14f, 0.64f); }
+		for (UStaticMeshComponent* Part : PaleHandParts) { SofraGraybox::Paint(Part, PaleBone, 0.03f, 0.64f); }
 		// Gercek el: soluk, kemik rengine yakin ve hafif isiyan (dokudaki ten x Tint). Kol koyu kaftan (iki parca).
 		// Isima dusuk tutulur: los masada parlayan beyaz leke olmasin, parmaklar secilsin.
-		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(1.f, 1.8f, 2.9f), 0.14f);
+		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(0.05f, 0.05f, 0.06f), 0.f); // siyah eldiven: yakinda parlamasin
 		const FLinearColor SleeveTint(0.9f, 0.85f, 1.1f);
 		bSleeveModel = SetupMaskedClippedSleeve(Arm, SleeveTint, MaskedUpperClipMin, 1.f, SleeveZMin, SleeveZSpan)
 			&& SetupMaskedClippedSleeve(Forearm, SleeveTint, 0.f, MaskedForearmClipMax, SleeveZMin, SleeveZSpan);
@@ -605,6 +605,12 @@ void ASofraMasked::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	if (bStaged || StageLeanNow > 0.05f)
+	{
+		// Gosteri suruyor (ya da dogruluyor): yol bekler.
+		TickStage(DeltaSeconds);
+		return;
+	}
 	if (bHalted)
 	{
 		FaceCamera(DeltaSeconds);
@@ -649,6 +655,52 @@ void ASofraMasked::Tick(float DeltaSeconds)
 	SetActorLocation(Location + Direction * Step);
 	const FRotator Want(0.f, Direction.Rotation().Yaw, 0.f);
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Want, DeltaSeconds, 5.f));
+}
+
+void ASofraMasked::StageAt(const FVector& Feet, float Yaw, float Lean)
+{
+	bStaged = true;
+	StageFeet = Feet;
+	StageYaw = Yaw;
+	StageLean = Lean;
+}
+
+FVector ASofraMasked::GetMaskLocation() const
+{
+	return Mask ? Mask->GetComponentLocation() : GetActorLocation() + FVector(0.f, 0.f, 180.f);
+}
+
+float ASofraMasked::GetMaskHeight() const
+{
+	// Dik dururken maske merkezi ayaklarin (kok) ne kadar ustunde. Iskelette maske bas kemigine bagli
+	// oldugundan goreli Z kullanilamaz: dikken dunya yuksekligi olculur ve saklanir.
+	if (Mask && StageLeanNow < 0.5f)
+	{
+		UprightMaskHeight = FMath::Max(static_cast<float>(Mask->GetComponentLocation().Z - GetActorLocation().Z), 120.f);
+	}
+	return UprightMaskHeight;
+}
+
+void ASofraMasked::TickStage(float DeltaSeconds)
+{
+	const FVector Location = GetActorLocation();
+	FVector To = bStaged ? StageFeet - Location : FVector::ZeroVector;
+	To.Z = 0.f;
+	const float Distance = To.Size();
+	const float Step = FMath::Max(WalkSpeed, 170.f) * DeltaSeconds;
+	bStageMoving = bStaged && Distance > 2.f;
+	if (bStageMoving)
+	{
+		SetActorLocation(Distance <= Step ? FVector(StageFeet.X, StageFeet.Y, Location.Z) : Location + To / Distance * Step);
+	}
+	// Yaklasirken dik yurur; yanina varinca (ya da yan degistirirken) egik kalir.
+	const float WantLean = (bStaged && Distance < 90.f) ? StageLean : 0.f;
+	StageLeanNow = FMath::FInterpTo(StageLeanNow, WantLean, DeltaSeconds, 4.5f);
+	if (!bStaged && StageLeanNow <= 0.05f) { StageLeanNow = 0.f; }
+	const float WantYaw = (bStageMoving && Distance > 90.f) ? To.Rotation().Yaw : StageYaw;
+	const float Yaw = FMath::RInterpTo(FRotator(0.f, GetActorRotation().Yaw, 0.f), FRotator(0.f, WantYaw, 0.f), DeltaSeconds, 6.f).Yaw;
+	// Pozitif pitch burnu kaldirir: one egilmek eksi.
+	SetActorRotation(FRotator(-StageLeanNow, Yaw, 0.f));
 }
 
 namespace

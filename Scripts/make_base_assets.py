@@ -53,12 +53,16 @@ def make_test_map():
 
 def import_placeholder_audio():
     # Scripts/make_placeholder_audio.py ciktilarini iceri alir. Dosya yoksa atlar.
+    # Sescinin gercek WAV'i Content/Sofra/Audio/<isim>.wav olarak varsa gecici sesin yerine o alinir.
     src = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()) + "PlaceholderAudio/"
+    real = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()) + "Sofra/Audio/"
     dest = "/Game/Sofra/Audio/Placeholder"
     tasks = []
     names = ["S_Music_Loop", "S_Bell", "S_Snuff", "S_Footstep", "S_Heartbeat_Loop", "S_Wrong", "S_Right", "S_Breath", "S_Bite"]
     for name in names:
-        wav = src + name + ".wav"
+        wav = real + name + ".wav"
+        if not os.path.exists(wav):
+            wav = src + name + ".wav"
         if not os.path.exists(wav):
             unreal.log(f"SOFRA_ASSET ses yok, atlandi: {wav}")
             continue
@@ -80,7 +84,35 @@ def import_placeholder_audio():
         unreal.log(f"SOFRA_ASSET ses {name}: {eal.does_asset_exist(dest + '/' + name)}")
 
 
+def import_extra_audio():
+    # Koda henuz baglanmamis gercek sesler: Content/Sofra/Audio -> /Game/Sofra/Audio.
+    real = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()) + "Sofra/Audio/"
+    dest = "/Game/Sofra/Audio"
+    names = ["S_Room_Ambience_Loop", "S_Cough", "S_Cutlery_Eat", "S_Glass_Set", "S_Wine_Pour_Floor", "S_Door_Open", "S_Burn", "S_Music_Final"]
+    tasks = []
+    for name in names:
+        wav = real + name + ".wav"
+        if not os.path.exists(wav):
+            continue
+        task = unreal.AssetImportTask()
+        task.filename = wav
+        task.destination_path = dest
+        task.automated = True
+        task.replace_existing = True
+        task.save = True
+        tasks.append(task)
+    if tasks:
+        tools.import_asset_tasks(tasks)
+    loop = eal.load_asset(dest + "/S_Room_Ambience_Loop")
+    if loop:
+        loop.set_editor_property("looping", True)
+        eal.save_asset(dest + "/S_Room_Ambience_Loop")
+    for name in names:
+        unreal.log(f"SOFRA_ASSET ses {name}: {eal.does_asset_exist(dest + '/' + name)}")
+
+
 make_flat_material()
 make_test_map()
 import_placeholder_audio()
+import_extra_audio()
 unreal.log("SOFRA_ASSET bitti")

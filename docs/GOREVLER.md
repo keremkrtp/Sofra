@@ -84,18 +84,42 @@ Teslim kuralları:
 
 ## 5. Ses ve müzik (Serhat)
 
-- [ ] Aniden kesilebilen müzik döngüsü
-- [ ] Çan
-- [ ] Mum sönme
-- [ ] Oda ambiyansı
-- [ ] Öksürük
-- [ ] Çatal kaşık, kadeh sesleri
-- [ ] Maskelinin ayak sesi
-- [ ] Kapı
-- [ ] Yanma sesi
-- [ ] Final müziği
+- [x] Aniden kesilebilen müzik döngüsü
+- [x] Çan
+- [x] Mum sönme
+- [x] Oda ambiyansı
+- [x] Öksürük
+- [x] Çatal kaşık, kadeh sesleri
+- [x] Maskelinin ayak sesi
+- [x] Kapı
+- [x] Yanma sesi
+- [x] Final müziği
 
 Format WAV, klasör `Content/Sofra/Audio`.
+
+Dosyalar orada: hepsi 48 kHz, 16 bit WAV, tepe seviyesi -1 dB. Kaynak: ElevenLabs.
+
+| Dosya | Ne | Koddaki yeri |
+|---|---|---|
+| `S_Music_Loop.wav` | Vals, yaylılar. 45 sn, stereo. Ek yeri çapraz geçişli, dikişsiz döner | `MusicLoop` |
+| `S_Bell.wav` | Gümüş el çanı, 3 vuruş | `BellSound` |
+| `S_Snuff.wav` | Mumu üfleyen ürkütücü nefes | `SnuffSound` |
+| `S_Footstep.wav` | Tek adım, topuk ve tahta gıcırtısı. Mono | `FootstepSound` |
+| `S_Wrong.wav` | Kaşığın yere düşmesi | `WrongSound` |
+| `S_Room_Ambience_Loop.wav` | Rüzgâr ve saat tıkırtısı. 5 sn döngü, stereo | yok, bağlanacak |
+| `S_Cough.wav` | Derin, ihtar gibi öksürük | yok, bağlanacak |
+| `S_Cutlery_Eat.wav` | Herkes birden yemek yiyor (çorba servisi) | yok, bağlanacak |
+| `S_Glass_Set.wav` | Kadehi masaya bırakma | yok, bağlanacak |
+| `S_Wine_Pour_Floor.wav` | Şarabın damla damla yere dökülmesi | yok, bağlanacak |
+| `S_Door_Open.wav` | Kapıya 3 vuruş, sonra açılma (final) | yok, bağlanacak |
+| `S_Burn.wav` | Sinematik boom ("yemek sensin") | yok, bağlanacak |
+| `S_Music_Final.wav` | Bozulan müzik kutusu. 75 sn, sonu kararır | yok, bağlanacak |
+
+İçeri almak için `Scripts\run_assets.bat` çalıştırın:
+- Kodda yeri olan beş ses, `Placeholder` klasöründeki geçici seslerin yerine geçer. Kod değişmez.
+- Diğerleri `/Game/Sofra/Audio` altına gelir; ortam sesi döngü olarak ayarlanır.
+
+`Heartbeat`, `Right`, `Breath` ve `Bite` için gerçek ses henüz yok, şimdilik geçici sesler çalıyor.
 
 ## 6. Tasarım, test ve sunum
 
@@ -108,12 +132,14 @@ Format WAV, klasör `Content/Sofra/Audio`.
 
 Oyun kuralı yazıyla anlatmaz; arayüz de anlatmamalı. Ekranda ne kadar az şey olursa o kadar iyi.
 
-- [ ] Logo ve yazı tipi
-- [ ] Ana menü (başla, çık)
-- [ ] Duraklatma menüsü
-- [ ] Bakış noktası (şu an beyaz bir nokta; bir şeye bakınca büyüyor)
-- [ ] Elde nesne varken ve etkileşim anında görsel geri bildirim
-- [ ] Yanma ekranı ve yemeğin sonu ekranı
-- [ ] Ayarlar: ses seviyesi, fare hassasiyeti, grafik (düşük/orta)
+- [x] Logo ve yazı tipi
+- [x] Ana menü (başla, çık)
+- [x] Duraklatma menüsü
+- [x] Bakış noktası (şu an beyaz bir nokta; bir şeye bakınca büyüyor)
+- [x] Elde nesne varken ve etkileşim anında görsel geri bildirim
+- [x] Yanma ekranı ve yemeğin sonu ekranı
+- [x] Ayarlar: ses seviyesi, fare hassasiyeti, grafik (düşük/orta)
 
 Görseller PNG, klasör `Content/Sofra/UI`. Menüleri oyuna bağlamayı Kerem yapar.
+
+[UI önizlemeleri ve entegrasyon notları](ui/README.md)
