@@ -421,6 +421,8 @@ public:
 	float GetCreditsAlpha() const;
 	/** Elde nesne var mi (nisangah alt parantezi icin; yalniz okuma). */
 	bool HasHeldItem() const { return Held.IsValid(); }
+	/** Son basarili el isinin (lokma, dogru sira, kasik agza) gercek zamani; nisangah atimi buna baglidir. */
+	double GetHandSuccessTime() const { return HandSuccessTime; }
 	void EnterTitleScreen();
 	void SyncMenuCursor();
 	void SetMenuSelection(int32 NewSelection);
@@ -934,6 +936,9 @@ private:
 	bool bWaveTaken = false;
 	/** Ust uste kacirilan sira (tiklamadan izleyen oyuncu hemen cezalanmaz). */
 	int32 WaveMisses = 0;
+	double HandSuccessTime = -100.0;
+	/** El isi saati (kare basina en cok 0.05 sn ilerler). */
+	float WorkClock = 0.f;
 	bool bWaveDemo = true;
 	int32 WaveBreakerState = 0;
 	float WaveBreakerAt = 0.f;

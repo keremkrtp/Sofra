@@ -370,7 +370,8 @@ void ASofraDirector::BeginPlay()
 	const float Intro = (bShotTest || bPauseShotTest || bAnimShotTest || ServiceIndex > 0) ? 0.f : (bFlowTest ? 2.f : IntroTime);
 	// Kart acikken servis yalniz hazirlanir (EndIntro gercekten baslatir).
 	bIntro = Intro > 0.f;
-	StartService(true);
+	// -SofraService akis testi asagida atlama yoluyla (JumpToService) baslar: servis iki kez baslamasin.
+	if (!(bFlowTest && ServiceIndex > 0)) { StartService(true); }
 	if (Intro > 0.f)
 	{
 		IntroStart = GetWorld()->GetTimeSeconds();
@@ -4629,8 +4630,12 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 
 	if (BitePhase == 0) { bAutoBite = false; }
 	// El isleri (ekmek dalgasi, corba kasigi) basili tutarak lokmanin yerini alir.
+	// El isi saati: kare takilmasi (yavas makine, arka planda derleme) zamanlamayi atlatmasin;
+	// her kare en fazla 0.05 sn ilerler, pencere takilma kadar uzamis olur.
+	const float WorkDelta = FMath::Min(DeltaSeconds, 0.05f);
+	WorkClock += WorkDelta;
 	const bool bWork = IsHandWork();
-	if (bWork) { TickHandWork(DeltaSeconds); }
+	if (bWork) { TickHandWork(WorkDelta); }
 	if (bInViolation || bServiceDone || BitesLeft <= 0)
 	{
 		BitePhase = 0;
@@ -4744,7 +4749,7 @@ void ASofraDirector::WaveStart(float Wait)
 		if (Pos == N) { WavePlayerJ = Step; WaveOrder.Add(nullptr); }
 		else { WaveOrder.Add(Ring[Pos]); }
 	}
-	WaveT0 = GetWorld()->GetTimeSeconds() + Wait;
+	WaveT0 = WorkClock + Wait;
 	WaveLastJ = -1;
 	bWaveTaken = false;
 	bWaveOn = true;
@@ -4760,12 +4765,12 @@ void ASofraDirector::WaveEnd(bool bCount)
 	}
 	bWaveOn = false;
 	if (bCount) { ++WaveK; bWaveDemo = false; }
-	WorkPauseUntil = GetWorld()->GetTimeSeconds() + 0.9f;
+	WorkPauseUntil = WorkClock + 0.9f;
 }
 
 void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 {
-	const float Now = GetWorld()->GetTimeSeconds();
+	const float Now = WorkClock;
 	if (!bWaveOn)
 	{
 		if (BitesLeft <= 0 || Now < WorkPauseUntil) { return; }
@@ -4788,6 +4793,8 @@ void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 	if (J != WaveLastJ && J >= 0 && J < WaveOrder.Num())
 	{
 		WaveLastJ = J;
+		// Akis testi: 'once izle' dalgasinin ortasinda kare (test adimlari o sirada henuz ekmege gelmemis olabilir).
+		if (bWaveDemo && J == 3 && !(TestEyeShots & 64) && GetWorldTimerManager().IsTimerActive(TestTimer)) { TestEyeShots |= 64; TestShot(TEXT("f1g_dalga_izle.png")); }
 		if (ASofraGuest* Guest = WaveOrder[J].Get())
 		{
 			Guest->SetEating(true);
@@ -4847,7 +4854,7 @@ void ASofraDirector::WaveBreaker()
 {
 	// Kurali bozan misafir (once izle): oyuncunun karsisindan biri sirasi gelmeden alir; herkes ona doner.
 	WaveBreakerState = 2;
-	WaveBreakerAt = GetWorld()->GetTimeSeconds();
+	WaveBreakerAt = WorkClock;
 	const int32 Pick = Seating.Num() >= 4 ? Seating.Num() - 3 : 1;
 	ASofraGuest* Breaker = Seating.IsValidIndex(Pick) ? Seating[Pick].Get() : nullptr;
 	if (Breaker && Breaker->bElder && Seating.IsValidIndex(Pick - 1)) { Breaker = Seating[Pick - 1].Get(); }
@@ -4870,7 +4877,7 @@ void ASofraDirector::WaveBreaker()
 
 void ASofraDirector::WorkFault(FName Rule, const TCHAR* Why)
 {
-	const float Now = GetWorld()->GetTimeSeconds();
+	const float Now = WorkClock;
 	if (bWaveOn) { WaveEnd(false); }
 	bSpoonOn = false;
 	WorkPauseUntil = Now + 1.4f;
@@ -4905,7 +4912,7 @@ FString ASofraDirector::GetControlsHintText() const
 
 void ASofraDirector::TickHandWork(float DeltaSeconds)
 {
-	const float Now = GetWorld()->GetTimeSeconds();
+	const float Now = WorkClock;
 	const bool bDown = bHoldInput[0] || bHoldInput[1];
 	const bool bClick = bDown && !bPrevClick;
 	bPrevClick = bDown;
@@ -4934,7 +4941,7 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 	ASofraPlayerPawn* Pawn = GetPawn();
 	ASofraInteractable* FoodItem = Food.Get();
 	if (!Pawn || !FoodItem) { return; }
-	const float Now = GetWorld()->GetTimeSeconds();
+	const float Now = WorkClock;
 	const int32 K = BitesTotal - BitesLeft;
 	if (!bSpoonOn)
 	{
@@ -5019,6 +5026,7 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 
 void ASofraDirector::BiteEaten()
 {
+	HandSuccessTime = FPlatformTime::Seconds();
 	BitesLeft = FMath::Max(BitesLeft - 1, 0);
 	if (BiteSound)
 	{
@@ -5534,14 +5542,14 @@ void ASofraDirector::TickFlowTest()
 				break;
 			}
 			if (bWaveDemo && WaveLastJ == 3 && !(TestEyeShots & 64)) { TestEyeShots |= 64; TestShot(TEXT("f1g_dalga_izle.png")); }
-			if (WaveBreakerState == 2 && Now - WaveBreakerAt > 0.9f && !(TestEyeShots & 128)) { TestEyeShots |= 128; TestShot(TEXT("f1h_kurali_bozan.png")); }
+			if (WaveBreakerState == 2 && WorkClock - WaveBreakerAt > 0.9f && !(TestEyeShots & 128)) { TestEyeShots |= 128; TestShot(TEXT("f1h_kurali_bozan.png")); }
 			if (TestSub == 3) { SetHoldInput(false, false); SetHoldInput(false, true); TestSub = 2; }
 			else if (TestSub == 2 && bWaveOn && !bWaveTaken && !bInViolation)
 			{
 				const float T = WaveT0 + WavePlayerJ * WaveStep;
 				const bool bWrongHand = !bHandWarned;
 				const bool bEarly = !bWrongHand && WaveK == 2 && !bWorkWarned;
-				if (Now >= (bEarly ? T - WaveWin - 0.25f : T + 0.03f))
+				if (WorkClock >= (bEarly ? T - WaveWin - 0.25f : T + 0.03f))
 				{
 					SetHoldInput(true, bWrongHand ? !bEatLeftNow : bEatLeftNow);
 					UE_LOG(LogSofra, Log, TEXT("TEST dalga tik: dalga %d, %s, %s el"), WaveK + 1, bEarly ? TEXT("bilerek erken") : TEXT("zamaninda"), (bWrongHand ? !bEatLeftNow : bEatLeftNow) ? TEXT("sol") : TEXT("sag"));
@@ -5641,7 +5649,7 @@ void ASofraDirector::TickFlowTest()
 			}
 			// Onceki adimdan basili kalan tus yeni tiki yutmasin: iki el de birakilir.
 			if (TestSub < 20) { TestSub = 20; }
-			if (TestSub == 20) { SetHoldInput(false, false); SetHoldInput(false, true); if (!bSpoonOn && !bInViolation && Now >= WorkPauseUntil + 0.2f) { TestSub = 21; } }
+			if (TestSub == 20) { SetHoldInput(false, false); SetHoldInput(false, true); if (!bSpoonOn && !bInViolation && WorkClock >= WorkPauseUntil + 0.2f) { TestSub = 21; } }
 			else if (TestSub == 21) { SetHoldInput(true, bHand); TestSub = 22; }
 			else if (TestSub == 22)
 			{

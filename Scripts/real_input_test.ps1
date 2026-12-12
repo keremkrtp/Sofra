@@ -128,6 +128,29 @@ function Menu-Home {
         MouseMove 0 3; Start-Sleep -Milliseconds 200
     }
 }
+# 'Menu duzeni: <ekran> WxH ad=x,y,w,h ...' satirindan ogenin ekran noktasi (fx, fy: oge icinde oran).
+function Menu-Pt([string]$screen, [string]$name, [double]$fx = 0.5, [double]$fy = 0.5) {
+    $l = Read-Log | Where-Object { $_ -match ('Menu duzeni: ' + $screen + ' ') } | Select-Object -Last 1
+    if (-not $l -or $l -notmatch ' ([0-9]+)x([0-9]+) ') { return $null }
+    $cw = [double]$Matches[1]; $ch = [double]$Matches[2]
+    if ($l -notmatch (' ' + $name + '=([0-9-]+),([0-9-]+),([0-9]+),([0-9]+)')) { return $null }
+    $x = [double]$Matches[1] + [double]$Matches[3] * $fx; $y = [double]$Matches[2] + [double]$Matches[4] * $fy
+    $rc = New-Object SofraInput+RECT; [void][SofraInput]::GetClientRect($hwnd, [ref]$rc)
+    $p = New-Object SofraInput+POINT; $p.X = [int]($x * $rc.Right / $cw); $p.Y = [int]($y * $rc.Bottom / $ch)
+    [void][SofraInput]::ClientToScreen($hwnd, [ref]$p)
+    return $p
+}
+# Imlec ogenin ustune gelir (son adim gercek goreli hareket), sol tik.
+function Click-Pt($p) {
+    if (-not $p -or -not (Game-Front)) { return $false }
+    [void][SofraInput]::SetCursorPos($p.X, $p.Y - 3); Start-Sleep -Milliseconds 120
+    MouseMove 0 3; Start-Sleep -Milliseconds 200
+    [void][SofraInput]::Mouse($LDOWN, 0, 0); Start-Sleep -Milliseconds 90; [void][SofraInput]::Mouse($LUP, 0, 0)
+    Start-Sleep -Milliseconds 250
+    return $true
+}
+# Menu acilinca yerlesim satiri yeniden loglanir; yenisini bekle.
+function Wait-Layout([string]$screen, [int]$before) { return (Wait-Log ('Menu duzeni: ' + $screen + ' ') 4 ($before + 1)) }
 function Count-Log([string]$pattern) { return @(Read-Log | Where-Object { $_ -match $pattern }).Count }
 function Wait-Log([string]$pattern, [int]$sec, [int]$atLeast = 1) {
     $until = (Get-Date).AddSeconds($sec)
@@ -346,11 +369,20 @@ try {
         Start-Sleep -Milliseconds 800
         Note "duraklatilmisken fare kamerayi cevirmedi" ((Count-Log 'GIRDI bakis:') -eq $lookBefore) ("yeni bakis satiri=" + ((Count-Log 'GIRDI bakis:') - $lookBefore))
         $speedBefore = Count-Log 'Ayar: fare hizi='
+        # Duraklatma: 0 Devam, 1 Ayarlar, 2 Bastan basla, 3 Ana menu. Ayarlar paneli: Ses, Fare, Grafik, Y ekseni, FPS, Geri.
         Menu-Home
+        $set0 = Count-Log 'Ayarlar: acildi \(duraklatma\)'
+        Tap 0x53; Start-Sleep -Milliseconds 200; Tap 0x0D
+        Note "S + Enter: AYARLAR paneli acildi" (Wait-Log 'Ayarlar: acildi \(duraklatma\)' 3 ($set0 + 1))
+        Start-Sleep -Milliseconds 300
         Tap 0x53; Start-Sleep -Milliseconds 200
         for ($i = 0; $i -lt 5; $i++) { Tap 0x44; Start-Sleep -Milliseconds 150 }
         $sp = Read-Log | Where-Object { $_ -match 'Ayar: fare hizi=' } | Select-Object -Last 1
-        Note "S + D ile FARE HIZI degisti" ((Count-Log 'Ayar: fare hizi=') -ge ($speedBefore + 5)) ("" + $sp)
+        Note "Ayarlarda S + D x5 ile FARE HIZI degisti" ((Count-Log 'Ayar: fare hizi=') -ge ($speedBefore + 5)) ("" + $sp)
+        $back0 = Count-Log 'Ayarlar: geri'
+        Tap 0x1B
+        Note "ESC: Ayarlar'dan geri" (Wait-Log 'Ayarlar: geri' 3 ($back0 + 1))
+        Start-Sleep -Milliseconds 300
         Tap 0x57; Start-Sleep -Milliseconds 200; Tap 0x0D
         Note "W + Enter: DEVAM" (Wait-Log 'Duraklat: kapandi' 3)
         $yaw2 = Measure-Yaw
@@ -359,12 +391,8 @@ try {
         $v = 1.5; if ($sp -match 'fare hizi=([0-9.]+)') { $v = [double]$Matches[1] }
         $expect = [math]::Round($v / ($v - 0.5), 2)
         Note "yeni fare hizi gercek bakisa yansidi" ([math]::Abs($ratio - $expect) -le 0.2) ("200 sayim: once " + $yaw1 + ", sonra " + $yaw2 + " derece, oran " + $ratio + " (beklenen " + $expect + ")")
-        # Hizi geri al (ayar kalici).
-        Tap 0x1B; Start-Sleep -Milliseconds 400; Menu-Home; Tap 0x53; Start-Sleep -Milliseconds 150
-        for ($i = 0; $i -lt 5; $i++) { Tap 0x41; Start-Sleep -Milliseconds 150 }
-        Tap 0x1B; Start-Sleep -Milliseconds 500
-        $sp = Read-Log | Where-Object { $_ -match 'Ayar: fare hizi=' } | Select-Object -Last 1
-        Write-Output ("  hiz geri alindi: " + $sp)
+        # Hiz sonda (adim 9) gercek fareyle kaydiricidan geri alinir; kayit dosyasi da finally'de geri yuklenir.
+        $script:speedOrig = $v - 0.5
     } else { Skip "ESC menuyu acti" "oyun onde degil" }
 
     # 5c) Corba: klavye 2 ile atla; can + yasli basladiktan sonra SOL tusla (sol el) uzan -> WrongHand.
@@ -471,7 +499,7 @@ try {
     Start-Sleep -Milliseconds 600
     Note "geri donunce fare tusu calisti" ((Count-Log 'GIRDI sol tus basildi') -gt $pressBefore)
 
-    # 8) BASTAN BASLA: ESC, DEVAM'dan W x2 (0 -> 7 CIKIS -> 6 BASTAN BASLA), Enter -> acilis karti; Bosluk karti gecer.
+    # 8) BASTAN BASLA: ESC, DEVAM'dan W x2 (0 -> 3 ANA MENU -> 2 BASTAN BASLA), Enter -> acilis karti; Bosluk karti gecer.
     $skipBefore = Count-Log 'Acilis karti tusla gecildi'
     Tap 0x1B; Start-Sleep -Milliseconds 400; Menu-Home
     for ($i = 0; $i -lt 2; $i++) { Tap 0x57; Start-Sleep -Milliseconds 150 }
@@ -482,14 +510,73 @@ try {
     Note "acilis karti klavyeyle (Bosluk) gecildi" (Wait-Log 'Acilis karti tusla gecildi' 3 ($skipBefore + 1))
     Start-Sleep -Milliseconds 1500
 
-    # 9) CIKIS: ESC, DEVAM'dan W (0 -> 7 CIKIS), Enter -> surec kendiliginden kapanmali.
-    Tap 0x1B; Start-Sleep -Milliseconds 400; Menu-Home
-    Tap 0x57; Start-Sleep -Milliseconds 200
-    Tap 0x0D
-    $quitLog = Wait-Log 'Duraklat: cikis' 3
+    # 9) GERCEK FAREYLE AYARLAR: ESC; fareyle AYARLAR; fare kaydiricisina tik + SURUKLEME; Grafik secenegine tik;
+    #    GERI; fareyle ANA MENU -> acilis ekrani; BASLA; sonra acilis ekranindan CIK.
+    $lay0 = Count-Log 'Menu duzeni: duraklatma '
+    Tap 0x1B
+    [void](Wait-Layout 'duraklatma' $lay0); Start-Sleep -Milliseconds 400
+    $set0 = Count-Log 'Ayarlar: acildi \(duraklatma\)'
+    $slay0 = Count-Log 'Menu duzeni: duraklatma_ayarlar '
+    [void](Click-Pt (Menu-Pt 'duraklatma' 'ayarlar'))
+    Note "fareyle AYARLAR tiklandi" (Wait-Log 'Ayarlar: acildi \(duraklatma\)' 3 ($set0 + 1))
+    [void](Wait-Layout 'duraklatma_ayarlar' $slay0); Start-Sleep -Milliseconds 400
+    # Kaydirici: izin %20'sine tik (deger oraya atlar), basili tutup %80'e surukle (deger adim adim artar).
+    $sp0 = Count-Log 'Ayar: fare hizi='
+    $a = Menu-Pt 'duraklatma_ayarlar' 'fare_iz' 0.2 0.5; $z = Menu-Pt 'duraklatma_ayarlar' 'fare_iz' 0.8 0.5
+    if ($a -and $z -and (Game-Front)) {
+        [void][SofraInput]::SetCursorPos($a.X, $a.Y); Start-Sleep -Milliseconds 200
+        [void][SofraInput]::Mouse($LDOWN, 0, 0); Start-Sleep -Milliseconds 250
+        $tick = Count-Log 'Ayar: fare hizi='
+        for ($k = 1; $k -le 12; $k++) { [void][SofraInput]::SetCursorPos([int]($a.X + ($z.X - $a.X) * $k / 12), $a.Y); Start-Sleep -Milliseconds 60 }
+        Start-Sleep -Milliseconds 200
+        [void][SofraInput]::Mouse($LUP, 0, 0); Start-Sleep -Milliseconds 300
+        $vals = @(Read-Log | Where-Object { $_ -match 'Ayar: fare hizi=' } | Select-Object -Skip $sp0 | ForEach-Object { if ($_ -match 'fare hizi=([0-9.]+)') { [double]$Matches[1] } })
+        Note "kaydirici izine TIK degeri atlatti" ($tick -gt $sp0) ("tik sonrasi=" + ($vals | Select-Object -First 1))
+        Note "kaydirici SURUKLEME degeri adim adim artirdi" (($vals.Count -ge 4) -and ($vals[-1] -gt $vals[0])) ("degerler: " + ($vals -join ' '))
+        # Ozgun hiza geri: izde ozgun degerin oranina tik.
+        if ($script:speedOrig) {
+            $t = ([double]$script:speedOrig - 0.3) / 2.2
+            [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' 'fare_iz' $t 0.5))
+            $sp = Read-Log | Where-Object { $_ -match 'Ayar: fare hizi=' } | Select-Object -Last 1
+            Write-Output ("  hiz geri alindi (kaydirici): " + $sp + " hedef " + $script:speedOrig)
+        }
+    } else { Skip "kaydirici izine TIK degeri atlatti" "fare_iz yerlesimi okunamadi ya da oyun onde degil" }
+    # Grafik secenegi: simdiki disinda bir secenege tik, sonra eskisine don.
+    $q = Read-Log | Where-Object { $_ -match 'Ayar: (yuklendi.*)?goruntu=' } | Select-Object -Last 1
+    $qi = 1; if ($q -match 'goruntu=dusuk') { $qi = 0 } elseif ($q -match 'goruntu=yuksek') { $qi = 2 }
+    $other = 0; if ($qi -eq 0) { $other = 2 }
+    $g0 = Count-Log 'Ayar: goruntu='
+    [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' ('grafik_' + $other)))
+    $g1 = Read-Log | Where-Object { $_ -match 'Ayar: goruntu=' } | Select-Object -Last 1
+    Note "fareyle GRAFIK secenegine tik" ((Count-Log 'Ayar: goruntu=') -gt $g0) ("" + $g1)
+    Start-Sleep -Milliseconds 600
+    [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' ('grafik_' + $qi)))
+    Start-Sleep -Milliseconds 600
+    $b0 = Count-Log 'Ayarlar: geri'
+    [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' 'geri'))
+    Note "fareyle GERI tiklandi" (Wait-Log 'Ayarlar: geri' 3 ($b0 + 1))
+    Start-Sleep -Milliseconds 400
+    $t0 = Count-Log 'Acilis ekrani: acildi'
+    $tl0 = Count-Log 'Menu duzeni: acilis '
+    [void](Click-Pt (Menu-Pt 'duraklatma' 'ana_menu'))
+    Note "fareyle ANA MENU: acilis ekranina dondu" ((Wait-Log 'Duraklat: ana menu' 3) -and (Wait-Log 'Acilis ekrani: acildi' 5 ($t0 + 1))) ""
+    [void](Wait-Layout 'acilis' $tl0); Start-Sleep -Milliseconds 800
+    $bs0 = Count-Log 'Acilis ekrani: basla'; $kc0 = Count-Log 'Kart: acilis'
+    [void](Click-Pt (Menu-Pt 'acilis' 'basla'))
+    Note "ana menuden fareyle BASLA" (Wait-Log 'Acilis ekrani: basla' 4 ($bs0 + 1)) ""
+    [void](Wait-Log 'Kart: acilis' 30 ($kc0 + 1))
+    Start-Sleep -Milliseconds 1500
+    # Yeniden acilis ekranina don ve oradan CIK (duraklatmada CIK yok).
+    Tap 0x1B; Start-Sleep -Milliseconds 500
+    $t0 = Count-Log 'Acilis ekrani: acildi'
+    $tl0 = Count-Log 'Menu duzeni: acilis '
+    Menu-Home; Tap 0x57; Start-Sleep -Milliseconds 200; Tap 0x0D
+    [void](Wait-Log 'Acilis ekrani: acildi' 5 ($t0 + 1)); [void](Wait-Layout 'acilis' $tl0); Start-Sleep -Milliseconds 800
+    [void](Click-Pt (Menu-Pt 'acilis' 'cik'))
+    $quitLog = Wait-Log 'Acilis ekrani: cikis' 3
     $gone = $false
     for ($i = 0; $i -lt 40 -and -not $gone; $i++) { Start-Sleep -Milliseconds 250; $gone = (@(Own-Procs).Count -eq 0) }
-    Note "CIKIS oyunu kapatti (surec kalmadi)" ($quitLog -and $gone) ("log=" + $quitLog + " surec bitti=" + $gone)
+    Note "acilis ekraninda fareyle CIK oyunu kapatti (surec kalmadi)" ($quitLog -and $gone) ("log=" + $quitLog + " surec bitti=" + $gone)
 }
 catch {
     Write-Output ("HATA: " + $_.Exception.Message)

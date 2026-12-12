@@ -448,10 +448,10 @@ bool ASofraHUD::DrawUiAim(const ASofraDirector* D, bool bRing)
 	const float X = Canvas->ClipX * 0.5f - Size * 0.5f;
 	const float Y = Canvas->ClipY * 0.5f - Size * 0.5f;
 	const double Now = FPlatformTime::Seconds();
-	if (const APlayerController* PC = GetOwningPlayerController(); PC && bRing
-		&& (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton) || PC->WasInputKeyJustPressed(EKeys::RightMouseButton)))
+	// Atim yalniz gercek basarili el isinde (lokma yendi), her tikta degil; kare dusse de kacmaz.
+	if (D && D->GetHandSuccessTime() + 0.16 > AimPulseUntil + 0.001)
 	{
-		AimPulseUntil = Now + 0.16;
+		AimPulseUntil = D->GetHandSuccessTime() + 0.16;
 	}
 	const bool bHeld = D && D->HasHeldItem() && UiTex[AimHeld];
 	const int32 Main = bRing ? AimTarget : AimIdle;
