@@ -179,6 +179,9 @@ private:
 		float Wobble = 0.f;
 		/** Elin ice donusu (derece): 0 avuc asagi, 90 avuc iceri. */
 		float Roll = 18.f;
+		/** El hizi (yerel, cm/sn): yay modeli yavas kalkip yavas durur; yatay hareketde el kavisle kalkar. */
+		FVector Vel = FVector::ZeroVector;
+		float Lift = 0.f;
 	};
 
 	// Gercek el ve kaftan kolu modelleri takildi mi (yoksa kure ve silindir).
