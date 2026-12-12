@@ -1,5 +1,6 @@
 #include "SofraDirector.h"
 #include "SofraCandle.h"
+#include "SofraGameMode.h"
 #include "SofraGuest.h"
 #include "SofraInteractable.h"
 #include "SofraMasked.h"
@@ -226,6 +227,7 @@ void ASofraDirector::BeginPlay()
 	{
 		Pawn->SitAt(PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform);
 	}
+	LoadSettings();
 	ApplySettings();
 	if (Masked)
 	{
@@ -621,6 +623,39 @@ void ASofraDirector::SkipIntro()
 	}
 }
 
+FString ASofraDirector::SettingsSlotName() const
+{
+	// Otomatik duraklatma testinde kullanicinin kayitli ayarini bozmamak icin ayri test yuvasi kullanilir.
+	return FParse::Param(FCommandLine::Get(), TEXT("SofraPauseShot")) ? TEXT("SofraSettings_Test") : TEXT("SofraSettings");
+}
+
+void ASofraDirector::LoadSettings()
+{
+	const FString Slot = SettingsSlotName();
+	if (!UGameplayStatics::DoesSaveGameExist(Slot, 0))
+	{
+		return;
+	}
+	if (const USofraSettingsSave* Saved = Cast<USofraSettingsSave>(UGameplayStatics::LoadGameFromSlot(Slot, 0)))
+	{
+		MouseSpeedTenths = FMath::Clamp(Saved->MouseSpeedTenths, 3, 25);
+		VolumePercent = FMath::Clamp((Saved->VolumePercent / 10) * 10, 0, 100);
+		bInvertYSetting = Saved->bInvertY;
+		UE_LOG(LogSofra, Log, TEXT("Ayar: yuklendi (fare hizi=%.1f, ses=%d, y ekseni=%s)"), GetMouseSpeed(), VolumePercent, bInvertYSetting ? TEXT("ters") : TEXT("normal"));
+	}
+}
+
+void ASofraDirector::SaveSettings() const
+{
+	if (USofraSettingsSave* Save = Cast<USofraSettingsSave>(UGameplayStatics::CreateSaveGameObject(USofraSettingsSave::StaticClass())))
+	{
+		Save->MouseSpeedTenths = MouseSpeedTenths;
+		Save->VolumePercent = VolumePercent;
+		Save->bInvertY = bInvertYSetting;
+		UGameplayStatics::SaveGameToSlot(Save, SettingsSlotName(), 0);
+	}
+}
+
 void ASofraDirector::ApplySettings()
 {
 	if (ASofraPlayerPawn* Pawn = GetPawn())
@@ -697,18 +732,21 @@ void ASofraDirector::PauseMenuAdjust(int32 Delta)
 	{
 		MouseSpeedTenths = FMath::Clamp(MouseSpeedTenths + (Delta > 0 ? 1 : -1), 3, 25);
 		ApplySettings();
+		SaveSettings();
 		UE_LOG(LogSofra, Log, TEXT("Ayar: fare hizi=%.1f"), GetMouseSpeed());
 	}
 	else if (PauseSelection == 2)
 	{
 		VolumePercent = FMath::Clamp(VolumePercent + (Delta > 0 ? 10 : -10), 0, 100);
 		ApplySettings();
+		SaveSettings();
 		UE_LOG(LogSofra, Log, TEXT("Ayar: ses=%d"), VolumePercent);
 	}
 	else if (PauseSelection == 3)
 	{
 		bInvertYSetting = !bInvertYSetting;
 		ApplySettings();
+		SaveSettings();
 		UE_LOG(LogSofra, Log, TEXT("Ayar: y ekseni=%s"), bInvertYSetting ? TEXT("ters") : TEXT("normal"));
 	}
 }

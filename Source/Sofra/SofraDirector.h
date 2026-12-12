@@ -564,6 +564,9 @@ private:
 	void RunShotTest();
 	void TickFlowTest();
 	void TestShot(const TCHAR* Name);
+	FString SettingsSlotName() const;
+	void LoadSettings();
+	void SaveSettings() const;
 	void ApplySettings();
 
 	UPROPERTY(Transient)

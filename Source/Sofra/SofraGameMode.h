@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
+#include "GameFramework/SaveGame.h"
 #include "SofraGameMode.generated.h"
 
 class ASofraDirector;
@@ -39,6 +40,22 @@ private:
 	TObjectPtr<class UFont> CardFont;
 
 	TWeakObjectPtr<ASofraDirector> Director;
+};
+
+UCLASS()
+class SOFRA_API USofraSettingsSave : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 MouseSpeedTenths = 10;
+
+	UPROPERTY()
+	int32 VolumePercent = 100;
+
+	UPROPERTY()
+	bool bInvertY = false;
 };
 
 UCLASS()
