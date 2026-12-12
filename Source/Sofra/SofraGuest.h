@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "SofraGuest.generated.h"
 
+class UAnimSequence;
+class USkeletalMeshComponent;
 class UStaticMeshComponent;
 
 /** Elin durabilecegi hazir yerler (misafire gore). */
@@ -232,4 +234,28 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SkinParts;
+
+	// Iskelet govde ve oturus/bas egme animasyonu (Content/Sofra/Characters/Anim).
+	void SetupSkeletalBody();
+	void TickBodyAnimation(float DeltaSeconds);
+	FVector GetAnimatedShoulder(bool bRight) const;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMeshComponent> SkeletalBody;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> AnimSitIdle;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> AnimSitBow;
+
+	bool bHasSkeletalBody = false;
+	FName BoneNeck = NAME_None;
+	FName BoneShoulderL = NAME_None;
+	FName BoneShoulderR = NAME_None;
+	FName BoneArmL = NAME_None;
+	FName BoneArmR = NAME_None;
+	FVector LiveShoulder[2] = { FVector(0.f, -16.f, 95.f), FVector(0.f, 16.f, 95.f) };
+	FVector HeadPivotBaseLoc = FVector(0.f, 0.f, 108.f);
+	TWeakObjectPtr<UStaticMeshComponent> ShoulderCap[2];
 };

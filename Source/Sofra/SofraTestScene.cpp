@@ -868,21 +868,32 @@ namespace
 		}
 
 		// Maskeli (640,330)->(330,195) yolunu ~2.0 sn'de gecer; t=WalkStart+2.65 sn'den itibaren sandalyelerin
-		// arkasinda (Y=195) duz yururken 0.25 sn arayla 10 kare (a01..a10) alinir.
+		// arkasinda (Y=195) duz yururken ardisik 0.25 sn arayla 10 kare (a01..a10) alinir.
 		const float FirstWalkShot = WalkStart + 2.65f;
-		for (int32 Index = 0; Index < 10; ++Index)
+		const TSharedRef<int32> WalkShotIdx = MakeShared<int32>(0);
+		const TSharedRef<FTimerHandle> WalkSeqHandle = MakeShared<FTimerHandle>();
 		{
-			FTimerHandle ShotHandle;
-			World->GetTimerManager().SetTimer(ShotHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, Index]()
+			FTimerHandle StartSeqHandle;
+			World->GetTimerManager().SetTimer(StartSeqHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, Camera, WalkShotIdx, WalkSeqHandle]()
 			{
-				for (TActorIterator<ASofraMasked> It(World); It; ++It)
+				World->GetTimerManager().SetTimer(*WalkSeqHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, WalkShotIdx, WalkSeqHandle]()
 				{
-					const FVector Loc = It->GetActorLocation();
-					UE_LOG(LogSofraAnimShot, Log, TEXT("AnimShot a%02d: Maskeli=(%.1f, %.1f, %.1f) Moving=%d"), Index + 1, Loc.X, Loc.Y, Loc.Z, It->IsMoving() ? 1 : 0);
-				}
-				const FString Name = FString::Printf(TEXT("a%02d.png"), Index + 1);
-				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Name, false, false);
-			}), FirstWalkShot + Index * 0.25f, false);
+					const int32 Index = *WalkShotIdx;
+					if (Index >= 10)
+					{
+						World->GetTimerManager().ClearTimer(*WalkSeqHandle);
+						return;
+					}
+					for (TActorIterator<ASofraMasked> It(World); It; ++It)
+					{
+						const FVector Loc = It->GetActorLocation();
+						UE_LOG(LogSofraAnimShot, Log, TEXT("AnimShot a%02d: Maskeli=(%.1f, %.1f, %.1f) Moving=%d"), Index + 1, Loc.X, Loc.Y, Loc.Z, It->IsMoving() ? 1 : 0);
+					}
+					const FString Name = FString::Printf(TEXT("a%02d.png"), Index + 1);
+					FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Name, false, false);
+					*WalkShotIdx = Index + 1;
+				}), 0.25f, true, 0.f);
+			}), FirstWalkShot, false);
 		}
 
 		// t=FirstWalkShot+2.90 sn: kamerayi iki oturan misafirin (-95,108) ve (5,108) onune al, Maskeli'yi basa sar.

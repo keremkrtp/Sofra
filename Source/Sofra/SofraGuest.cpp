@@ -1,14 +1,19 @@
 #include "SofraGuest.h"
+#include "SofraBodyAnimInstance.h"
 #include "SofraDirector.h"
 #include "SofraTypes.h"
+#include "Animation/AnimSequence.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
@@ -232,6 +237,11 @@ ASofraGuest::ASofraGuest()
 	Body->SetRelativeLocation(FVector(0.f, 0.f, 62.f));
 	Body->SetRelativeScale3D(FVector(0.72f, 0.72f, 1.24f));
 
+	SkeletalBody = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SkeletalBody"));
+	SkeletalBody->SetupAttachment(Root);
+	SkeletalBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SkeletalBody->SetVisibility(false);
+
 	HeadPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HeadPivot"));
 	HeadPivot->SetupAttachment(Root);
 	HeadPivot->SetRelativeLocation(FVector(0.f, 0.f, 120.f));
@@ -314,7 +324,9 @@ ASofraGuest::ASofraGuest()
 		UStaticMeshComponent* Hand = bRight ? HandRight.Get() : HandLeft.Get();
 
 		// Omuz kapagi: M_Sofra_Body kirpmasindan kalan duz kesik acikligini kaftan rengiyle kapatir.
-		SleeveParts.Add(MakeChild(Root, FString::Printf(TEXT("ShoulderCap_%s"), Tag), SphereMesh.Object, FVector(-0.5f, 16.0f * Side, 94.5f), FRotator(-6.f, 0.f, -10.f * Side), FVector(0.19f, 0.115f, 0.225f)));
+		UStaticMeshComponent* Cap = MakeChild(Root, FString::Printf(TEXT("ShoulderCap_%s"), Tag), SphereMesh.Object, FVector(-0.5f, 16.0f * Side, 94.5f), FRotator(-6.f, 0.f, -10.f * Side), FVector(0.19f, 0.115f, 0.225f));
+		SleeveParts.Add(Cap);
+		ShoulderCap[Index] = Cap;
 
 		// Ust kol (Arm yerel Z: -50 omuz, +50 dirsek): omuz kapagiyla kesintisiz birlesen kaftan yeni.
 		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmUpper_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator, FVector(1.42f, 1.42f, 1.02f)));
@@ -491,6 +503,8 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 		// Corba/yahni kasigi: duz beyaz cubuk yerine iceri aktarilan SM_Kasik modeli (+Y cukur -> -96 yaw ile ileri ve hafif ice).
 		bHasSpoonModel = SofraModels::Fit(HandSpoon, TEXT("Kasik"), SofraModels::EFit::Longest, 20.f, FRotator(0.f, -96.f, 0.f), FVector(5.8f, -0.8f, 1.3f), true) != nullptr;
 		HandSpoon->SetVisibility(false);
+
+		SetupSkeletalBody();
 	}
 	SetEatStyle(EatStyle);
 	if (Body)
@@ -708,8 +722,8 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 				constexpr float MaxLen = UpperLen + ForearmLen;
 				constexpr float MaxStretch = 1.08f;
 
-				// Omuz baslangici ShoulderCap icinde; uzak uzanmalarda omuz yuvasi icinde en fazla 6 cm one kayar.
-				FVector DrawShoulder(0.f, 16.0f * Side, 95.0f);
+				// Omuz baslangici ShoulderCap icinde; iskelet varsa animasyonlu omuzu izler, uzak uzanmalarda en fazla 6 cm one kayar.
+				FVector DrawShoulder = GetAnimatedShoulder(bRight);
 				FVector Delta = WristAt - DrawShoulder;
 				float Dist = FMath::Max(static_cast<float>(Delta.Size()), 1.f);
 				const FVector BaseDir = Delta / Dist;
@@ -859,10 +873,11 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 void ASofraGuest::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickBodyAnimation(DeltaSeconds);
 	TickHands(DeltaSeconds);
 
-	// Yalnizca govde cok hafif nefesle inip kalkar; kafa, maske, el ve kol hedefleri degismez.
-	if (Body && bBodyBaseCaptured && !bFrozen && GetWorld())
+	// Yalnizca statik govde cok hafif nefesle inip kalkar; iskelet varken animasyon surer.
+	if (!bHasSkeletalBody && Body && bBodyBaseCaptured && !bFrozen && GetWorld())
 	{
 		const float Breath = FMath::Sin(GetWorld()->GetTimeSeconds() * BreathSpeed + BreathPhase);
 		Body->SetRelativeLocation(BodyBaseLoc + FVector(0.f, 0.f, Breath * 0.42f));
@@ -918,4 +933,167 @@ void ASofraGuest::Tick(float DeltaSeconds)
 	const FRotator Desired = (Target - PivotLocation).Rotation();
 	const FRotator NewRotation = FMath::RInterpTo(HeadPivot->GetComponentRotation(), Desired, DeltaSeconds, Speed);
 	HeadPivot->SetWorldRotation(NewRotation);
+}
+
+namespace
+{
+	static struct FLogCategorySofraGuestAnim : public FLogCategory<ELogVerbosity::Log, ELogVerbosity::All>
+	{
+		FLogCategorySofraGuestAnim() : FLogCategory(TEXT("LogSofra")) {}
+	} LogSofraGuestAnim;
+
+	FName ResolveGuestBone(const USkeletalMeshComponent* Comp, const TCHAR* Prefixed, const TCHAR* Short)
+	{
+		if (!Comp) { return NAME_None; }
+		if (Comp->GetBoneIndex(FName(Prefixed)) != INDEX_NONE) { return FName(Prefixed); }
+		if (Comp->GetBoneIndex(FName(Short)) != INDEX_NONE) { return FName(Short); }
+		return NAME_None;
+	}
+}
+
+void ASofraGuest::SetupSkeletalBody()
+{
+	if (!SkeletalBody)
+	{
+		return;
+	}
+
+	const TCHAR* MeshPkg = TEXT("/Game/Sofra/Characters/Anim/SK_Misafir_Govde");
+	const TCHAR* IdlePkg = TEXT("/Game/Sofra/Characters/Anim/A_Sit_Idle_Table");
+	const TCHAR* BowPkg = TEXT("/Game/Sofra/Characters/Anim/A_Sit_Bow");
+
+	USkeletalMesh* SkelMesh = FPackageName::DoesPackageExist(MeshPkg)
+		? LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Sofra/Characters/Anim/SK_Misafir_Govde.SK_Misafir_Govde"))
+		: nullptr;
+	AnimSitIdle = FPackageName::DoesPackageExist(IdlePkg)
+		? LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Sofra/Characters/Anim/A_Sit_Idle_Table.A_Sit_Idle_Table"))
+		: nullptr;
+	AnimSitBow = FPackageName::DoesPackageExist(BowPkg)
+		? LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Sofra/Characters/Anim/A_Sit_Bow.A_Sit_Bow"))
+		: nullptr;
+
+	static bool bLoggedGuestAnim = false;
+	if (!SkelMesh || !AnimSitIdle || !AnimSitBow)
+	{
+		bHasSkeletalBody = false;
+		SkeletalBody->SetVisibility(false);
+		if (!bLoggedGuestAnim)
+		{
+			bLoggedGuestAnim = true;
+			UE_LOG(LogSofraGuestAnim, Log, TEXT("Misafir iskelet: yok, statik govde"));
+		}
+		return;
+	}
+
+	bHasSkeletalBody = true;
+	Body->SetVisibility(false);
+
+	SkeletalBody->SetSkeletalMeshAsset(SkelMesh);
+	SkeletalBody->SetVisibility(true);
+	SkeletalBody->SetCastShadow(true);
+	SkeletalBody->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	// A_Sit_Idle_Table sandalyeye otursun (oturak hasiri dizlerden cikmasin), boyun HeadPivot altinda bulussun.
+	SkeletalBody->SetRelativeLocation(FVector(-1.0f, 0.f, 1.0f));
+	SkeletalBody->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+	SkeletalBody->SetRelativeScale3D(FVector(0.96f));
+
+	// Kumas rengi: statik govdeyle ayni (yasli kirmizi, misafirler koyu).
+	if (UMaterialInstanceDynamic* SkelMat = SkeletalBody->CreateDynamicMaterialInstance(0))
+	{
+		SkelMat->SetVectorParameterValue(TEXT("Tint"), bElder ? FLinearColor(1.0f, 0.32f, 0.3f) : FLinearColor(0.36f, 0.34f, 0.4f));
+		SkelMat->SetScalarParameterValue(TEXT("Roughness"), 0.88f);
+		SkelMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+	}
+
+	SkeletalBody->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	SkeletalBody->SetAnimInstanceClass(USofraBodyAnimInstance::StaticClass());
+	SkeletalBody->InitAnim(true);
+	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
+	{
+		AnimInst->Configure(AnimSitIdle, AnimSitBow, 3.0f, FMath::FRand());
+		AnimInst->SetBlendState(bBowing ? 1.f : 0.f, 1.f, 1.f);
+	}
+
+	BoneNeck = ResolveGuestBone(SkeletalBody, TEXT("mixamorig:Neck"), TEXT("Neck"));
+	BoneShoulderL = ResolveGuestBone(SkeletalBody, TEXT("mixamorig:LeftShoulder"), TEXT("LeftShoulder"));
+	BoneShoulderR = ResolveGuestBone(SkeletalBody, TEXT("mixamorig:RightShoulder"), TEXT("RightShoulder"));
+	BoneArmL = ResolveGuestBone(SkeletalBody, TEXT("mixamorig:LeftArm"), TEXT("LeftArm"));
+	BoneArmR = ResolveGuestBone(SkeletalBody, TEXT("mixamorig:RightArm"), TEXT("RightArm"));
+	if (HeadPivot)
+	{
+		HeadPivotBaseLoc = HeadPivot->GetRelativeLocation();
+	}
+
+	if (!bLoggedGuestAnim)
+	{
+		bLoggedGuestAnim = true;
+		UE_LOG(LogSofraGuestAnim, Log, TEXT("Misafir iskelet: yuklendi (kemik=%d, neck=%s, armL=%s)"),
+			SkeletalBody->GetNumBones(), *BoneNeck.ToString(), *BoneArmL.ToString());
+	}
+}
+
+FVector ASofraGuest::GetAnimatedShoulder(bool bRight) const
+{
+	if (bHasSkeletalBody)
+	{
+		return LiveShoulder[bRight ? 1 : 0];
+	}
+	return FVector(0.f, bRight ? 16.0f : -16.0f, 95.0f);
+}
+
+void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
+{
+	if (!bHasSkeletalBody || !SkeletalBody)
+	{
+		return;
+	}
+
+	const float Rate = bFrozen ? 0.f : 1.f;
+	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
+	{
+		AnimInst->SetBlendState(bBowing ? 1.f : 0.f, Rate, Rate);
+	}
+
+	const FTransform SkelRel = SkeletalBody->GetRelativeTransform();
+	auto BoneLocal = [&](FName Bone, const FVector& Fallback) -> FVector
+	{
+		if (Bone == NAME_None) { return Fallback; }
+		const FVector CompPos = SkeletalBody->GetBoneLocation(Bone, EBoneSpaces::ComponentSpace);
+		return SkelRel.TransformPosition(CompPos);
+	};
+
+	const FVector NeckPos = BoneLocal(BoneNeck, HeadPivotBaseLoc);
+	if (HeadPivot)
+	{
+		// Kafa donusu kodda kalir; yalnizca boyun noktasi iskeletin hafif nefes ve egilme hareketini izler.
+		const FVector TargetHeadLoc(
+			FMath::Clamp(NeckPos.X, -8.f, 12.f),
+			FMath::Clamp(NeckPos.Y, -6.f, 6.f),
+			FMath::Clamp(NeckPos.Z - 0.5f, 98.f, 114.f));
+		HeadPivot->SetRelativeLocation(FMath::VInterpTo(HeadPivot->GetRelativeLocation(), TargetHeadLoc, DeltaSeconds, 10.f));
+	}
+
+	// Omuz noktasi: Shoulder ile Arm kemigi arasindaki omuz yuvasi (kaftan kollari govdeden kopmasin).
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const bool bRight = Index == 1;
+		const float Side = bRight ? 1.f : -1.f;
+		const FName ArmBone = bRight ? BoneArmR : BoneArmL;
+		const FName ShBone = bRight ? BoneShoulderR : BoneShoulderL;
+		const FVector Fallback(0.f, 16.0f * Side, 95.0f);
+		FVector ArmPos = BoneLocal(ArmBone, Fallback);
+		const FVector ShPos = BoneLocal(ShBone, FVector(0.f, 6.f * Side, 98.f));
+		// Arm kemigi omuz dis kenarinda; %82 Arm + %18 Shoulder ile kol yuvasi icinde merkezlenir.
+		FVector Socket = FMath::Lerp(ShPos, ArmPos, 0.82f);
+		Socket.X = FMath::Clamp(Socket.X + 1.5f, -8.f, 12.f);
+		Socket.Y = FMath::Clamp(Socket.Y, bRight ? 12.f : -20.f, bRight ? 20.f : -12.f);
+		Socket.Z = FMath::Clamp(Socket.Z - 3.0f, 86.f, 104.f);
+		LiveShoulder[Index] = Socket;
+
+		if (UStaticMeshComponent* Cap = ShoulderCap[Index].Get())
+		{
+			Cap->SetRelativeLocation(Socket + FVector(-1.5f, 0.f, 1.0f));
+		}
+	}
 }
