@@ -8,6 +8,8 @@ class UAnimSequence;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class ASofraCandle;
+class USoundAttenuation;
+class USoundBase;
 
 /** Masa ritueli jestleri (Dua ve Ritim): misafirler, yasli, Maskeli ve oyuncu elleri icin ortak. */
 UENUM(BlueprintType)
@@ -47,6 +49,10 @@ class SOFRA_API ASofraGuest : public AActor
 	GENERATED_BODY()
 
 public:
+	/** Yonetmen sessizlik gereken anlarda (acilis, ceza, goz temasi, yanma, final, sarsinti isareti) kapatir. */
+	static bool bEatSoundsMuted;
+	/** Bu serviste calan yeme sesi sayisi (log icin; yonetmen sifirlar). */
+	static int32 EatSoundCount;
 	ASofraGuest();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
@@ -107,6 +113,18 @@ public:
 	/** Corbada sabirsizlanip kurali bozan ve herkesin dondugu misafir. Hicbiri isaretli degilse yonetmen birini secer. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	bool bImpatient = false;
+
+	/** Lokma agza varinca calan isirma/cigneme sesleri (ekmek, et). Bossa /Game/Sofra/Audio/S_Guest_Bite_1..3 yuklenir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TArray<TObjectPtr<USoundBase>> BiteEatSounds;
+
+	/** Kasik agza varinca calan kasik ve hupurtu sesleri (corba). Bossa /Game/Sofra/Audio/S_Guest_Spoon_1..3 yuklenir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TArray<TObjectPtr<USoundBase>> SpoonEatSounds;
+
+	/** Yeme seslerinin yuksekligi. Alti misafir birden yedigi icin dusuk tutulur. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	float EatVolume = 0.35f;
 
 	/** Oyuncuya donerken kafa hizi. Yuksek deger ani donus demek. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
@@ -219,6 +237,16 @@ private:
 
 	FVector PoseLocation(bool bRight, ESofraHandPose Pose) const;
 	void TickHands(float DeltaSeconds);
+
+	/** Lokma ya da kasik agza varinca bir yeme sesi calar (yerin kafadan, yakinda duyulur). */
+	void PlayEatSound();
+	bool bEatSoundsLoaded = false;
+	float LastEatSoundAt = -10.f;
+	/** Ses havuzlarini yukler; ilk cagrida 'Yeme sesleri: ...' satirini yazar. */
+	void LoadEatSounds();
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundAttenuation> EatAttenuation;
 
 	bool bStaring = false;
 	bool bEating = false;

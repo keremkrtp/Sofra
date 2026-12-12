@@ -16,6 +16,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
@@ -652,6 +654,80 @@ FVector ASofraGuest::GetHandLocation(bool bRight) const
 	return GetActorTransform().TransformPosition(Hands[bRight ? 1 : 0].Local);
 }
 
+DEFINE_LOG_CATEGORY_STATIC(LogSofraEat, Log, All);
+bool ASofraGuest::bEatSoundsMuted = false;
+int32 ASofraGuest::EatSoundCount = 0;
+// Masa geneli: son calan yeme seslerinin zamanlari (ayni anda en cok 2).
+static TArray<float> GEatSoundTimes;
+static bool bGEatLogged = false;
+
+void ASofraGuest::LoadEatSounds()
+{
+	if (!bEatSoundsLoaded)
+	{
+		bEatSoundsLoaded = true;
+		auto LoadInto = [](TArray<TObjectPtr<USoundBase>>& Pool, const TCHAR* Prefix)
+		{
+			if (Pool.Num() > 0)
+			{
+				return;
+			}
+			for (int32 Index = 1; Index <= 3; ++Index)
+			{
+				const FString Name = FString::Printf(TEXT("%s%d"), Prefix, Index);
+				const FString Package = FString::Printf(TEXT("/Game/Sofra/Audio/%s"), *Name);
+				if (FPackageName::DoesPackageExist(Package))
+				{
+					if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("%s.%s"), *Package, *Name)))
+					{
+						Pool.Add(Sound);
+					}
+				}
+			}
+		};
+		LoadInto(BiteEatSounds, TEXT("S_Guest_Bite_"));
+		LoadInto(SpoonEatSounds, TEXT("S_Guest_Spoon_"));
+
+		// Yalnizca yakindan duyulur: yanindaki misafirin agzi, masanin karsisi daha kisik.
+		EatAttenuation = NewObject<USoundAttenuation>(this);
+		EatAttenuation->Attenuation.bAttenuate = true;
+		EatAttenuation->Attenuation.bSpatialize = true;
+		EatAttenuation->Attenuation.AttenuationShape = EAttenuationShape::Sphere;
+		EatAttenuation->Attenuation.AttenuationShapeExtents = FVector(120.f);
+		EatAttenuation->Attenuation.FalloffDistance = 900.f;
+		if (!bGEatLogged)
+		{
+			bGEatLogged = true;
+			UE_LOG(LogSofraEat, Log, TEXT("Yeme sesleri: isirma %d/3, kasik %d/3 yuklendi."), BiteEatSounds.Num(), SpoonEatSounds.Num());
+		}
+	}
+}
+
+void ASofraGuest::PlayEatSound()
+{
+	LoadEatSounds();
+	const float Now = GetWorld()->GetTimeSeconds();
+	// Sessizlik anlari; misafir basina en az 0.9 sn; masada ayni anda en cok 2 ses (~0.8 sn suruyor).
+	if (bEatSoundsMuted || Now - LastEatSoundAt < 0.9f) { return; }
+	GEatSoundTimes.RemoveAll([Now](float T) { return Now - T > 0.8f || T > Now; });
+	if (GEatSoundTimes.Num() >= 2) { return; }
+
+	// Kasikla yerken corba sesi, digerlerinde (ekmek, et) isirma ve cigneme.
+	const TArray<TObjectPtr<USoundBase>>& Pool = EatStyle == ESofraEatStyle::Spoon ? SpoonEatSounds : BiteEatSounds;
+	if (Pool.Num() == 0)
+	{
+		return;
+	}
+	USoundBase* Sound = Pool[FMath::RandRange(0, Pool.Num() - 1)];
+	if (Sound)
+	{
+		LastEatSoundAt = Now;
+		GEatSoundTimes.Add(Now);
+		++EatSoundCount;
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetHeadLocation(), FRotator::ZeroRotator, EatVolume, FMath::FRandRange(0.92f, 1.08f), 0.f, EatAttenuation);
+	}
+}
+
 void ASofraGuest::TickHands(float DeltaSeconds)
 {
 	const float Time = GetWorld()->GetTimeSeconds();
@@ -659,7 +735,16 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	const bool bHold = bStaring || (bFrozen && !bFrozenStatue);
 	if (bEating && !bBowing && !bHold && !bFrozenStatue)
 	{
+		const float PrevPhase = EatPhase;
 		EatPhase = FMath::Frac(EatPhase + DeltaSeconds / EatPeriod);
+		// El 0.45'te agza yola cikar, ~0.6'da varir: her lokmada bir kez yeme sesi.
+		constexpr float BitePhase = 0.6f;
+		const bool bWrapped = EatPhase < PrevPhase;
+		const bool bReachedMouth = PrevPhase < BitePhase && (EatPhase >= BitePhase || bWrapped);
+		if (bReachedMouth && !Hands[bEatLeft ? 0 : 1].bScripted)
+		{
+			PlayEatSound();
+		}
 	}
 
 	UStaticMeshComponent* HandComps[2] = { HandLeft, HandRight };
