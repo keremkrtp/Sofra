@@ -1,94 +1,95 @@
 # Rig ve animasyon planı (Enes)
 
-`docs/GOREVLER.md` içindeki 3. maddenin uygulama planı. Kodda (`SofraGuest`, `SofraMasked`, `SofraDirector`) şu an ne olduğuna bakılarak yazıldı.
+`docs/GOREVLER.md` içindeki 3. maddenin uygulama planı. Kodda (`SofraGuest`, `SofraMasked`, `SofraDirector`) şu an ne olduğuna bakılarak yazıldı; gerçek el ve kaftan kolu modellerinin koda bağlandığı commit'ten ("origin/main birlestirildi: ekibin gercek el ve kol modelleri...") sonra güncellendi.
 
 ## Kodun bugün yaptığı
 
-- Misafir şu an küplerden oluşuyor: koni gövde + `HeadPivot` altında küre kafa ve maske. **Hareket eden tek şey kafa.**
-- Kafayı kod döndürüyor (`ASofraGuest::Tick`). Durumlar:
+- Misafir: Tripo gövdesi (`SM_Misafir_Govde`, kırpılmış) + `HeadPivot` altında ayrı dönen kafa ve maske + kodla oynayan **iki el ve iki kol**. İskelet yok.
+- **Kollar ve eller artık gerçek modeller** (`El_Sag`, `El_Sol`, misafirde `Kol_Kirmizi`, maskelide `Kol_Koyu`; bkz. `docs/MODELLER.md`). Kod eli hedefe götürür, kaftan kolunu omuzdan (`ShoulderRight` = 4, ±17, 99 cm) bileğe uzatır, eli içe döndürür, lokma ve kaşığı avuç ortasındaki tutma çerçevesine bağlar. Model yüklenemezse küre el ve silindir kollarla iki kemikli IK (üst kol 35, ön kol 34 cm, dirsek dışa ve aşağı) devreye girer.
+- Kafayı kod döndürüyor (`ASofraGuest::Tick`):
   - `SetStaring`: oyuncuya döner (hızlı, ani). Uyarı ve ihlal anı.
-  - `SetBowing`: başını öne eğer, gözler tabakta (maskeli girince).
-  - `SetEating`: tabağa eğilip kalkar, her döngü yaklaşık **2,5–4 sn**, misafire göre rastgele.
-  - `SetWatchTarget`: bir aktöre bakar (çorbada yaşlıya, kadehte kendi kadehine, tuzda tuzu veren/alan birbirine).
-- Kadeh ve tuzu kod taşıyor (`MoveProp`), ele bağlı değiller:
-  - Kadeh kaldırma: masadan **0,8 sn**'de kalkar, yaşlı önce, diğerleri 0,5–0,9 sn gecikmeyle. Hedef: misafirin ayak noktasından ileri 46 cm, sağa 16 cm, yukarı 118 cm. **4 sn** havada durur.
-  - Yere dökme: **0,6 sn**'de sağ yana iner (sağa 46, ileri 8, yukarı 92 cm) ve 115° yatar. 2,6 sn öyle kalır.
-  - Tuz: misafirden misafire **0,7 sn**'de kayar, her **1,5 sn**'de bir sonrakine geçer.
-- Maskeli: yol üzerinde **110 cm/sn** yürür, belli noktalarda **3,2 sn** durup oyuncuya döner. İhlalde olduğu yerde durur.
-- Çanı kimse çalmıyor; sadece ses. Çan animasyonu gerekmez.
+  - `SetBowing`: başını öne eğer, eller kucağa.
+  - `SetEating`: tabağa eğilip kalkar.
+  - `SetWatchTarget`: bir aktöre bakar (yaşlıya, kadehe, tuzu verene).
+  - `Nod`: kısa baş sallama (onay).
+- **Elleri de kod oynatıyor** (`ASofraGuest::TickHands`). Her elin bir hedefi var, el oraya yumuşakça kayar, kol boyu (`ArmReach`) aşılmaz:
+  - Hazır pozlar (`ESofraHandPose`, misafire göre yerel, cm): `Table` (50, ±13, 79), `Lap` (30, ±11, 62), `Plate` (63, ±6, 82), `Mouth` (19, ±5,5, 98), `Center` (46, ±4, 92), `Raise` (40, ±16, 124), `PourSide` (4, ±54, 104).
+  - Yerken sağ el döngüde `Plate` → `Mouth` arasında gider gelir (`EatPeriod` ~2,4–2,6 sn). `SetEatLeft(true)` ile sol elle yer (yalancı misafir, çift can sonrası).
+  - `SetHandWorld`: eli dünyada bir noktaya uzatır (çan, yaşlıyı işaret, tuzu verip alma, kadehi tutma).
+  - `GetHandLocation(bRight)`: elin o anki dünya konumu (kaftan kolu ve el modeli buraya bağlı).
+  - `SetFrozen` / bakarken: eller olduğu yerde donar.
+- Kadeh, tuz ve çan gibi eşyaları kod taşıyor (`MoveProp`), el de aynı noktaya gidiyor.
+  - Kadeh: 0,8 sn'de kalkar, yaşlı önce, diğerleri 0,5–0,9 sn gecikmeyle; `ToastHold` = 3 sn havada; sonra `PourSide` ile yana döker.
+  - Tuz: her `SaltHopInterval` = 1,1 sn'de bir sonraki misafire geçer; veren sağ elle, alan sol elle tutar.
+- Maskeli (`ASofraMasked`): yolda `WalkSpeed` = **170 cm/sn** yürür, durduğu noktalarda `PauseSeconds` = **5,5 sn** bekleyip oyuncuya döner. Oyuncunun ensesinde (`ReachAt`) uzun koluyla masaya, `HandTarget` noktasına elini koyar (`IsReaching`). Her ihlalde hızlanır ve yaklaşır (`ComeCloser`). İhlalde durur (`SetHalted`); kural bozan misafirin arkasında durup ona döner (`HoldFor`).
+- Çanı bir misafir eliyle sallıyor (`SetHandWorld` + titreme). Çan animasyonu gerekmez.
 
-Bundan çıkan üç kural:
+## Yaklaşım: gövde iskeletten, kollar ve eller koddan
 
-1. **Kafa ve boyun animasyonlarda neredeyse sabit kalsın.** Kafayı kod döndürüyor; animasyon da döndürürse ikisi kavga eder. Animasyon gövdeyi, omuzları, kolları oynatır; kafa yönünü kod verir.
-2. **Hepsi yerinde (in place) olsun, root motion yok.** Maskeliyi kod yürütüyor.
-3. **Elin vardığı nokta, kodun eşyayı götürdüğü noktayla aynı olsun** ve süreler yukarıdaki saniyelere otursun. Eşyayı ele bağlamak yerine eli eşyaya götürüyoruz; jam için en az riskli yol bu.
+Kollar ve eller kodda gerçek modellerle zaten çalışıyor; kod her eli her karede doğru yere götürüyor ve süreler buna göre ayarlı. Bu yüzden iskelet **sadece gövdeyi** canlandırır:
 
-## Strateji: modeli bekleme
+1. **İskelet gövdeyi oynatır:** oturuş, nefes, omuz düşüşü, sırtın kapanması; maskelide yürüme ve duruş.
+2. **Kollar ve eller kodda kalır.** Mixamo iskeletinin kolları gizlenir (`HideBoneByName` ile `mixamorig:LeftArm` / `mixamorig:RightArm`, ya da figür kollarsız rig edilir). Kaftan kolu ve el modeli kodun omuz noktasından çıkmaya devam eder. Kadeh kaldırma, yere dökme, tuz uzatma, çan, işaret etme ve yeme bunun içinde; **ayrı animasyon yapılmaz.**
+3. **Omuz uyumu tek kritik nokta.** Animasyon omzu oynattığında kaftan kolu gövdeden kopmasın diye kod omuz noktasını sabit `ShoulderRight` yerine iskeletin omuz kemiğinden (`mixamorig:RightShoulder` / `LeftShoulder`, ya da oraya eklenen bir soket) okumalı. Bu yapılana kadar gövde animasyonlarında omuz hareketi küçük tutulmalı.
+4. **Kafa:** kodun hesapladığı bakış, Anim Blueprint'in sonunda `Transform (Modify) Bone` ile `mixamorig:Head` kemiğine (gerekirse yarısı `mixamorig:Neck`) uygulanır. Animasyonda kafa ve boyun sabit kalsın.
+5. **Hepsi yerinde (in place), root motion yok.** Maskeliyi kod yürütüyor.
 
-Efe'nin figürü henüz yok. Beklemek yerine:
+İskelet kollarını da IK ile `GetHandLocation` hedefine götürmek mümkün, ama kodun kol ve el modellerinin işini tekrarlar ve omuz-el uyumunu iki yerde tutmayı gerektirir. Kol modelleri yetmezse sonraya kalsın.
 
-1. **Şimdi:** Mixamo'nun hazır karakteriyle (Y Bot vb.) animasyonları seç, düzenle, Unreal'a al. Kontrolü küp sahnede değil, test haritasında iskelet üzerinde yap.
-2. **Figür gelince:** Figürü Mixamo'ya yükle, otomatik rig et. Mixamo iskeletinin kemik adları aynı olduğu için animasyonlar aynı iskelete oturur; tek iş, figürün iskeletini Unreal'da ortak iskelet olarak seçmek.
-3. **Maskeli ve yeni misafir (final)** aynı figürden türüyorsa aynı iskeleti kullansın: tek iskelet, tek animasyon seti.
+## Mixamo'dan indirilenler
 
-## Teslim listesi
+Klasör: `Content/Sofra/Characters/Guest/Mixamo/` (ham FBX, Unreal'a henüz alınmadı). Hepsi Y Bot iskeletinde; FBX Binary, 30 fps, animasyonlar Without Skin.
 
-Klasör: `Content/Sofra/Characters/Guest` (misafir) ve `Content/Sofra/Characters/Masked`.
-Adlandırma: iskelet `SK_Guest`, animasyonlar `A_...`, tek seferlik olanlar montaj `AM_...`, Anim Blueprint `ABP_Guest`.
+| Dosya | Mixamo'daki adı | Ne için | Not |
+|---|---|---|---|
+| `SK_Guest_YBot.fbx` | Y Bot (With Skin, T-pose) | Geçici iskelet ve figür | Efe'nin figürü rig edilene kadar |
+| `A_Sit_Idle.fbx` | Sitting Idle ("Sitting With Breathing Idle") | Varsayılan oturuş | Döngü, hafif nefes |
+| `A_Sit_Idle_Table.fbx` | Seated Idle ("Hands On A Table") | Alternatif oturuş | Sofraya daha uygun; kollar koddan geleceği için gövde duruşuna göre seçilsin |
+| `A_Sit_Bow.fbx` | Sitting Idle ("Hands Resting On Thighs") | `SetBowing(true)` | Sırt ve omuz; başı kod eğiyor. Gerekirse Unreal'da omuzlar biraz daha düşürülür |
+| `A_Sit_Eat.fbx` | Sitting Drinking | `SetEating(true)` için yedek | 457 kare, oturma hareketiyle başlıyor. El ve kol koddan geldiği için gerekmeyebilir; gerekirse sadece gövdenin lokmaya eğildiği kısım kırpılıp kullanılır |
+| `A_Masked_Walk.fbx` | Sad Walk (In Place) | `IsMoving()` iken | Ağır, başı öne eğik. Adım sıklığı 170 cm/sn'ye göre `Play Rate` ile ayarlanmalı (ayak kaymasın) |
+| `A_Masked_Stand.fbx` | Standing Idle | Durunca, ensede beklerken ve ihlalde | Kafayı kod oyuncuya çeviriyor; uzanan kol koddan (`HandTarget`) |
 
-| Öncelik | Dosya | Ne | Kodda nereye bağlanıyor | Süre / not |
-|---|---|---|---|---|
-| 1 | `SK_Guest` + rig | Figür, Mixamo otomatik rig | Gövde koninin yerine geçer | T/A poz, cübbe kolları gövdeye yapışmasın (Efe ile) |
-| 1 | `A_Sit_Idle` | Oturarak bekleme, hafif nefes | Varsayılan durum | Döngü, 4–6 sn, çok az hareket. Herkesin aynı anda nefes almaması için başlangıcı rastgele |
-| 2 | `A_Sit_Eat` | Kaşık/ekmek ağza, döngü | `SetEating(true)` | Döngü ~3 sn. Kafa eğilmesini kod yapıyor, sen kol ve omuz |
-| 2 | `A_Sit_Bow` | Omuzlar düşer, gövde öne kapanır, eller kucakta | `SetBowing(true)` | Poz + çok hafif titreme. Başı kod eğiyor; sen sırt ve omuz |
-| 3 | `AM_Toast_Raise` | Kadehi kaldırıp tutma | `ToastRaise` | Kalkış 0,8 sn, sonra ~4 sn tutma (döngülü bölüm). Sağ el, ileri 46 / sağ 16 / yukarı 118 cm |
-| 3 | `AM_Toast_Pour` | Kolu sağ yana indirip bileği çevirme | `ToastPour` | 0,6 sn iniş, 2,6 sn tutma. Sağa 46 / ileri 8 / yukarı 92 cm |
-| 4 | `AM_Pass_Right` | Sağdakine uzatma | `SaltHop` | 0,7 sn uzanma, toplam 1,5 sn içinde bitmeli |
-| 4 | `A_Masked_Walk` | Maskelinin yürüyüşü, ağır, törensel | `SofraMasked` yürürken | Yerinde, **110 cm/sn**'ye göre adım sıklığı ayarlı (ayak kaymasın) |
-| 4 | `A_Masked_Stand` | Ayakta bekleme | Durunca ve ihlalde | 3,2 sn duruş. Kafayı kod oyuncuya çeviriyor |
+Mixamo'da oturarak kadeh kaldırma, dökme ve uzatma animasyonu yok; kollar koddan geldiği için gerekmiyor.
 
-### Listede olmayan ama oyun tasarımında geçenler
+Zaman kalırsa (ikisi de kısa, gövde montajı olarak):
 
-`OYUN.md` ipucunu "dirseğiyle dürter" ve uyarıyı "öksürür" diye anlatıyor; şu an kod sadece kafayı çeviriyor. Zaman kalırsa bunlar oyunu en çok güzelleştiren iki animasyon (ikisi de kısa):
+- `AM_Nudge`: yanındaki misafirin dirsekle dürtmesi (~0,6 sn). Omuz ve gövde; el kodda kalır. Kodda `StartWarning` anına bağlanır.
+- `AM_Cough`: omuz sarsılması (~0,8 sn). Serhat'ın öksürük sesiyle; ses senkronu için montajda notify.
 
-- `AM_Nudge`: yanındaki misafirin dirsekle dürtmesi (~0,6 sn). Kodda `StartWarning` anına bağlanır.
-- `AM_Cough`: omuz sarsılması, el ağza (~0,8 sn). Serhat'ın öksürük sesiyle birlikte. Sesle senkron için montajda bir notify koy.
-
-Bu ikisi için Kerem'le konuş: kodda onları çalan bir çağrı yok, eklenmesi gerekecek.
+Bu ikisi için kodda çalan bir çağrı yok, Kerem'in eklemesi gerekir.
 
 ## Kerem'den gerekenler (kod tarafı)
 
 Animasyonu oyuna sokmak C++ değişikliği istiyor; bu Kerem'in alanı. Konuşulacak arayüz:
 
-1. `ASofraGuest` ve `ASofraMasked` içine `USkeletalMeshComponent` eklenmesi, Anim Blueprint sınıfının editörden seçilebilmesi.
-2. Anim Blueprint'in okuyabilmesi için `IsEating()`, `IsBowing()` gibi public getter'lar (şu an `bEating` ve `bBowing` private, sadece `IsStaring()` var).
-3. Kafa: kodun hesapladığı bakış açısı, Anim Blueprint'in en sonunda `Transform (Modify) Bone` ile **boyun/kafa kemiğine** uygulanır (`mixamorig:Head`, gerekirse yarısı `mixamorig:Neck`). `HeadPivot` aynı hesabı yapmaya devam eder, sadece sonucu kemiğe verilir.
-4. Montajların çağrılması: `ToastRaise` → `AM_Toast_Raise`, `ToastPour` → `AM_Toast_Pour`, `SaltHop` → veren misafirde `AM_Pass_Right`.
-5. Maskelide `IsMoving()` zaten var: Anim Blueprint yürüme/duruş arasını bununla seçer.
+1. `ASofraGuest` ve `ASofraMasked` içine `USkeletalMeshComponent`, Anim Blueprint sınıfı editörden seçilebilir olsun. İskelet atanmışsa statik gövde mesh'i gizlensin; **kol ve el modelleri kalsın.**
+2. Omuz noktası (`ShoulderRight`, `TickHands` içinde) iskelet varsa omuz kemiğinden ya da soketten okunsun; yoksa bugünkü sabit değer.
+3. Anim Blueprint'in okuyacağı public getter'lar: `IsEating()`, `IsBowing()`, `IsFrozen()` (şu an `bEating`, `bBowing`, `bFrozen` private; sadece `IsStaring()` var). Maskelide `IsMoving()` ve `IsReaching()` zaten var.
+4. Kafa: kodun hesapladığı bakış rotasyonu bir getter ile verilsin (ör. `GetHeadRotation()`, `HeadPivot`'un göreli rotasyonu). Anim Blueprint bunu kafa kemiğine uygular.
+5. (Zaman kalırsa) uyarı anında `AM_Nudge` / `AM_Cough` montajını çalan bir çağrı.
 
-Kerem kodu yazana kadar sen `ABP_Guest` içinde bu değişkenleri (`bEating`, `bBowing`) kendin oluştur ve elle açıp kapatarak test et. Kod gelince sadece değişkenleri getter'lara bağlarsın.
+Kerem kodu yazana kadar `ABP_Guest` içinde bu değişkenleri (`bEating`, `bBowing`, `HeadRotation`) kendin oluştur ve elle değiştirerek test et. Kod gelince sadece getter'lara bağlarsın.
 
 ## Unreal'a alma ayarları
 
-- Mixamo'dan indirirken: **FBX for Unity/Unreal**, ilk indirmede **With Skin**, sonrakilerde **Without Skin**, **In Place** işaretli (yürüyüşte).
-- Unreal'da import: `Skeleton` olarak `SK_Guest`'in iskeletini seç, `Import Animations` açık, root motion kapalı.
-- Ölçek: Mixamo cm verir, Unreal de cm. Figür ~170–180 cm değilse sandalye ve masayla uyumu Hüseyin'le kontrol et (masa yüksekliği koddaki 92–118 cm değerlerine göre ayarlı).
-- Oturma pozunda kalçanın sandalye yüksekliğine oturması için idle'ı sahnede bir kez dene; gerekirse iskeletin kök kemiğini biraz aşağı kaydır, animasyona dokunma.
-- Dosya boyutu: animasyon FBX'leri küçüktür, sorun çıkmaz. `.uasset` dosyaları birleştirilemez; `Content/Sofra/Characters` klasöründe sadece sen çalış, gruba yaz.
+- Önce `SK_Guest_YBot.fbx`: Skeletal Mesh olarak al, iskelet adı `SK_Guest_Skeleton`. Klasör `Content/Sofra/Characters/Guest`.
+- Sonra animasyonlar: `Skeleton` olarak `SK_Guest_Skeleton`'ı seç, `Import Mesh` kapalı, `Import Animations` açık, root motion kapalı. Adlar dosya adlarıyla aynı kalsın (`A_...`).
+- Ölçek: Mixamo cm, Unreal cm. Y Bot ~180 cm. Masa yüksekliği koddaki el pozlarına göre (~79–82 cm el, 124 cm kaldırma) ayarlı; Hüseyin'le sandalye ve masa uyumunu kontrol et.
+- Oturma pozunda kalçanın sandalyeye oturması için idle'ı sahnede bir kez dene; gerekirse iskelet mesh'in yerini (Skeletal Mesh bileşeninin konumu) aşağı kaydır, animasyona dokunma.
+- `.uasset` dosyaları birleştirilemez; `Content/Sofra/Characters/Guest` ve `Masked` klasörlerinde sadece sen çalış, gruba yaz.
 
 ## Sıra ve zaman
 
-| Adım | İş | Bağımlılık |
-|---|---|---|
-| 1 | Mixamo'da hazır karakterle `A_Sit_Idle`, `A_Sit_Eat`, `A_Sit_Bow` | yok, hemen başla |
-| 2 | `ABP_Guest`: Idle / Eat / Bow durumları, elle test | 1 |
-| 3 | Kerem'le arayüzü konuş (yukarıdaki 5 madde) | 2 |
-| 4 | Kadeh kaldırma ve dökme montajları, saniyelere göre kırp | 1 |
-| 5 | Efe'nin figürünü rig et, iskeleti değiştir | Efe figürü teslim edince |
-| 6 | Tuz uzatma, maskeli yürüme/duruş | 5 |
-| 7 | Zaman kalırsa: dürtme, öksürük | Kerem'in çağrıyı eklemesi |
+| Adım | İş | Bağımlılık | Durum |
+|---|---|---|---|
+| 1 | Mixamo'dan Y Bot + oturuş, baş eğme, maskeli yürüme ve duruş | yok | **Bitti** (FBX'ler repoda) |
+| 2 | Unreal 5.8'de içe aktarma, `ABP_Guest`: Idle / Bow durumları, kafa kemiği, kolları gizleme; değişkenlerle elle test | 1, Unreal 5.8 | Sırada |
+| 3 | Kerem'le arayüzü konuş (yukarıdaki 5 madde) | 2 | |
+| 4 | `ABP_Masked`: yürüme / duruş | 2 | |
+| 5 | Efe'nin figürünü Mixamo'da rig et, iskeleti değiştir (animasyonlar aynı kemik adlarıyla oturur) | Efe figürü teslim edince | |
+| 6 | Zaman kalırsa: dürtme, öksürük | Kerem'in çağrıyı eklemesi | |
 
-En kritik kısım 1–2: idle ve yeme oturunca sofra canlanır; ekmek sahnesi (oyunun kalbi) bununla kendini gösterir. Kalanlar sırayla, servis servis.
+En kritik kısım 2: gövde oturuşu kodun elleriyle birleşince sofra canlanır; ekmek sahnesi (oyunun kalbi) bununla kendini gösterir.
 
 GOREVLER.md'deki kutuları bitirdikçe işaretle.
