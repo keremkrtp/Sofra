@@ -310,19 +310,24 @@ try {
     Fg "fare hareketi sonrasi"
 
     if ($clickOk) {
-        # 4) Can calsin, sonra SOL tusu ~1,6 sn basili tut-birak (3 kez).
+        # 4) Ekmek sira dalgasi: can calsin, ilk dalga (once izle) bitsin, sonra SAG tusla tek tik.
+        #    Zamanlama tutmayabilir; kanitlanan, gercek tikin dalgaya SAG el olarak ulasmasi.
         $bell = Wait-Log 'Can caldi \(ekmek' 30
-        Start-Sleep -Milliseconds 800
-        for ($i = 0; $i -lt 3; $i++) { Hold $RDOWN $RUP 1600; Start-Sleep -Milliseconds 600 }
-        $bitesRight = Count-Log 'Lokma yendi \(sag el\)'
-        Note "sag tus basili tutma: lokma yendi (sag el)" ($bitesRight -ge 2) ("can=" + $bell + ", lokma=" + $bitesRight)
+        [void](Wait-Log 'Ekmek dalgasi 2:' 15)
+        Start-Sleep -Milliseconds 3800
+        Hold $RDOWN $RUP 120
+        Start-Sleep -Milliseconds 1500
+        $waveRight = Count-Log 'Ekmek dalgasi: \w+ \([^)]*sag el\)'
+        Note "sag tus tiki ekmek dalgasina ulasti (sag el)" ($waveRight -ge 1) ("can=" + $bell + ", dalga sag el=" + $waveRight)
 
-        # 5) SOL tusu ~1,6 sn basili tut: sol el oynamali.
-        Hold $LDOWN $LUP 1600
-        Start-Sleep -Milliseconds 600
-        Fg "tus tutmalari sonrasi"
+        # 5) SOL tusla tek tik: dalgaya SOL el olarak ulasmali.
+        [void](Wait-Log 'Ekmek dalgasi [3-9]:' 15)
+        Start-Sleep -Milliseconds 1200
+        Hold $LDOWN $LUP 120
+        Start-Sleep -Milliseconds 1500
+        Fg "tus tiklari sonrasi"
         $rightPress = Count-Log 'GIRDI sol tus basildi'
-        $leftHand = (Count-Log 'GIRDI lokma basladi \(sol el') + (Count-Log 'Lokma yendi \(sol el\)')
+        $leftHand = (Count-Log 'Ekmek dalgasi: \w+ \([^)]*sol el\)') + (Count-Log 'GIRDI lokma basladi \(sol el')
         Note "sol tus sol eli oynatti" (($rightPress -ge 1) -and ($leftHand -ge 1)) ("sol tus=" + $rightPress + ", sol el olayi=" + $leftHand)
     } else {
         Skip "sag tus basili tutma: lokma yendi (sag el)" "engel: ekrani kaplayan baska pencere, tik atilmadi"
@@ -375,7 +380,16 @@ try {
         [void](Aim-Food '(?!yok)\w')
         Hold $LDOWN $LUP 1800
         Note "corbada ikinci sol tus: WrongHand (mum sondu)" (Wait-Log 'IHLAL: WrongHand' 3)
-        Start-Sleep -Milliseconds 2500
+        Start-Sleep -Milliseconds 3000
+        # Kasik: SAG tus basili, fare yatay oynar (kasik egimi); kalkis ve fare logu kanit.
+        [void](Aim-Food '(?!yok)\w')
+        if (Game-Front) { [void][SofraInput]::Mouse($RDOWN, 0, 0) }
+        for ($i = 0; $i -lt 40; $i++) { MouseMove $(if (($i % 10) -lt 5) { 6 } else { -6 }) 0; Start-Sleep -Milliseconds 70 }
+        [void][SofraInput]::Mouse($RUP, 0, 0)
+        Start-Sleep -Milliseconds 800
+        $spoon = Read-Log | Where-Object { $_ -match 'Kasik (agza vardi|: corba dokuldu|erken birakildi)' } | Select-Object -Last 1
+        Note "corba: sag tus basili kasik kalkti, fare kasigi oynatti" (((Count-Log 'Kasik kalkiyor') -ge 1) -and ($spoon -match 'fare toplam [1-9]')) ("" + $spoon)
+        Start-Sleep -Milliseconds 1500
     } else { Skip "corbada ilk sol tus (sol el): uyari, can gitmedi" "oyun onde degil" }
 
     # 6) Klavye: ust sira 3, sonra numpad 4. Tus yalniz oyun ondeyken gonderilir.

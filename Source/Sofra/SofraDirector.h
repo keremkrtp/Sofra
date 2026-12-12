@@ -152,6 +152,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
 	TArray<int32> BitesPerService = { 4, 5, 5, 5, 4 };
 
+	// ---- El isleri (tur 10, prototip sayilari): ekmekte sira dalgasi, corbada kasik dengesi.
+	/** Ekmek: dalga sayisi (tabak bu kadar lokma). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	int32 WaveCount = 6;
+	/** Dalgada bir misafirden digerine gecen sure: ilk / son dalga (sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float WaveStepFirst = 0.55f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float WaveStepLast = 0.32f;
+	/** Oyuncunun sirasindaki pencere (+/- sn): ilk / son dalga. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float WaveWindowFirst = 0.30f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float WaveWindowLast = 0.20f;
+	/** Bu dalgadan (0'dan) itibaren dalga yari olasilikla ters yonden gelir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	int32 WaveReverseFrom = 3;
+	/** Corba: kasik sayisi, kaseden agza cikis suresi (sn), salinim siddeti. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	int32 SpoonCount = 5;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float SpoonRiseTime = 2.4f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float SpoonDrift = 0.95f;
+	/** Bu kadar derecelik yatay fare hareketi kasik egimini 1 (dokulme siniri) degistirir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float SpoonDegPerTilt = 14.f;
+
 	/** Yasli tabagini servis basindan kac saniye sonra bitirir (ekmek, corba, misafir, tuz, kadeh). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
 	TArray<float> MealLength = { 48.f, 58.f, 50.f, 58.f, 52.f };
@@ -399,6 +427,12 @@ public:
 	void RestartFromOpening();
 	/** Ilk serviste acilis karti sonrasi kisa sureli kontrol satiri opakligi (0-1). */
 	float GetControlsHintAlpha() const { return ControlsHintAlpha; }
+	/** Kontrol satirinin yazisi: ilk ekmekte el tuslari, ilk corbada kasik. */
+	FString GetControlsHintText() const;
+	/** Kasik kalkarken fare kamerayi degil kasigi oynatir. */
+	bool WantsSpoonMouse() const { return bSpoonOn; }
+	/** Kasik egimi icin yatay fare hareketi (bakis derecesi cinsinden). */
+	void AddSpoonMouse(float Degrees) { SpoonMouse += Degrees; SpoonMouseAbs += FMath::Abs(Degrees); }
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -863,6 +897,51 @@ private:
 
 	// Ilk servis kontrol ipucu (oturumda yalnizca bir kez, ~7 sn).
 	bool bControlsHintShown = false;
+	bool bSoupHintShown = false;
+
+	// ---- El isleri durumu.
+	bool IsHandWork() const;
+	void TickHandWork(float DeltaSeconds);
+	void WaveStart(float Wait);
+	void WaveEnd(bool bCount);
+	void TickWave(float DeltaSeconds, bool bClick, bool bLeft);
+	void WaveBreaker();
+	void TickSpoon(float DeltaSeconds, bool bClick, bool bLeft);
+	/** El isi hatasi: serviste ilk hata uyari (komsu durter, dogru ornek), sonrakiler ihlal. */
+	void WorkFault(FName Rule, const TCHAR* Why);
+	FVector SpoonAt = FVector::ZeroVector;
+	TArray<TWeakObjectPtr<ASofraGuest>> WaveOrder;
+	int32 WaveK = 0;
+	int32 WaveDir = 1;
+	int32 WavePlayerJ = 0;
+	int32 WaveLastJ = -1;
+	float WaveT0 = 0.f;
+	float WaveStep = 0.55f;
+	float WaveWin = 0.3f;
+	bool bWaveOn = false;
+	bool bWaveTaken = false;
+	bool bWaveDemo = true;
+	int32 WaveBreakerState = 0;
+	float WaveBreakerAt = 0.f;
+	TWeakObjectPtr<ASofraGuest> WaveBreakerGuest;
+	bool bWorkWarned = false;
+	bool bPrevClick = false;
+	bool bAutoBite = false;
+	float WorkPauseUntil = 0.f;
+	bool bSpoonOn = false;
+	bool bSpoonLeft = false;
+	int32 SpoonHops = 0;
+	float SpoonP = 0.f;
+	float SpoonTT = 0.f;
+	float SpoonTilt = 0.f;
+	float SpoonImp = 0.f;
+	float SpoonImpT = 0.f;
+	float SpoonMouse = 0.f;
+	float SpoonMouseAbs = 0.f;
+	float SpoonMaxTilt = 0.f;
+	TArray<float> SpoonBumps;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> SpoonMesh;
 	bool bControlsHintActive = false;
 	float ControlsHintElapsed = 0.f;
 	float ControlsHintAlpha = 0.f;
