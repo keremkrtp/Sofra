@@ -14,6 +14,7 @@
 #include "Components/PointLightComponent.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
@@ -90,6 +91,37 @@ namespace
 		case ESofraService::Goblet: return TEXT("kadeh");
 		default: return TEXT("bitti");
 		}
+	}
+
+	const TCHAR* QualityName(int32 Level)
+	{
+		switch (Level)
+		{
+		case 0: return TEXT("dusuk");
+		case 2: return TEXT("yuksek");
+		default: return TEXT("orta");
+		}
+	}
+
+	bool ParseQualityArg(const FString& Raw, int32& OutLevel)
+	{
+		const FString Val = Raw.TrimStartAndEnd().ToLower();
+		if (Val == TEXT("dusuk") || Val == TEXT("low") || Val == TEXT("0"))
+		{
+			OutLevel = 0;
+			return true;
+		}
+		if (Val == TEXT("orta") || Val == TEXT("medium") || Val == TEXT("med") || Val == TEXT("1"))
+		{
+			OutLevel = 1;
+			return true;
+		}
+		if (Val == TEXT("yuksek") || Val == TEXT("high") || Val == TEXT("2") || Val == TEXT("3"))
+		{
+			OutLevel = 2;
+			return true;
+		}
+		return false;
 	}
 
 	USoundBase* LoadPlaceholderSound(const TCHAR* AssetName)
@@ -697,16 +729,45 @@ FString ASofraDirector::SettingsSlotName() const
 void ASofraDirector::LoadSettings()
 {
 	const FString Slot = SettingsSlotName();
-	if (!UGameplayStatics::DoesSaveGameExist(Slot, 0))
+	if (UGameplayStatics::DoesSaveGameExist(Slot, 0))
 	{
-		return;
+		if (const USofraSettingsSave* Saved = Cast<USofraSettingsSave>(UGameplayStatics::LoadGameFromSlot(Slot, 0)))
+		{
+			MouseSpeedTenths = FMath::Clamp(Saved->MouseSpeedTenths, 3, 25);
+			VolumePercent = FMath::Clamp((Saved->VolumePercent / 10) * 10, 0, 100);
+			bInvertYSetting = Saved->bInvertY;
+			QualityLevel = FMath::Clamp(Saved->QualityLevel, 0, 2);
+			SavedQualityLevel = QualityLevel;
+			bShowFpsSetting = Saved->bShowFps;
+			UE_LOG(LogSofra, Log, TEXT("Ayar: yuklendi (fare hizi=%.1f, ses=%d, y ekseni=%s, goruntu=%s, fps=%s)"),
+				GetMouseSpeed(), VolumePercent, bInvertYSetting ? TEXT("ters") : TEXT("normal"),
+				QualityName(QualityLevel), bShowFpsSetting ? TEXT("acik") : TEXT("kapali"));
+		}
 	}
-	if (const USofraSettingsSave* Saved = Cast<USofraSettingsSave>(UGameplayStatics::LoadGameFromSlot(Slot, 0)))
+
+	// Komut satirinda goruntu kalitesi verildiyse bu kosuda kayitli degerin ustune gecer.
+	const TCHAR* CmdLine = FCommandLine::Get();
+	FString ArgVal;
+	int32 CmdQuality = 1;
+	if ((FParse::Value(CmdLine, TEXT("SofraQuality="), ArgVal)
+		|| FParse::Value(CmdLine, TEXT("Goruntu="), ArgVal)
+		|| FParse::Value(CmdLine, TEXT("Quality="), ArgVal))
+		&& ParseQualityArg(ArgVal, CmdQuality))
 	{
-		MouseSpeedTenths = FMath::Clamp(Saved->MouseSpeedTenths, 3, 25);
-		VolumePercent = FMath::Clamp((Saved->VolumePercent / 10) * 10, 0, 100);
-		bInvertYSetting = Saved->bInvertY;
-		UE_LOG(LogSofra, Log, TEXT("Ayar: yuklendi (fare hizi=%.1f, ses=%d, y ekseni=%s)"), GetMouseSpeed(), VolumePercent, bInvertYSetting ? TEXT("ters") : TEXT("normal"));
+		QualityLevel = CmdQuality;
+		bQualityFromCmdLine = true;
+		UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s (komut satiri)"), QualityName(QualityLevel));
+	}
+	else if (IConsoleVariable* ShadowVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ShadowQuality")))
+	{
+		if ((ShadowVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByCommandline)
+		{
+			const int32 V = ShadowVar->GetInt();
+			QualityLevel = V <= 1 ? 0 : (V >= 3 ? 2 : 1);
+			bQualityFromCmdLine = true;
+			bQualityFromCVarCmdLine = true;
+			UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s (komut satiri cvar)"), QualityName(QualityLevel));
+		}
 	}
 }
 
@@ -717,7 +778,37 @@ void ASofraDirector::SaveSettings() const
 		Save->MouseSpeedTenths = MouseSpeedTenths;
 		Save->VolumePercent = VolumePercent;
 		Save->bInvertY = bInvertYSetting;
+		Save->QualityLevel = bQualityFromCmdLine ? SavedQualityLevel : QualityLevel;
+		Save->bShowFps = bShowFpsSetting;
 		UGameplayStatics::SaveGameToSlot(Save, SettingsSlotName(), 0);
+	}
+}
+
+void ASofraDirector::ApplyQualitySettings()
+{
+	const int32 Level = FMath::Clamp(QualityLevel, 0, 2);
+	const int32 SgLevel = Level + 1;
+	const float ScreenPct = Level == 0 ? 67.f : (Level == 2 ? 100.f : 85.f);
+
+	static const TCHAR* const SgVars[] = {
+		TEXT("sg.ShadowQuality"),
+		TEXT("sg.GlobalIlluminationQuality"),
+		TEXT("sg.ReflectionQuality"),
+		TEXT("sg.PostProcessQuality"),
+		TEXT("sg.EffectsQuality"),
+		TEXT("sg.TextureQuality"),
+		TEXT("sg.ViewDistanceQuality")
+	};
+	for (const TCHAR* VarName : SgVars)
+	{
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(VarName))
+		{
+			Var->Set(SgLevel, ECVF_SetByConsole);
+		}
+	}
+	if (IConsoleVariable* PctVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+	{
+		PctVar->Set(ScreenPct, ECVF_SetByConsole);
 	}
 }
 
@@ -734,6 +825,10 @@ void ASofraDirector::ApplySettings()
 		{
 			AudioDevice->SetTransientPrimaryVolume(VolumePercent / 100.f);
 		}
+	}
+	if (!bQualityFromCVarCmdLine)
+	{
+		ApplyQualitySettings();
 	}
 }
 
@@ -783,7 +878,7 @@ void ASofraDirector::PauseMenuMove(int32 Delta)
 	{
 		return;
 	}
-	constexpr int32 RowCount = 6;
+	constexpr int32 RowCount = 8;
 	PauseSelection = (PauseSelection + (Delta % RowCount) + RowCount) % RowCount;
 }
 
@@ -814,6 +909,22 @@ void ASofraDirector::PauseMenuAdjust(int32 Delta)
 		SaveSettings();
 		UE_LOG(LogSofra, Log, TEXT("Ayar: y ekseni=%s"), bInvertYSetting ? TEXT("ters") : TEXT("normal"));
 	}
+	else if (PauseSelection == 4)
+	{
+		QualityLevel = FMath::Clamp(QualityLevel + (Delta > 0 ? 1 : -1), 0, 2);
+		SavedQualityLevel = QualityLevel;
+		bQualityFromCmdLine = false;
+		bQualityFromCVarCmdLine = false;
+		ApplyQualitySettings();
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s"), QualityName(QualityLevel));
+	}
+	else if (PauseSelection == 5)
+	{
+		bShowFpsSetting = !bShowFpsSetting;
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: fps=%s"), bShowFpsSetting ? TEXT("acik") : TEXT("kapali"));
+	}
 }
 
 void ASofraDirector::PauseMenuSelect()
@@ -828,12 +939,23 @@ void ASofraDirector::PauseMenuSelect()
 		SetPaused(false);
 		break;
 	case 3:
+	case 5:
 		PauseMenuAdjust(1);
 		break;
 	case 4:
+		// Enter ile goruntu duzeyi dongusel ilerler: dusuk -> orta -> yuksek -> dusuk.
+		QualityLevel = (QualityLevel + 1) % 3;
+		SavedQualityLevel = QualityLevel;
+		bQualityFromCmdLine = false;
+		bQualityFromCVarCmdLine = false;
+		ApplyQualitySettings();
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s"), QualityName(QualityLevel));
+		break;
+	case 6:
 		RestartFromOpening();
 		break;
-	case 5:
+	case 7:
 		UE_LOG(LogSofra, Log, TEXT("Duraklat: cikis"));
 		UKismetSystemLibrary::QuitGame(this, UGameplayStatics::GetPlayerController(this, 0), EQuitPreference::Quit, false);
 		break;
@@ -4280,24 +4402,51 @@ void ASofraDirector::TickPauseShotTest()
 	case 5:
 		if (RealNow - PauseShotRealTime >= 0.4f)
 		{
-			UE_LOG(LogSofra, Log, TEXT("TEST duraklatma: oyun zamani farki=%.3f sn (0 olmali)"), GameNow - PauseShotGameMark);
-			SetPaused(false);
-			PauseShotGameMark = GetWorld()->GetTimeSeconds();
+			// GORUNTU satirina in (4), bir kez degistir (ORTA -> YUKSEK), FPS satirini ac (5), GORUNTU secili kalsin.
+			PauseMenuMove(2);
+			PauseMenuAdjust(1);
+			PauseMenuMove(1);
+			PauseMenuAdjust(1);
+			PauseMenuMove(-1);
+			if (const USofraSettingsSave* Check = Cast<USofraSettingsSave>(UGameplayStatics::LoadGameFromSlot(SettingsSlotName(), 0)))
+			{
+				UE_LOG(LogSofra, Log, TEXT("Ayar: kalicilik dogrulandi (fare hizi=%.1f, ses=%d, y ekseni=%s, goruntu=%s, fps=%s)"),
+					Check->MouseSpeedTenths * 0.1f, Check->VolumePercent, Check->bInvertY ? TEXT("ters") : TEXT("normal"),
+					QualityName(Check->QualityLevel), Check->bShowFps ? TEXT("acik") : TEXT("kapali"));
+			}
 			PauseShotRealTime = RealNow;
 			PauseShotStep = 6;
 		}
 		break;
 	case 6:
+		if (RealNow - PauseShotRealTime >= 0.4f)
+		{
+			TestShot(TEXT("p4_goruntu.png"));
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 7;
+		}
+		break;
+	case 7:
+		if (RealNow - PauseShotRealTime >= 0.4f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST duraklatma: oyun zamani farki=%.3f sn (0 olmali)"), GameNow - PauseShotGameMark);
+			SetPaused(false);
+			PauseShotGameMark = GetWorld()->GetTimeSeconds();
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 8;
+		}
+		break;
+	case 8:
 		if (GetWorld()->GetTimeSeconds() - PauseShotGameMark >= 2.f)
 		{
 			UE_LOG(LogSofra, Log, TEXT("TEST devam: oyun zamani +%.2f sn ilerledi, kontrol ipucu opaklik=%.2f"),
 				GetWorld()->GetTimeSeconds() - PauseShotGameMark, ControlsHintAlpha);
 			TestShot(TEXT("p3_devam.png"));
 			PauseShotRealTime = RealNow;
-			PauseShotStep = 7;
+			PauseShotStep = 9;
 		}
 		break;
-	case 7:
+	case 9:
 		if (RealNow - PauseShotRealTime >= 0.5f)
 		{
 			UGameplayStatics::DeleteGameInSlot(SettingsSlotName(), 0);

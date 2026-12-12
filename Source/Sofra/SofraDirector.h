@@ -352,6 +352,8 @@ public:
 	float GetMouseSpeed() const { return MouseSpeedTenths * 0.1f; }
 	int32 GetVolumePercent() const { return VolumePercent; }
 	bool GetInvertY() const { return bInvertYSetting; }
+	int32 GetQualityLevel() const { return QualityLevel; }
+	bool GetShowFps() const { return bShowFpsSetting; }
 	void RestartFromOpening();
 	/** Ilk serviste acilis karti sonrasi kisa sureli kontrol satiri opakligi (0-1). */
 	float GetControlsHintAlpha() const { return ControlsHintAlpha; }
@@ -572,6 +574,7 @@ private:
 	void LoadSettings();
 	void SaveSettings() const;
 	void ApplySettings();
+	void ApplyQualitySettings();
 	void OnAppActivationChanged(const bool bIsActive);
 
 	UPROPERTY(Transient)
@@ -733,6 +736,12 @@ private:
 	int32 MouseSpeedTenths = 10;
 	int32 VolumePercent = 100;
 	bool bInvertYSetting = false;
+	/** 0: dusuk, 1: orta (varsayilan), 2: yuksek. */
+	int32 QualityLevel = 1;
+	int32 SavedQualityLevel = 1;
+	bool bQualityFromCmdLine = false;
+	bool bQualityFromCVarCmdLine = false;
+	bool bShowFpsSetting = false;
 	float UnpausedRealTime = -10.f;
 
 	// Ilk servis kontrol ipucu (oturumda yalnizca bir kez, ~7 sn).
