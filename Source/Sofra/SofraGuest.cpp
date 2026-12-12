@@ -105,6 +105,9 @@ ASofraGuest::ASofraGuest()
 		UStaticMeshComponent* Arm = bRight ? ArmRight.Get() : ArmLeft.Get();
 		UStaticMeshComponent* Hand = bRight ? HandRight.Get() : HandLeft.Get();
 
+		// Omuz kapagi: M_Sofra_Body kirpmasindan kalan duz kesik acikligini kaftan rengiyle kapatir.
+		SleeveParts.Add(MakeChild(Root, FString::Printf(TEXT("ShoulderCap_%s"), Tag), SphereMesh.Object, FVector(-0.5f, 16.0f * Side, 94.5f), FRotator(-6.f, 0.f, -10.f * Side), FVector(0.19f, 0.115f, 0.225f)));
+
 		// Ust kol daralmasi, on kol ve bilekte genisleyen kaftan yeni (Arm yerel Z: -50 omuz, +50 el).
 		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmUpper_%s"), Tag), ConeMesh.Object, FVector(0.f, 0.f, -5.f), FRotator::ZeroRotator, FVector(1.93f, 1.93f, 0.94f)));
 		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmForearm_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 8.f), FRotator::ZeroRotator, FVector(1.20f, 1.20f, 0.50f)));
