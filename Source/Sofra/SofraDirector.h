@@ -178,7 +178,7 @@ public:
 	float SpoonDrift = 0.95f;
 	/** Bu kadar derecelik yatay fare hareketi kasik egimini 1 (dokulme siniri) degistirir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
-	float SpoonDegPerTilt = 14.f;
+	float SpoonDegPerTilt = 28.f;
 
 	/** Yasli tabagini servis basindan kac saniye sonra bitirir (ekmek, corba, misafir, tuz, kadeh). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
@@ -735,6 +735,7 @@ private:
 	int32 HumanFaults = 0;
 	float HumanReactAt = -1.f;
 	float HumanNextTap = 0.f;
+	TArray<FVector2D> HumanTilts;
 	/** Son erken-tik cezasinin dalgasi (ardindan bir dalga yalniz itilir). */
 	int32 WaveEarlyFaultK = -10;
 	void TickPauseShotTest();
@@ -1002,6 +1003,14 @@ private:
 	float SpoonMouse = 0.f;
 	float SpoonMouseAbs = 0.f;
 	float SpoonMaxTilt = 0.f;
+	/** Kasigin kaydigi yon (+1/-1) ve hizi (egim/sn); ilk kasik yavas. */
+	float SpoonDir = 1.f;
+	float SpoonRate = 0.3f;
+	/** Bu ilerlemede kayma yonu doner (yalniz ileri kasiklarda). */
+	float SpoonFlipAt = 2.f;
+	/** Insan testi: dokulme sayisi ve ilk kasikta dokuldu mu. */
+	int32 HumanSpills = 0;
+	bool bHumanFirstSpill = false;
 	TArray<float> SpoonBumps;
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> SpoonMesh;
