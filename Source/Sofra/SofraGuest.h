@@ -179,6 +179,8 @@ private:
 	float NodLeft = 0.f;
 	ESofraEatStyle EatStyle = ESofraEatStyle::None;
 	bool bHasSpoonModel = false;
+	bool bTableSpoonSearched = false;
+	TWeakObjectPtr<UStaticMeshComponent> TableSpoonMesh;
 	FHandState Hands[2];
 
 	/** Kaftan kollari ve eller icin yalnizca gorsel alt bilesenler. */

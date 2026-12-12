@@ -219,6 +219,7 @@ namespace
 		{
 			Spoon->Tags.Add(TEXT("Service.Soup"));
 			Spoon->Tags.Add(TEXT("Service.Salt"));
+			Spoon->Tags.Add(TEXT("Sofra.TableSpoon"));
 		}
 		if (bWithBread)
 		{

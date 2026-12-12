@@ -1,8 +1,11 @@
 #include "SofraGuest.h"
+#include "SofraDirector.h"
 #include "SofraTypes.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -134,7 +137,14 @@ ASofraGuest::ASofraGuest()
 		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandFingers_%s"), Tag), SphereMesh.Object, FVector(2.9f, 0.25f * Side, -0.45f), FRotator(-11.f, -4.f * Side, 0.f), FVector(0.084f, 0.070f, 0.022f)));
 		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandThumb_%s"), Tag), SphereMesh.Object, FVector(1.1f, -3.2f * Side, -0.35f), FRotator(-9.f, -32.f * Side, 0.f), FVector(0.058f, 0.025f, 0.021f)));
 	}
-	HandProp = MakePart(TEXT("HandProp"), CubeMesh.Object, FVector(0.07f, 0.055f, 0.04f));
+	// Eldeki lokma: sag elin parmak ucuna bagli kucuk, yuvarlatilmis parca (yemek rengi servise gore).
+	HandProp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HandProp"));
+	HandProp->SetupAttachment(HandRight);
+	HandProp->SetStaticMesh(SphereMesh.Object);
+	HandProp->SetRelativeLocationAndRotation(FVector(5.8f, -0.5f, 0.5f), FRotator(12.f, 18.f, -8.f));
+	HandProp->SetRelativeScale3D(FVector(0.036f, 0.028f, 0.024f));
+	HandProp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HandProp->SetCastShadow(false);
 	HandProp->SetVisibility(false);
 	HandSpoon = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HandSpoon"));
 	HandSpoon->SetupAttachment(HandRight);
@@ -289,14 +299,20 @@ void ASofraGuest::SetEatStyle(ESofraEatStyle Style)
 	}
 	if (Style == ESofraEatStyle::Spoon)
 	{
-		// Kasik: elden ileri uzanan ince, acik renk bir cubuk.
+		// Kasik: elden ileri uzanan ince, acik renk bir cubuk (model yuklenemezse yedek).
 		HandProp->SetRelativeScale3D(FVector(0.17f, 0.028f, 0.014f));
 		SofraGraybox::Paint(HandProp, FLinearColor(0.7f, 0.7f, 0.72f), 0.05f, 0.3f);
 	}
 	else
 	{
-		HandProp->SetRelativeScale3D(FVector(0.075f, 0.06f, 0.045f));
-		SofraGraybox::Paint(HandProp, FLinearColor(0.45f, 0.27f, 0.1f));
+		// Kucuk lokma: ekmek servisinde ekmek rengi, ucuncu serviste (kavurma/et) koyu et rengi.
+		const ASofraDirector* Director = GetWorld() ? ASofraDirector::Get(this) : nullptr;
+		const ESofraService Service = Director ? Director->GetService() : ESofraService::Bread;
+		const bool bMeat = Service == ESofraService::Masked;
+		const FLinearColor BiteColor = bMeat ? FLinearColor(0.14f, 0.045f, 0.020f) : FLinearColor(0.19f, 0.105f, 0.042f);
+		const float BiteRoughness = bMeat ? 0.62f : 0.94f;
+		HandProp->SetRelativeScale3D(FVector(0.036f, 0.028f, 0.024f));
+		SofraGraybox::Paint(HandProp, BiteColor, 0.f, BiteRoughness);
 	}
 }
 
@@ -307,7 +323,7 @@ FVector ASofraGuest::PoseLocation(bool bRight, ESofraHandPose Pose) const
 	{
 	case ESofraHandPose::Lap: return FVector(30.f, 11.f * Side, 62.f);
 	case ESofraHandPose::Plate: return FVector(63.f, 6.f * Side, 82.f);
-	case ESofraHandPose::Mouth: return FVector(18.f, 3.f * Side, 112.f);
+	case ESofraHandPose::Mouth: return FVector(19.f, 5.5f * Side, 98.f);
 	case ESofraHandPose::Center: return FVector(46.f, 4.f * Side, 92.f);
 	case ESofraHandPose::Raise: return FVector(40.f, 16.f * Side, 124.f);
 	case ESofraHandPose::PourSide: return FVector(4.f, 54.f * Side, 104.f);
@@ -460,12 +476,37 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	{
 		HandSpoon->AttachToComponent(EatComp, FAttachmentTransformRules::KeepRelativeTransform);
 	}
+	if (EatComp && HandProp->GetAttachParent() != EatComp)
+	{
+		HandProp->AttachToComponent(EatComp, FAttachmentTransformRules::KeepRelativeTransform);
+	}
 	const bool bShowSpoon = bShowProp && EatStyle == ESofraEatStyle::Spoon && bHasSpoonModel;
 	HandSpoon->SetVisibility(bShowSpoon);
+	if (!bTableSpoonSearched && GetWorld())
+	{
+		bTableSpoonSearched = true;
+		const FVector PlateSpot = GetActorLocation() + GetActorForwardVector() * 66.f;
+		float BestDistSq = FMath::Square(45.f);
+		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("Sofra.TableSpoon"))) { continue; }
+			const float DistSq = FVector::DistSquared2D(It->GetActorLocation(), PlateSpot);
+			if (DistSq < BestDistSq)
+			{
+				BestDistSq = DistSq;
+				TableSpoonMesh = It->GetStaticMeshComponent();
+			}
+		}
+	}
+	if (UStaticMeshComponent* LyingSpoon = TableSpoonMesh.Get())
+	{
+		// Kasik eldeyken tabagin yanindaki yatan kasik gorunmesin.
+		LyingSpoon->SetVisibility(!bShowSpoon);
+	}
 	HandProp->SetVisibility(bShowProp && !bShowSpoon);
 	if (bShowProp && !bShowSpoon)
 	{
-		HandProp->SetRelativeLocation(Hands[EatHand].Local + (EatStyle == ESofraEatStyle::Spoon ? FVector(8.f, 0.f, 2.f) : FVector(4.f, 0.f, 4.f)));
+		HandProp->SetRelativeLocation(EatStyle == ESofraEatStyle::Spoon ? FVector(8.f, 0.f, 1.f) : FVector(5.8f, bEatLeft ? 0.5f : -0.5f, 0.5f));
 	}
 
 	// Yere dokulen sarap: el yana uzanmisken, elden zemine inen ince kirmizi cizgi.

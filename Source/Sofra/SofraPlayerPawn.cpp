@@ -6,7 +6,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
@@ -119,12 +121,26 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 		SleeveParts.Add(MakeChild(Wrist, FString::Printf(TEXT("CuffBand_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, -3.5f), FRotator::ZeroRotator, FVector(0.058f, 0.058f, 0.050f)));
 		CuffTrimParts.Add(MakeChild(Wrist, FString::Printf(TEXT("CuffTrim_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, -1.2f), FRotator::ZeroRotator, FVector(0.061f, 0.061f, 0.013f)));
 		CuffInnerParts.Add(MakeChild(Wrist, FString::Printf(TEXT("CuffInner_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, -0.6f), FRotator::ZeroRotator, FVector(0.049f, 0.049f, 0.006f)));
-		SkinParts.Add(MakeChild(Wrist, FString::Printf(TEXT("WristSkin_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 2.0f), FRotator::ZeroRotator, FVector(0.032f, 0.032f, 0.062f)));
+		SkinParts.Add(MakeChild(Wrist, FString::Printf(TEXT("WristSkin_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 2.0f), FRotator::ZeroRotator, FVector(0.027f, 0.023f, 0.056f)));
 
-		// Misafir eliyle ayni yapi: yassi avuc, bitisik kivrik parmak kutlesi ve ic tarafta basparmak.
-		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandPalm_%s"), Tag), SphereMesh.Object, FVector(-0.7f, 0.f, 0.f), FRotator(-4.f, 0.f, 0.f), FVector(0.082f, 0.068f, 0.023f)));
-		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandFingers_%s"), Tag), SphereMesh.Object, FVector(2.7f, 0.2f * Side, -0.42f), FRotator(-11.f, -4.f * Side, 0.f), FVector(0.076f, 0.062f, 0.019f)));
-		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandThumb_%s"), Tag), SphereMesh.Object, FVector(1.0f, -2.9f * Side, -0.32f), FRotator(-9.f, -30.f * Side, 0.f), FVector(0.052f, 0.022f, 0.019f)));
+		// Yassi avuc, dort ayri parmak (iki bogumlu) ve ic tarafta basparmak: masa kenarina yatar.
+		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandPalm_%s"), Tag), SphereMesh.Object, FVector(0.2f, 0.f, -0.18f), FRotator(-2.f, 0.f, 0.f), FVector(0.074f, 0.056f, 0.013f)));
+		const float FingerY[4] = { -1.85f, -0.62f, 0.62f, 1.78f };
+		const float ProxLen[4] = { 0.040f, 0.045f, 0.041f, 0.033f };
+		const float TipLen[4] = { 0.028f, 0.032f, 0.029f, 0.023f };
+		const float BaseX[4] = { 2.05f, 2.30f, 2.15f, 1.80f };
+		const float FingerYaw[4] = { -3.5f, -1.0f, 1.5f, 4.5f };
+		for (int32 F = 0; F < 4; ++F)
+		{
+			const float Yaw = FingerYaw[F] * Side;
+			const float Y = FingerY[F] * Side;
+			SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandFingerProx_%s_%d"), Tag, F), SphereMesh.Object,
+				FVector(BaseX[F] + ProxLen[F] * 22.f, Y, -0.28f), FRotator(-5.f, Yaw, 0.f), FVector(ProxLen[F], 0.0115f, 0.010f)));
+			SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandFingerTip_%s_%d"), Tag, F), SphereMesh.Object,
+				FVector(BaseX[F] + ProxLen[F] * 44.f + TipLen[F] * 18.f, Y + Yaw * 0.03f, -0.58f), FRotator(-11.f, Yaw, 0.f), FVector(TipLen[F], 0.010f, 0.0085f)));
+		}
+		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandThumbProx_%s"), Tag), SphereMesh.Object, FVector(0.5f, -2.35f * Side, -0.28f), FRotator(-4.f, -26.f * Side, 0.f), FVector(0.036f, 0.0135f, 0.0105f)));
+		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandThumbTip_%s"), Tag), SphereMesh.Object, FVector(1.85f, -3.10f * Side, -0.46f), FRotator(-8.f, -18.f * Side, 0.f), FVector(0.028f, 0.0115f, 0.009f)));
 	}
 	PourStream = MakePart(TEXT("PourStream"), CylinderMesh.Object, FVector(0.022f, 0.022f, 0.8f));
 	PourStream->SetVisibility(false);
@@ -167,15 +183,15 @@ void ASofraPlayerPawn::BeginPlay()
 	const FLinearColor Cloth(0.052f, 0.015f, 0.016f);
 	const FLinearColor CuffTrim(0.11f, 0.072f, 0.048f);
 	const FLinearColor CuffInner(0.008f, 0.004f, 0.004f);
-	const FLinearColor HandSkin(0.25f, 0.135f, 0.09f);
-	SofraGraybox::Paint(HandMesh, HandSkin, 0.f, 0.78f);
+	const FLinearColor HandSkin(0.21f, 0.115f, 0.076f);
+	SofraGraybox::Paint(HandMesh, HandSkin, 0.f, 0.86f);
 	SofraGraybox::Paint(ArmMesh, Cloth, 0.f, 0.94f);
-	SofraGraybox::Paint(LeftHandMesh, HandSkin, 0.f, 0.78f);
+	SofraGraybox::Paint(LeftHandMesh, HandSkin, 0.f, 0.86f);
 	SofraGraybox::Paint(LeftArmMesh, Cloth, 0.f, 0.94f);
 	for (UStaticMeshComponent* Part : SleeveParts) { SofraGraybox::Paint(Part, Cloth, 0.f, 0.94f); }
 	for (UStaticMeshComponent* Part : CuffTrimParts) { SofraGraybox::Paint(Part, CuffTrim, 0.f, 0.92f); }
 	for (UStaticMeshComponent* Part : CuffInnerParts) { SofraGraybox::Paint(Part, CuffInner, 0.f, 1.f); }
-	for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, HandSkin, 0.f, 0.78f); }
+	for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, HandSkin, 0.f, 0.86f); }
 	SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
 
 	// Corba ve yahni servisinde eldeki kasik: SM_Kasik modeli (+Y cukur -> -90 yaw ile +X ileri).
@@ -537,6 +553,22 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 		bHandPlaced = true;
 		HandLocation = RestRight;
 		LeftHandLocation = RestLeft;
+		TableSpoonMesh.Reset();
+		if (GetWorld())
+		{
+			const FVector PlateSpot = Body.TransformPosition(FVector(73.f, 0.f, 0.f));
+			float BestDistSq = FMath::Square(45.f);
+			for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+			{
+				if (!It->ActorHasTag(TEXT("Sofra.TableSpoon"))) { continue; }
+				const float DistSq = FVector::DistSquared2D(It->GetActorLocation(), PlateSpot);
+				if (DistSq < BestDistSq)
+				{
+					BestDistSq = DistSq;
+					TableSpoonMesh = It->GetStaticMeshComponent();
+				}
+			}
+		}
 	}
 	HandLocation = FMath::VInterpTo(HandLocation, bUseLeft ? RestRight : Want, DeltaSeconds, bUseLeft ? 9.f : Speed);
 	LeftHandLocation = FMath::VInterpTo(LeftHandLocation, bUseLeft ? Want : RestLeft, DeltaSeconds, bUseLeft ? Speed : 9.f);
@@ -564,8 +596,8 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 		const FRotator ArmDirRot = ArmDir.Rotation();
 		const float YawDelta = FMath::Clamp(FMath::FindDeltaAngleDegrees(BaseYaw, ArmDirRot.Yaw), -42.f, 42.f);
 		const float HandYaw = bMoving ? (BaseYaw + YawDelta) : (BaseYaw - 12.f * SideSign);
-		const float HandPitch = bMoving ? FMath::Clamp(ArmDirRot.Pitch * 0.45f, -18.f, 18.f) : -4.f;
-		const float HandRoll = bMoving ? (-22.f * SideSign) : (-4.f * SideSign);
+		const float HandPitch = bMoving ? FMath::Clamp(ArmDirRot.Pitch * 0.45f, -18.f, 18.f) : -2.f;
+		const float HandRoll = bMoving ? (-22.f * SideSign) : (-2.f * SideSign);
 		const FRotator HandRot(HandPitch, HandYaw, HandRoll);
 		SideHand->SetWorldLocationAndRotation(At, HandRot);
 		if (bUseLeft == bLeftSide)
@@ -588,6 +620,11 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	const ESofraService ActiveService = ActiveDirector ? ActiveDirector->GetService() : ESofraService::Bread;
 	const bool bUseSpoon = bBiteHand && bHasSpoonModel && (ActiveService == ESofraService::Soup || ActiveService == ESofraService::Salt);
 	SpoonMesh->SetVisibility(bUseSpoon);
+	if (UStaticMeshComponent* LyingSpoon = TableSpoonMesh.Get())
+	{
+		// Kasik eldeyken masadaki yatan kasik gorunmesin.
+		LyingSpoon->SetVisibility(!bUseSpoon);
+	}
 	if (bUseSpoon)
 	{
 		const float ActiveSide = bUseLeft ? -1.f : 1.f;
