@@ -87,6 +87,19 @@ void USofraBodyAnimInstance::SetSpineLean(float InForwardDeg, float InSideDeg, f
 	DesiredLeanSpeed = FMath::Max(InInterpSpeed, 0.5f);
 }
 
+void USofraBodyAnimInstance::SetArmHide(bool bRightArm, float HideAlpha)
+{
+	const float Clamped = FMath::Clamp(HideAlpha, 0.f, 1.f);
+	if (bRightArm)
+	{
+		DesiredHideRightArm = Clamped;
+	}
+	else
+	{
+		DesiredHideLeftArm = Clamped;
+	}
+}
+
 void FSofraBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 {
 	FAnimInstanceProxy::PreUpdate(InAnimInstance, DeltaSeconds);
@@ -103,6 +116,8 @@ void FSofraBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSe
 		TargetLeanForward = Inst->DesiredLeanForward;
 		TargetLeanSide = Inst->DesiredLeanSide;
 		LeanInterpSpeed = Inst->DesiredLeanSpeed;
+		TargetHideLeftArm = Inst->DesiredHideLeftArm;
+		TargetHideRightArm = Inst->DesiredHideRightArm;
 		if (Inst->bPhasePending)
 		{
 			PendingPhase = Inst->InitialPhaseValue;
@@ -144,6 +159,10 @@ void FSofraBodyAnimProxy::Update(float DeltaSeconds)
 	CurrentAlpha = FMath::FInterpConstantTo(CurrentAlpha, TargetAlpha, DeltaSeconds, BlendSpeed);
 	CurrentLeanForward = FMath::FInterpTo(CurrentLeanForward, TargetLeanForward, DeltaSeconds, LeanInterpSpeed);
 	CurrentLeanSide = FMath::FInterpTo(CurrentLeanSide, TargetLeanSide, DeltaSeconds, LeanInterpSpeed);
+	const float HideRateL = (TargetHideLeftArm > CurrentHideLeftArm) ? 14.f : 6.f;
+	const float HideRateR = (TargetHideRightArm > CurrentHideRightArm) ? 14.f : 6.f;
+	CurrentHideLeftArm = FMath::FInterpTo(CurrentHideLeftArm, TargetHideLeftArm, DeltaSeconds, HideRateL);
+	CurrentHideRightArm = FMath::FInterpTo(CurrentHideRightArm, TargetHideRightArm, DeltaSeconds, HideRateR);
 }
 
 bool FSofraBodyAnimProxy::Evaluate(FPoseContext& Output)
@@ -175,5 +194,26 @@ bool FSofraBodyAnimProxy::Evaluate(FPoseContext& Output)
 
 	const float TotalPitch = FMath::Lerp(BasePitchA, BasePitchB, CurrentAlpha) + CurrentLeanForward;
 	ApplySpineLeanToPose(Output.Pose, TotalPitch, CurrentLeanSide);
+
+	// Kodla uzanan kol varken ayni taraftaki iskelet kol zincirini omuz altina katla (cift kol olmasin).
+	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+	if (CurrentHideRightArm > 0.005f)
+	{
+		const FCompactPoseBoneIndex Idx = FindBodyBone(Bones, TEXT("mixamorig:RightArm"), TEXT("RightArm"));
+		if (Idx != INDEX_NONE)
+		{
+			const float Scale = FMath::Lerp(1.f, 0.001f, FMath::SmoothStep(0.f, 1.f, CurrentHideRightArm));
+			Output.Pose[Idx].SetScale3D(FVector(Scale));
+		}
+	}
+	if (CurrentHideLeftArm > 0.005f)
+	{
+		const FCompactPoseBoneIndex Idx = FindBodyBone(Bones, TEXT("mixamorig:LeftArm"), TEXT("LeftArm"));
+		if (Idx != INDEX_NONE)
+		{
+			const float Scale = FMath::Lerp(1.f, 0.001f, FMath::SmoothStep(0.f, 1.f, CurrentHideLeftArm));
+			Output.Pose[Idx].SetScale3D(FVector(Scale));
+		}
+	}
 	return true;
 }

@@ -817,9 +817,11 @@ void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 	const bool bMoving = IsMoving();
 	// A_Masked_Walk 200 cm boyda 1.0 hizda ~91.3 cm/sn adim atar: ayak kaymasin diye hiza oranlanir.
 	const float WalkRate = FMath::Clamp(WalkSpeed / 91.3f, 0.6f, 3.0f);
+	const float HideReachArm = (State == EState::Walking && ReachAlpha > 0.01f) ? 1.f : 0.f;
 	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
 	{
 		AnimInst->SetBlendState(bMoving ? 1.f : 0.f, 1.f, WalkRate);
+		AnimInst->SetArmHide(true, HideReachArm);
 	}
 
 	const FTransform SkelRel = SkeletalBody->GetRelativeTransform();
