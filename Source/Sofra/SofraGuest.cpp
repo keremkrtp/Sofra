@@ -362,10 +362,10 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			{
 				Want = PoseLocation(bRight, ESofraHandPose::Lap);
 			}
-			else if (bEating && bRight)
+			else if (bEating && bRight != bEatLeft)
 			{
-				// Lokma: once tabaga, sonra agza.
-				Want = PoseLocation(true, EatPhase < 0.45f ? ESofraHandPose::Plate : ESofraHandPose::Mouth);
+				// Lokma: once tabaga, sonra agza (yeme eli: sag, el degisince sol).
+				Want = PoseLocation(bRight, EatPhase < 0.45f ? ESofraHandPose::Plate : ESofraHandPose::Mouth);
 			}
 			else
 			{
@@ -396,14 +396,15 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 
 	// Sag eldeki lokma/kasik: sadece yerken (yakalanip donunca da elde kalir).
 	bool bShowProp = false;
-	if (bEating && !bBowing && !Hands[1].bScripted)
+	const int32 EatHand = bEatLeft ? 0 : 1;
+	if (bEating && !bBowing && !Hands[EatHand].bScripted)
 	{
 		bShowProp = EatStyle == ESofraEatStyle::Spoon || (EatStyle == ESofraEatStyle::Bread && EatPhase > 0.3f && EatPhase < 0.85f);
 	}
 	HandProp->SetVisibility(bShowProp);
 	if (bShowProp)
 	{
-		HandProp->SetRelativeLocation(Hands[1].Local + (EatStyle == ESofraEatStyle::Spoon ? FVector(8.f, 0.f, 2.f) : FVector(4.f, 0.f, 4.f)));
+		HandProp->SetRelativeLocation(Hands[EatHand].Local + (EatStyle == ESofraEatStyle::Spoon ? FVector(8.f, 0.f, 2.f) : FVector(4.f, 0.f, 4.f)));
 	}
 
 	// Yere dokulen sarap: el yana uzanmisken, elden zemine inen ince kirmizi cizgi.

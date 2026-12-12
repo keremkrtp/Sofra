@@ -123,6 +123,9 @@ public:
 
 	/** Oldugu gibi don (yakalanan misafir): eller havada kalir. */
 	void SetFrozen(bool bInFrozen) { bFrozen = bInFrozen; }
+	/** Yeme eli: true ise sol elle yer (yalanci misafir, cift can sonrasi el degisimi). */
+	void SetEatLeft(bool bInLeft) { bEatLeft = bInLeft; }
+	bool IsEatLeft() const { return bEatLeft; }
 
 	void SetEatStyle(ESofraEatStyle Style);
 
@@ -160,6 +163,7 @@ private:
 
 	bool bStaring = false;
 	bool bEating = false;
+	bool bEatLeft = false;
 	bool bBowing = false;
 	bool bFrozen = false;
 	bool bPouring = false;

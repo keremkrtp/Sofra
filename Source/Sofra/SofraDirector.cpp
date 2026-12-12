@@ -397,7 +397,7 @@ void ASofraDirector::StartService(bool bRelight)
 	WarningGuest.Reset();
 
 	FTimerManager& Timers = GetWorldTimerManager();
-	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &BellHandTimer, &MealTimer, &HandDemoTimer })
+	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &BellHandTimer, &MealTimer, &HandDemoTimer, &LiarTimer })
 	{
 		Timers.ClearTimer(*Handle);
 	}
@@ -405,7 +405,12 @@ void ASofraDirector::StartService(bool bRelight)
 	bRaid = false;
 	bRaidPending = false;
 	FinishTake();
-	if (Service == ESofraService::Bread) { RestoreTaken(); }
+	if (Service == ESofraService::Bread) { RestoreTaken(); Marked.Reset(); LiarInService.Reset(); }
+	Timers.ClearTimer(LiarTimer);
+	if (ASofraGuest* Old = Liar.Get()) { Old->SetEatLeft(false); }
+	Liar.Reset();
+	LiarPhase = 0;
+	LiarCaughtAt = 0.f;
 	bDutyDone = false;
 	bHeldLeft = false;
 	HandDemoGuest.Reset();
@@ -646,7 +651,15 @@ void ASofraDirector::RingBell()
 	const bool bWaitElder = Service >= ESofraService::Soup;
 	if (Service > ESofraService::Soup)
 	{
-		GetWorldTimerManager().SetTimer(ElderTimer, this, &ASofraDirector::ElderBegins, ElderDelayNow(), false);
+		float ElderDelay = ElderDelayNow();
+		// Yalanci misafir (servis 3-4, servis basina bir kez): yaslidan 1,5-2,5 sn ONCE baslar; ondan 1 sn once kapiya bakar.
+		if ((Service == ESofraService::Masked || Service == ESofraService::Salt) && !LiarInService.Contains(static_cast<int32>(Service)))
+		{
+			const float Lead = Rng.FRandRange(1.5f, 2.5f);
+			ElderDelay = FMath::Max(ElderDelay, Lead + 1.3f);
+			GetWorldTimerManager().SetTimer(LiarTimer, this, &ASofraDirector::LiarOmen, ElderDelay - Lead - 1.f, false);
+		}
+		GetWorldTimerManager().SetTimer(ElderTimer, this, &ASofraDirector::ElderBegins, ElderDelay, false);
 	}
 
 	ASofraGuest* Elder = FindElder();
@@ -682,7 +695,7 @@ void ASofraDirector::ElderBegins()
 	}
 	StopWarning();
 	EndHint();
-	GetWorldTimerManager().SetTimer(FollowTimer, this, &ASofraDirector::GuestsFollowElder, 2.f, false);
+	GetWorldTimerManager().SetTimer(FollowTimer, this, &ASofraDirector::GuestsFollowElder, 0.3f, false);
 	// Servisin ozel olayi yemek surerken gelir.
 	if (Service == ESofraService::Masked)
 	{
@@ -716,14 +729,139 @@ void ASofraDirector::GuestsFollowElder()
 {
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest)
+		// Hep "ilk kipirdayan" yalanci olmasin: herkes yaslidan sonra kendi gecikmesiyle (toplam 0,3-1,2 sn) baslar.
+		if (!Guest || Guest == Liar.Get()) { continue; }
+		FTimerHandle Handle;
+		TWeakObjectPtr<ASofraGuest> Weak = Guest;
+		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this, Weak]()
 		{
-			Guest->SetWatchTarget(nullptr);
-			Guest->SetBowing(false);
-			Guest->SetFrozen(false);
-			Guest->SetEating(true);
-		}
+			ASofraGuest* Follower = Weak.Get();
+			if (!Follower || !HasFlag(Flag_ElderDrank) || bRaid || bFailed || bServiceDone) { return; }
+			// Yalanci yakalanmisken herkes ona bakmayi surdurur (LiarEnd geri alir).
+			if (LiarPhase != 3) { Follower->SetWatchTarget(nullptr); }
+			Follower->SetBowing(false);
+			Follower->SetFrozen(false);
+			Follower->SetEating(true);
+		}), Rng.FRandRange(0.01f, 0.9f), false);
 	}
+}
+
+// Yalanci misafir: kurali bilerek, dogru andan once bozar. LiarQuiet sn kimse karismaz (ornek alan oyuncu
+// kendi ihlalini yer); sonra sert ses, herkes ona doner, eli geri ceker. Sonraki baskinda Maskeli onu goturur.
+
+void ASofraDirector::LiarOmen()
+{
+	if (bFailed || bServiceDone || bInViolation || bRaid || HasFlag(Flag_ElderDrank))
+	{
+		return;
+	}
+	// Oyuncunun gorebilecegi biri (karsi-yan): iki komsu ve yasli olmaz.
+	TArray<ASofraGuest*> Pool;
+	ASofraGuest* Elder = FindElder();
+	for (int32 Index = 1; Index < Seating.Num() - 1; ++Index)
+	{
+		ASofraGuest* Guest = Seating[Index].Get();
+		if (Guest && Guest != Elder && !Guest->IsHidden()) { Pool.Add(Guest); }
+	}
+	if (Pool.Num() == 0)
+	{
+		return;
+	}
+	ASofraGuest* Pick = Marked.IsValid() && Pool.Contains(Marked.Get()) ? Marked.Get() : Pool[Rng.RandRange(0, Pool.Num() - 1)];
+	Liar = Pick;
+	LiarPhase = 1;
+	// Belli belirsiz isaret: herkes yasliya bakarken o kapiya bakar.
+	Pick->SetWatchTarget(Masked, 3.f, 140.f);
+	GetWorldTimerManager().SetTimer(LiarTimer, this, &ASofraDirector::LiarBreaks, 1.f, false);
+	UE_LOG(LogSofra, Log, TEXT("Yalanci isareti: %s kapiya bakti."), *Pick->GetName());
+}
+
+void ASofraDirector::LiarBreaks()
+{
+	ASofraGuest* Guest = Liar.Get();
+	if (!Guest || bFailed || bServiceDone)
+	{
+		LiarPhase = 0;
+		Liar.Reset();
+		return;
+	}
+	if (Service == ESofraService::Goblet)
+	{
+		// Baskinda: Maskeli icerideyken basini kaldirir ve yemeye uzanir. Cezasi Maskeli'nin kendisi (TickTake).
+		if (!bRaid || Victim.Get() != Guest) { LiarPhase = 0; Liar.Reset(); return; }
+		LiarPhase = 2;
+		LiarRule = Rule_MovedWhileMasked;
+		TakePhase = FMath::Max(TakePhase, 1);
+		Guest->SetBowing(false);
+		Guest->SetWatchTarget(Masked, 9.f);
+		Guest->RestartEat(1.6f);
+		Guest->SetEating(true);
+	}
+	else
+	{
+		if (bRaid || HasFlag(Flag_ElderDrank)) { RestoreWatch(Guest); LiarPhase = 0; Liar.Reset(); return; }
+		LiarPhase = 2;
+		// Servis 3: yasli baslamadan yer. Servis 4: ustelik yanlis (sol) elle.
+		LiarRule = Service == ESofraService::Salt ? Rule_WrongHand : Rule_ElderFirst;
+		Guest->SetWatchTarget(nullptr);
+		Guest->SetEatLeft(Service == ESofraService::Salt);
+		Guest->RestartEat(2.4f);
+		Guest->SetEating(true);
+		GetWorldTimerManager().SetTimer(LiarTimer, this, &ASofraDirector::LiarCaught, LiarQuiet, false);
+	}
+	LiarInService.Add(static_cast<int32>(Service));
+	UE_LOG(LogSofra, Log, TEXT("Yalanci: %s %s"), *Guest->GetName(), *LiarRule.ToString());
+}
+
+void ASofraDirector::LiarCaught()
+{
+	ASofraGuest* Offender = Liar.Get();
+	if (!Offender || bFailed || bServiceDone)
+	{
+		LiarPhase = 0;
+		return;
+	}
+	if (bInViolation || bRaid)
+	{
+		// Oyuncunun kendi ihlali ya da baskin surerken beklenir.
+		GetWorldTimerManager().SetTimer(LiarTimer, this, &ASofraDirector::LiarCaught, 0.6f, false);
+		return;
+	}
+	LiarPhase = 3;
+	Marked = Offender;
+	// Ceza dili ayni: sert ses, herkes ona doner, yasli eliyle gosterir; o oldugu gibi donar.
+	ASofraGuest* Elder = FindElder();
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+	}
+	Offender->SetFrozen(true);
+	if (Elder) { Elder->SetHandWorld(false, Offender->GetActorLocation() + FVector(0.f, 0.f, 110.f), 9.f); }
+	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.7f, 0.9f); }
+	LiarCaughtAt = GetWorld()->GetTimeSeconds();
+	GetWorldTimerManager().SetTimer(LiarTimer, this, &ASofraDirector::LiarEnd, 2.2f, false);
+	UE_LOG(LogSofra, Log, TEXT("Yalanci yakalandi (%s): herkes ona dondu; siradaki baskinda goturulecek."), *Offender->GetName());
+}
+
+void ASofraDirector::LiarEnd()
+{
+	// Elini geri ceker, basi onde bekler (Maskeli gelene kadar); digerleri isine doner.
+	if (ASofraGuest* Offender = Liar.Get())
+	{
+		Offender->SetFrozen(false);
+		Offender->SetEating(false);
+		Offender->SetEatLeft(false);
+		Offender->ReleaseHands();
+		Offender->SetBowing(true);
+	}
+	if (ASofraGuest* Elder = FindElder()) { Elder->ReleaseHand(false); }
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest && Guest != WarningGuest.Get() && Guest != Liar.Get()) { RestoreWatch(Guest); }
+	}
+	Liar.Reset();
+	LiarPhase = 0;
+	LiarCaughtAt = 0.f;
 }
 
 // Corbada kurali once bir misafir bozar: oyuncu ne olacagini baskasinin basina gelirken gorur.
@@ -1013,6 +1151,13 @@ void ASofraDirector::MaskedEnters()
 	}
 	Masked->BeginWalk();
 	PickVictim();
+	// Yalanci (servis 5): goturulecek misafir, Maskeli girdikten az sonra basini kaldirip yemeye uzanir.
+	if (!bTutorialRaid && Service == ESofraService::Goblet && Victim.IsValid() && !LiarInService.Contains(static_cast<int32>(Service)))
+	{
+		Liar = Victim;
+		LiarPhase = 1;
+		GetWorldTimerManager().SetTimer(LiarTimer, this, &ASofraDirector::LiarBreaks, 0.8f, false);
+	}
 	StepTime = 0.f;
 	LookTime = 0.f;
 	StartHeartbeat();
@@ -1175,7 +1320,13 @@ void ASofraDirector::PickVictim()
 		ASofraGuest* Guest = Seating[Index].Get();
 		if (Guest && Guest != Elder) { Pool.Add(Guest); }
 	}
-	if (Pool.Num() > 0)
+	if (Marked.IsValid() && Pool.Contains(Marked.Get()))
+	{
+		// Yakalanan yalanci: rastgele secim yerine o goturulur.
+		Victim = Marked.Get();
+		UE_LOG(LogSofra, Log, TEXT("Goturulecek misafir: yakalanan yalanci (%s)."), *Victim->GetName());
+	}
+	else if (Pool.Num() > 0)
 	{
 		Victim = Pool[Rng.RandRange(0, Pool.Num() - 1)];
 	}
@@ -1274,6 +1425,8 @@ void ASofraDirector::FinishTake()
 			}
 		}
 		TakenInService.Add(static_cast<int32>(Service));
+		if (Marked.Get() == Guest) { Marked.Reset(); }
+		if (Liar.Get() == Guest) { Liar.Reset(); LiarPhase = 0; }
 		BuildSeating();
 		UE_LOG(LogSofra, Log, TEXT("Misafir goturuldu (%s): yeri bos, sofrada %d misafir kaldi."), ServiceName(Service), Guests.Num());
 	}
@@ -1338,6 +1491,8 @@ void ASofraDirector::EndRaid()
 	// Maskeli cikti: misafirler dogrulur, yemek kaldigi yerden surer.
 	bRaid = false;
 	FinishTake();
+	// Baskin yalancisi goturulmediyse (yarim kaldi) gosterisi de biter.
+	if (LiarPhase > 0 && LiarPhase < 3 && LiarRule == Rule_MovedWhileMasked) { Liar.Reset(); LiarPhase = 0; }
 	if (Masked && !bTutorialRaid) { Masked->ResetWalk(); }
 	ASofraGuest* Elder = FindElder();
 	for (ASofraGuest* Guest : Guests)
@@ -1776,7 +1931,7 @@ void ASofraDirector::Fail()
 {
 	bFailed = true;
 	FTimerManager& Timers = GetWorldTimerManager();
-	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &MealTimer, &HandDemoTimer })
+	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &MealTimer, &HandDemoTimer, &LiarTimer })
 	{
 		Timers.ClearTimer(*Handle);
 	}
@@ -2798,6 +2953,37 @@ void ASofraDirector::TickFlowTest()
 			UE_LOG(LogSofra, Log, TEXT("TEST bos sandalye: servis %d, sofrada %d misafir, goturulen %d"), ServiceNo, Guests.Num(), Taken.Num());
 			TestShot(*FString::Printf(TEXT("f6g_bos_sandalye_s%d.png"), ServiceNo));
 			TestTake = 0;
+		}
+		return;
+	}
+	// Yalanci misafir: -SofraService=3 kosusunda bilerek ornek alinir (ihlal beklenir); diger kosularda alinmaz.
+	if (bTestFail && TestLiarCopy == 0 && LiarPhase == 2 && Service == ESofraService::Masked)
+	{
+		AimAtFood();
+		SetHoldInput(!bInViolation, false);
+		if (bInViolation)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST yalanci ornek alindi: ihlal=1 kural=%s kalan can=%d"), *LastRule.ToString(), GetCandlesLeft());
+			TestLiarCopy = 1;
+		}
+		return;
+	}
+	// Yalancinin yakalandigi an: kamera ona doner, goruntu alinir.
+	if (TestLiar == 0 && TestLiarShot != ServiceNo && LiarPhase == 3 && Now - LiarCaughtAt > 0.7f && !bInViolation && PC && Liar.IsValid())
+	{
+		const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+		SetHoldInput(false, false);
+		if (Camera) { PC->SetControlRotation((Liar->GetActorLocation() + FVector(0.f, 0.f, 95.f) - Camera->GetCameraLocation()).Rotation()); }
+		TestLiar = 1; TestLiarTime = Now;
+		return;
+	}
+	if (TestLiar == 1)
+	{
+		if (Now - TestLiarTime > 0.3f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST yalanci yakalandi: servis %d misafir=%s kural=%s ornek alindi=%d kalan can=%d"), ServiceNo, *GetNameSafe(Liar.Get()), *LiarRule.ToString(), TestLiarCopy, GetCandlesLeft());
+			TestShot(*FString::Printf(TEXT("f3y_yalanci_yakalandi_s%d.png"), ServiceNo));
+			TestLiarShot = ServiceNo; TestLiar = 0;
 		}
 		return;
 	}

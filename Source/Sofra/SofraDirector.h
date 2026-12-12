@@ -475,6 +475,22 @@ private:
 	void HandDemoReach();
 	void HandDemoCaught();
 	void HandDemoEnd();
+	/** Yalanci misafir (servis 3-5): kurali bilerek erken bozar; LiarQuiet sn kimse karismaz, sonra yakalanir. */
+	TWeakObjectPtr<ASofraGuest> Liar;
+	/** Yakalanan yalanci: bir sonraki baskinda Maskeli onu goturur. */
+	TWeakObjectPtr<ASofraGuest> Marked;
+	/** 0 yok, 1 kapiya bakiyor (isaret), 2 kurali bozuyor, 3 yakalandi. */
+	int32 LiarPhase = 0;
+	float LiarCaughtAt = 0.f;
+	float LiarQuiet = 3.f;
+	FName LiarRule;
+	/** Yalancinin ciktigi servisler: servis bastan baslarsa yinelenmez. */
+	TSet<int32> LiarInService;
+	FTimerHandle LiarTimer;
+	void LiarOmen();
+	void LiarBreaks();
+	void LiarCaught();
+	void LiarEnd();
 	void ToastBell();
 	void EndRaid();
 	void DutyDone();
@@ -617,6 +633,11 @@ private:
 	bool bTestFail = false;
 	int32 TestFailPhase = 0;
 	int32 TestFailTaken = 0;
+	/** Yalanci misafir testi: goruntu asamasi, goruntusu alinan servis, bilerek ornek alma (-SofraService=3). */
+	int32 TestLiar = 0;
+	int32 TestLiarShot = 0;
+	int32 TestLiarCopy = 0;
+	float TestLiarTime = 0.f;
 	float HandDemoCaughtAt = 0.f;
 	float TestStepTime = 0.f;
 };
