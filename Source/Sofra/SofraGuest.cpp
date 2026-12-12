@@ -2,11 +2,15 @@
 #include "SofraDirector.h"
 #include "SofraTypes.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/PackageName.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -15,6 +19,32 @@ namespace
 	const FVector ShoulderRight(4.f, 17.f, 99.f);
 	const float ArmReach = 96.f;
 	const float NodDuration = 1.3f;
+
+	// Iskeletli govde (SK_Misafir, 175 cm, A pozu, +X'e bakar). Aktorde 34 cm asagi: kalca eklemi ~53 cm,
+	// sandalye oturagi 42 cm. Kollar modelde kisa (omuz-avuc ~49 cm): uzak hedefe govde one egilerek uzanir.
+	const TCHAR* SkelMeshPackage = TEXT("/Game/Sofra/Characters/Guest/SK_Misafir/SK_Misafir");
+	const FVector SkelOffset(0.f, 0.f, -34.f);
+	const float SkelPalm = 7.f;                  // bilekten avuc ortasina
+	const FVector SkelMouthFromHead(11.8f, 0.f, 3.6f); // kafa ekleminden agza (dinlenme pozunda)
+
+	/** Kalcadan one egilme: yukari ekseni +X'e dogru Angle (radyan) kadar yatirir. */
+	FQuat SkelTilt(float Angle)
+	{
+		return FQuat::FindBetweenNormals(FVector::UpVector, FVector(FMath::Sin(Angle), 0.f, FMath::Cos(Angle)));
+	}
+
+	/** Yon + kutup vektorunden ortonormal cerceve (X = yon, Y = kutup). */
+	FQuat SkelFrame(const FVector& InDir, const FVector& InPole)
+	{
+		const FVector Dir = InDir.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		FVector Pole = InPole - Dir * FVector::DotProduct(InPole, Dir);
+		if (!Pole.Normalize())
+		{
+			Pole = FVector::UpVector - Dir * Dir.Z;
+			if (!Pole.Normalize()) { Pole = FVector::ForwardVector; }
+		}
+		return FMatrix(Dir, Pole, FVector::CrossProduct(Dir, Pole), FVector::ZeroVector).ToQuat();
+	}
 }
 
 ASofraGuest::ASofraGuest()
@@ -35,6 +65,12 @@ ASofraGuest::ASofraGuest()
 	Body->SetStaticMesh(ConeMesh.Object);
 	Body->SetRelativeLocation(FVector(0.f, 0.f, 62.f));
 	Body->SetRelativeScale3D(FVector(0.72f, 0.72f, 1.24f));
+
+	Skel = CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("Skel"));
+	Skel->SetupAttachment(Root);
+	Skel->SetRelativeLocation(SkelOffset);
+	Skel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Skel->SetVisibility(false);
 
 	HeadPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HeadPivot"));
 	HeadPivot->SetupAttachment(Root);
@@ -277,6 +313,273 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 		HandSpoon->SetVisibility(false);
 	}
 	SetEatStyle(EatStyle);
+	SetupSkeleton();
+}
+
+const ASofraGuest::FSkelBone* ASofraGuest::FindSkelBone(const TCHAR* Name) const
+{
+	const FName Key(Name);
+	return SkelBones.FindByPredicate([&Key](const FSkelBone& Bone) { return Bone.Name == Key; });
+}
+
+FVector ASofraGuest::GetSkelLocation(const TCHAR* Name) const
+{
+	const FSkelBone* Bone = FindSkelBone(Name);
+	return Bone ? Skel->GetBoneLocationByName(Bone->Bone, EBoneSpaces::ComponentSpace) : FVector::ZeroVector;
+}
+
+void ASofraGuest::SetSkelRotation(const TCHAR* Name, const FQuat& Rotation)
+{
+	if (const FSkelBone* Bone = FindSkelBone(Name))
+	{
+		FTransform Xf = Skel->GetBoneTransformByName(Bone->Bone, EBoneSpaces::ComponentSpace);
+		Xf.SetRotation(Rotation.GetNormalized());
+		Skel->SetBoneTransformByName(Bone->Bone, Xf, EBoneSpaces::ComponentSpace);
+	}
+}
+
+void ASofraGuest::AimSkelBone(const TCHAR* Name, const FVector& NewDir, const FVector& NewPole, const FVector& RefPole)
+{
+	if (const FSkelBone* Bone = FindSkelBone(Name))
+	{
+		const FQuat Delta = SkelFrame(NewDir, NewPole) * SkelFrame(Bone->RefDir, RefPole).Inverse();
+		SetSkelRotation(Name, Delta * Bone->RefRot);
+	}
+}
+
+void ASofraGuest::SetupSkeleton()
+{
+	bSkeletal = false;
+	SkelBones.Reset();
+	USkeletalMesh* Mesh = nullptr;
+	if (bGrayboxColors && FPackageName::DoesPackageExist(SkelMeshPackage))
+	{
+		Mesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%s.SK_Misafir"), SkelMeshPackage));
+	}
+	if (!Mesh)
+	{
+		Skel->SetVisibility(false);
+		return;
+	}
+
+	// Kemikler: kisa ad, dinlenme yonu icin cocuk eklem. Meshte "mixamorig:" oneki ':' ya da '_' ile gelebilir.
+	const FReferenceSkeleton& RefSkel = Mesh->GetRefSkeleton();
+	const TArray<FTransform>& LocalPose = RefSkel.GetRefBonePose();
+	TArray<FTransform> CompPose;
+	CompPose.SetNum(LocalPose.Num());
+	for (int32 Index = 0; Index < LocalPose.Num(); ++Index)
+	{
+		const int32 Parent = RefSkel.GetParentIndex(Index);
+		CompPose[Index] = Parent >= 0 ? LocalPose[Index] * CompPose[Parent] : LocalPose[Index];
+	}
+	auto Resolve = [&RefSkel](const TCHAR* Short) -> int32
+	{
+		for (const TCHAR* Prefix : { TEXT("mixamorig:"), TEXT("mixamorig_"), TEXT("") })
+		{
+			const int32 Found = RefSkel.FindBoneIndex(FName(*FString::Printf(TEXT("%s%s"), Prefix, Short)));
+			if (Found != INDEX_NONE) { return Found; }
+		}
+		return INDEX_NONE;
+	};
+	struct FDef { const TCHAR* Name; const TCHAR* Child; };
+	static const FDef Defs[] = {
+		{ TEXT("Hips"), TEXT("Spine") }, { TEXT("Spine"), TEXT("Spine1") }, { TEXT("Spine1"), TEXT("Spine2") },
+		{ TEXT("Spine2"), TEXT("Neck") }, { TEXT("Neck"), TEXT("Head") }, { TEXT("Head"), nullptr },
+		{ TEXT("LeftShoulder"), TEXT("LeftArm") }, { TEXT("LeftArm"), TEXT("LeftForeArm") }, { TEXT("LeftForeArm"), TEXT("LeftHand") }, { TEXT("LeftHand"), nullptr },
+		{ TEXT("RightShoulder"), TEXT("RightArm") }, { TEXT("RightArm"), TEXT("RightForeArm") }, { TEXT("RightForeArm"), TEXT("RightHand") }, { TEXT("RightHand"), nullptr },
+		{ TEXT("LeftUpLeg"), TEXT("LeftLeg") }, { TEXT("LeftLeg"), TEXT("LeftFoot") }, { TEXT("LeftFoot"), TEXT("LeftToeBase") },
+		{ TEXT("RightUpLeg"), TEXT("RightLeg") }, { TEXT("RightLeg"), TEXT("RightFoot") }, { TEXT("RightFoot"), TEXT("RightToeBase") },
+	};
+	for (const FDef& Def : Defs)
+	{
+		const int32 Index = Resolve(Def.Name);
+		if (Index == INDEX_NONE)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("SofraGuest: SK_Misafir'de kemik yok: %s (iskelet kullanilmiyor)"), Def.Name);
+			SkelBones.Reset();
+			Skel->SetVisibility(false);
+			return;
+		}
+		FSkelBone Bone;
+		Bone.Name = Def.Name;
+		Bone.Bone = RefSkel.GetBoneName(Index);
+		Bone.RefRot = CompPose[Index].GetRotation();
+		Bone.RefPos = CompPose[Index].GetLocation();
+		if (Def.Child)
+		{
+			const int32 Child = Resolve(Def.Child);
+			const FVector ToChild = Child != INDEX_NONE ? CompPose[Child].GetLocation() - Bone.RefPos : FVector::UpVector;
+			Bone.RefDir = ToChild.GetSafeNormal();
+			Bone.Length = ToChild.Size();
+		}
+		SkelBones.Add(Bone);
+	}
+	// El kemiginin cocugu yok (parmak kemigi yok): dinlenmede on kolun devami sayilir.
+	for (const TCHAR* Side : { TEXT("Left"), TEXT("Right") })
+	{
+		const FSkelBone* Fore = FindSkelBone(*FString::Printf(TEXT("%sForeArm"), Side));
+		FSkelBone* HandBone = const_cast<FSkelBone*>(FindSkelBone(*FString::Printf(TEXT("%sHand"), Side)));
+		HandBone->RefDir = Fore->RefDir;
+		HandBone->Length = 16.f;
+	}
+
+	Skel->SetSkinnedAssetAndUpdate(Mesh, true);
+	if (Skel->BoneSpaceTransforms.Num() != LocalPose.Num())
+	{
+		Skel->AllocateTransformData();
+	}
+	Skel->SetVisibility(true);
+	bSkeletal = true;
+	if (UMaterialInstanceDynamic* Material = Skel->CreateDynamicMaterialInstance(0))
+	{
+		Material->SetVectorParameterValue(TEXT("Tint"), bElder ? FLinearColor(1.0f, 0.32f, 0.3f) : FLinearColor(0.36f, 0.34f, 0.4f));
+	}
+
+	// Govde, kafa, kollar ve eller artik iskeletli meshten: eski parcalar gizlenir (Body'nin carpismasi kalir).
+	for (UStaticMeshComponent* Part : { Body.Get(), Head.Get(), EyeLeft.Get(), EyeRight.Get(), HandLeft.Get(), HandRight.Get(), ArmLeft.Get(), ArmRight.Get(),
+		ForearmLeft.Get(), ForearmRight.Get(), ElbowLeft.Get(), ElbowRight.Get() })
+	{
+		if (Part) { Part->SetVisibility(false, false); }
+	}
+	for (const TArray<TObjectPtr<UStaticMeshComponent>>* Parts : { &SleeveParts, &CuffTrimParts, &CuffInnerParts, &SkinParts })
+	{
+		for (UStaticMeshComponent* Part : *Parts) { if (Part) { Part->SetVisibility(false, false); } }
+	}
+
+	// Kafa pivotu boyundan (eski govde) kafa eklemine tasinir; maske yuzde ayni yerde kalsin diye ters kaydirilir.
+	const FVector HeadAt = FindSkelBone(TEXT("Head"))->RefPos + SkelOffset;
+	const FVector OldPivot = HeadPivot->GetRelativeLocation();
+	HeadPivot->SetRelativeLocation(HeadAt);
+	const UStaticMesh* MaskMesh = Mask->GetStaticMesh();
+	if (MaskMesh && !MaskMesh->GetPathName().StartsWith(TEXT("/Engine/")))
+	{
+		Mask->AddRelativeLocation(OldPivot - HeadAt);
+	}
+	else
+	{
+		Mask->SetVisibility(false);
+	}
+	SkelMouth = HeadAt + SkelMouthFromHead;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		Hands[Index].Local = PoseLocation(Index == 1, ESofraHandPose::Table);
+	}
+	TickSkeleton(0.f);
+}
+
+void ASofraGuest::TickSkeleton(float DeltaSeconds)
+{
+	if (!bSkeletal || SkelBones.Num() == 0)
+	{
+		return;
+	}
+	const bool bLive = !bFrozen;
+
+	// Oturus: uyluk one, baldir asagi, ayak yerde.
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const bool bRight = Index == 1;
+		const float Out = bRight ? 1.f : -1.f;
+		AimSkelBone(bRight ? TEXT("RightUpLeg") : TEXT("LeftUpLeg"), FVector(1.f, 0.06f * Out, -0.12f), FVector::UpVector, FVector::ForwardVector);
+		AimSkelBone(bRight ? TEXT("RightLeg") : TEXT("LeftLeg"), FVector(0.08f, 0.02f * Out, -1.f), FVector::ForwardVector, FVector::ForwardVector);
+		AimSkelBone(bRight ? TEXT("RightFoot") : TEXT("LeftFoot"), FVector(1.f, 0.05f * Out, -0.35f), FVector::UpVector, FVector::UpVector);
+	}
+
+	// One egilme: el omzun uzandigindan uzaktaysa (tabak, can, kadeh uzatma) govde kalcadan one gelir.
+	const FSkelBone* HipsBone = FindSkelBone(TEXT("Hips"));
+	const FSkelBone* ArmBones[2] = { FindSkelBone(TEXT("LeftArm")), FindSkelBone(TEXT("RightArm")) };
+	const FSkelBone* ForeBones[2] = { FindSkelBone(TEXT("LeftForeArm")), FindSkelBone(TEXT("RightForeArm")) };
+	const float Reach = ArmBones[1]->Length + ForeBones[1]->Length + SkelPalm;
+	float WantLean = 0.f;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const FVector RestShoulder = ArmBones[Index]->RefPos + SkelOffset;
+		const float Excess = FVector::Dist(Hands[Index].Local, RestShoulder) - Reach * 0.93f;
+		if (Excess > 0.f)
+		{
+			const float Torso = FMath::Max(ArmBones[Index]->RefPos.Z - HipsBone->RefPos.Z, 10.f);
+			WantLean = FMath::Max(WantLean, FMath::Asin(FMath::Min(Excess / Torso, 0.5f)));
+		}
+	}
+	if (bBowing)
+	{
+		WantLean += FMath::DegreesToRadians(18.f);
+	}
+	else if (bEating && !bStaring)
+	{
+		// Yerken hafif tabaga dogru; lokma agza giderken biraz dogrulur.
+		WantLean += FMath::DegreesToRadians(EatPhase < 0.45f ? 6.f : 3.f);
+	}
+	WantLean = FMath::Min(WantLean, FMath::DegreesToRadians(32.f));
+	if (DeltaSeconds <= 0.f)
+	{
+		SkelLean = WantLean;
+	}
+	else if (bLive)
+	{
+		SkelLean = FMath::FInterpTo(SkelLean, WantLean, DeltaSeconds, 3.5f);
+		SkelBreathPhase += DeltaSeconds * (2.f * PI / 4.2f);
+	}
+	const float Breath = 0.016f * FMath::Sin(SkelBreathPhase + EatPeriod * 5.f);
+
+	// Bakis: kafa pivotunun yonu. Govde donusun bir kismini alir (omuz da doner), boyun yarisini, kafa tamamini.
+	const FRotator LookRot = HeadPivot->GetRelativeRotation();
+	const FQuat Look = LookRot.Quaternion();
+	const float Yaw = FMath::Clamp(FRotator::NormalizeAxis(LookRot.Yaw), -90.f, 90.f);
+	const FQuat SpineQ[3] = {
+		FRotator(0.f, Yaw * 0.05f, 0.f).Quaternion() * SkelTilt(SkelLean * 0.3f),
+		FRotator(0.f, Yaw * 0.1f, 0.f).Quaternion() * SkelTilt(SkelLean * 0.65f + Breath),
+		FRotator(0.f, Yaw * 0.2f, 0.f).Quaternion() * SkelTilt(SkelLean - Breath),
+	};
+	SetSkelRotation(TEXT("Spine"), SpineQ[0] * FindSkelBone(TEXT("Spine"))->RefRot);
+	SetSkelRotation(TEXT("Spine1"), SpineQ[1] * FindSkelBone(TEXT("Spine1"))->RefRot);
+	SetSkelRotation(TEXT("Spine2"), SpineQ[2] * FindSkelBone(TEXT("Spine2"))->RefRot);
+	SetSkelRotation(TEXT("Neck"), FQuat::Slerp(SpineQ[2], Look, 0.5f) * FindSkelBone(TEXT("Neck"))->RefRot);
+	SetSkelRotation(TEXT("Head"), Look * FindSkelBone(TEXT("Head"))->RefRot);
+
+	// Kollar: kopucuk omuzla kalkar ve one gelir, kol iki kemikli IK ile bilege uzanir; dirsek disa ve asagi bukulur.
+	static const TCHAR* ClavNames[2] = { TEXT("LeftShoulder"), TEXT("RightShoulder") };
+	static const TCHAR* ArmNames[2] = { TEXT("LeftArm"), TEXT("RightArm") };
+	static const TCHAR* ForeNames[2] = { TEXT("LeftForeArm"), TEXT("RightForeArm") };
+	static const TCHAR* HandNames[2] = { TEXT("LeftHand"), TEXT("RightHand") };
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const float Out = Index == 1 ? 1.f : -1.f;
+		const FVector Target = Hands[Index].Local - SkelOffset;
+		const FVector HandDir = Hands[Index].Dir.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+
+		const FVector RestS = GetSkelLocation(ArmNames[Index]);
+		const float Lift = FMath::Clamp((Target.Z - RestS.Z) / 35.f, 0.f, 1.f);
+		const float Reach2 = FMath::Clamp((Target.X - RestS.X) / 50.f, 0.f, 1.f);
+		const FVector ClavDir = SpineQ[2].RotateVector(FindSkelBone(ClavNames[Index])->RefDir) + FVector(0.12f * Reach2, 0.f, 0.3f * Lift + Breath * 0.5f);
+		AimSkelBone(ClavNames[Index], ClavDir, SpineQ[2].RotateVector(FVector::ForwardVector), FVector::ForwardVector);
+
+		const FVector Shoulder = GetSkelLocation(ArmNames[Index]);
+		const float L1 = ArmBones[Index]->Length;
+		const float L2 = ForeBones[Index]->Length;
+		const FVector ToWrist = Target - HandDir * SkelPalm - Shoulder;
+		const FVector Dir = ToWrist.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		const float Dist = FMath::Clamp(ToWrist.Size(), FMath::Abs(L1 - L2) + 0.5f, (L1 + L2) * 0.999f);
+		const float Along = (L1 * L1 + Dist * Dist - L2 * L2) / (2.f * Dist);
+		const float Bend = FMath::Sqrt(FMath::Max(L1 * L1 - Along * Along, 0.f));
+		const FVector Hint(-0.3f, 0.65f * Out, -0.7f);
+		FVector Pole = Hint - Dir * FVector::DotProduct(Hint, Dir);
+		if (!Pole.Normalize())
+		{
+			Pole = FVector(0.f, Out, -1.f).GetSafeNormal();
+		}
+		const FVector Elbow = Shoulder + Dir * Along + Pole * Bend;
+		const FVector Wrist = Shoulder + Dir * Dist;
+		AimSkelBone(ArmNames[Index], Elbow - Shoulder, Pole, -FVector::ForwardVector);
+		AimSkelBone(ForeNames[Index], Wrist - Elbow, Pole, -FVector::ForwardVector);
+		AimSkelBone(HandNames[Index], HandDir, Pole, -FVector::ForwardVector);
+		SkelShoulder[Index] = Shoulder + SkelOffset;
+	}
+
+	// Kafa pivotu (maske, bakis hesabi) kafa eklemini izler; lokmanin gidecegi agiz da oradan.
+	const FVector HeadAt = GetSkelLocation(TEXT("Head")) + SkelOffset;
+	HeadPivot->SetRelativeLocation(HeadAt);
+	SkelMouth = HeadAt + Look.RotateVector(SkelMouthFromHead);
 }
 
 void ASofraGuest::SetStaring(bool bInStaring)
@@ -341,6 +644,20 @@ void ASofraGuest::SetEatStyle(ESofraEatStyle Style)
 FVector ASofraGuest::PoseLocation(bool bRight, ESofraHandPose Pose) const
 {
 	const float Side = bRight ? 1.f : -1.f;
+	if (bSkeletal)
+	{
+		// Iskeletli govdenin olcusune gore: masa 75 cm ve 43 cm onde, tabak 66 cm onde, agiz kafa ekleminden.
+		switch (Pose)
+		{
+		case ESofraHandPose::Lap: return FVector(28.f, 12.f * Side, 62.f);
+		case ESofraHandPose::Plate: return FVector(62.f, 6.f * Side, 81.f);
+		case ESofraHandPose::Mouth: return SkelMouth + FVector(7.f, 2.5f * Side, -5.f);
+		case ESofraHandPose::Center: return FVector(42.f, 4.f * Side, 90.f);
+		case ESofraHandPose::Raise: return FVector(36.f, 17.f * Side, 117.f);
+		case ESofraHandPose::PourSide: return FVector(6.f, 50.f * Side, 104.f);
+		default: return FVector(40.f, 15.f * Side, 78.f);
+		}
+	}
 	switch (Pose)
 	{
 	case ESofraHandPose::Lap: return FVector(30.f, 11.f * Side, 62.f);
@@ -450,6 +767,21 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 
 		Hand.Local = FMath::VInterpTo(Hand.Local, Want, DeltaSeconds, Speed);
 		const bool bEatSide = bEating && bRight != bEatLeft;
+		if (bSkeletal)
+		{
+			// Iskelet: kemikleri TickSkeleton surer. Burada yalniz parmak yonu ve tutma cercevesi.
+			const bool bMouth = !Hand.bScripted && !bHold && !bBowing && bEatSide && EatPhase >= 0.45f;
+			const FVector ArmDir = Hand.Local - SkelShoulder[Index];
+			FVector Forward = FVector(ArmDir.X, ArmDir.Y, ArmDir.Z * 0.3f).GetSafeNormal();
+			Forward = (Forward + (bMouth ? FVector(0.f, bRight ? -0.35f : 0.35f, 0.5f) : FVector(0.f, 0.f, -0.25f))).GetSafeNormal();
+			if (!bHold)
+			{
+				Hand.Dir = (Hand.Dir + (Forward - Hand.Dir) * FMath::Min(DeltaSeconds * 8.f, 1.f)).GetSafeNormal(UE_SMALL_NUMBER, Forward);
+			}
+			const FRotator GripRot = Hand.Dir.Rotation();
+			GripComps[Index]->SetRelativeLocationAndRotation(Hand.Local, FRotator(FMath::Clamp(GripRot.Pitch * 0.45f, -25.f, 25.f), GripRot.Yaw, 0.f));
+			continue;
+		}
 		if (bHandModels)
 		{
 			// Gercek el: avuc ortasi Hand.Local'de. Masada bekleyen el nefesle hafifce oynar.
@@ -595,6 +927,7 @@ void ASofraGuest::Tick(float DeltaSeconds)
 	}
 	if (bFrozen && !bStaring)
 	{
+		TickSkeleton(DeltaSeconds);
 		return;
 	}
 
@@ -638,4 +971,5 @@ void ASofraGuest::Tick(float DeltaSeconds)
 	const FRotator Desired = (Target - PivotLocation).Rotation();
 	const FRotator NewRotation = FMath::RInterpTo(HeadPivot->GetComponentRotation(), Desired, DeltaSeconds, Speed);
 	HeadPivot->SetWorldRotation(NewRotation);
+	TickSkeleton(DeltaSeconds);
 }

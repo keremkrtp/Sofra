@@ -5,6 +5,7 @@
 #include "SofraGuest.generated.h"
 
 class UStaticMeshComponent;
+class UPoseableMeshComponent;
 
 /** Elin durabilecegi hazir yerler (misafire gore). */
 enum class ESofraHandPose : uint8
@@ -40,6 +41,11 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> Body;
+
+	/** Iskeletli govde (SK_Misafir, Mixamo adli kemikler). Varsa govde, kafa, kollar ve eller bundan cizilir;
+	 *  kemikler koddan surulur: oturus, nefes, one egilme, iki kemikli kol IK'si, boyun ve kafadan bakis. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UPoseableMeshComponent> Skel;
 
 	/** Kafa bu pivotun etrafinda doner. +X yuzun baktigi yon. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
@@ -162,6 +168,8 @@ private:
 		float Wobble = 0.f;
 		/** Elin ice donusu (derece): 0 avuc asagi, 90 avuc iceri. */
 		float Roll = 18.f;
+		/** Parmaklarin gosterdigi yon (misafire gore). Iskelette el kemigi buna bakar. */
+		FVector Dir = FVector::ForwardVector;
 	};
 
 	// Gercek el ve kaftan kolu modelleri takildi mi (yoksa kure ve silindir).
@@ -170,6 +178,30 @@ private:
 
 	FVector PoseLocation(bool bRight, ESofraHandPose Pose) const;
 	void TickHands(float DeltaSeconds);
+
+	// Iskeletli govde. Kemik verisi dinlenme pozundan (A pozu) bir kez okunur.
+	struct FSkelBone
+	{
+		FName Name;  // kisa ad (Spine2, LeftArm ...)
+		FName Bone;  // meshteki gercek ad (mixamorig:Spine2 ya da mixamorig_Spine2)
+		FQuat RefRot = FQuat::Identity;   // bilesen uzayinda dinlenme donusu
+		FVector RefPos = FVector::ZeroVector;
+		FVector RefDir = FVector::ForwardVector; // eklemden cocuk ekleme
+		float Length = 0.f;
+	};
+	bool bSkeletal = false;
+	TArray<FSkelBone> SkelBones;
+	float SkelLean = 0.f;
+	float SkelBreathPhase = 0.f;
+	FVector SkelShoulder[2] = { FVector(0.f, -18.f, 107.f), FVector(0.f, 18.f, 107.f) };
+	FVector SkelMouth = FVector(12.f, 0.f, 124.f);
+	void SetupSkeleton();
+	void TickSkeleton(float DeltaSeconds);
+	const FSkelBone* FindSkelBone(const TCHAR* Name) const;
+	/** Kemigi bilesen uzayinda dondurur: dinlenme yonu NewDir'e, dinlenme RefPole'u NewPole'a gelir. */
+	void AimSkelBone(const TCHAR* Name, const FVector& NewDir, const FVector& NewPole, const FVector& RefPole);
+	void SetSkelRotation(const TCHAR* Name, const FQuat& Rotation);
+	FVector GetSkelLocation(const TCHAR* Name) const;
 
 	bool bStaring = false;
 	bool bEating = false;
