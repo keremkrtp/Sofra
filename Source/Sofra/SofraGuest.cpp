@@ -4,6 +4,8 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -480,6 +482,27 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	}
 	const bool bShowSpoon = bShowProp && EatStyle == ESofraEatStyle::Spoon && bHasSpoonModel;
 	HandSpoon->SetVisibility(bShowSpoon);
+	if (!bTableSpoonSearched && GetWorld())
+	{
+		bTableSpoonSearched = true;
+		const FVector PlateSpot = GetActorLocation() + GetActorForwardVector() * 66.f;
+		float BestDistSq = FMath::Square(45.f);
+		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("Sofra.TableSpoon"))) { continue; }
+			const float DistSq = FVector::DistSquared2D(It->GetActorLocation(), PlateSpot);
+			if (DistSq < BestDistSq)
+			{
+				BestDistSq = DistSq;
+				TableSpoonMesh = It->GetStaticMeshComponent();
+			}
+		}
+	}
+	if (UStaticMeshComponent* LyingSpoon = TableSpoonMesh.Get())
+	{
+		// Kasik eldeyken tabagin yanindaki yatan kasik gorunmesin.
+		LyingSpoon->SetVisibility(!bShowSpoon);
+	}
 	HandProp->SetVisibility(bShowProp && !bShowSpoon);
 	if (bShowProp && !bShowSpoon)
 	{

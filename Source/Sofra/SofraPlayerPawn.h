@@ -247,6 +247,9 @@ private:
 
 	bool bHasSpoonModel = false;
 
+	/** Oyuncunun tabagi yanindaki yatan kasik bileseni (eldeyken gizlenir). */
+	TWeakObjectPtr<UStaticMeshComponent> TableSpoonMesh;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SleeveParts;
 

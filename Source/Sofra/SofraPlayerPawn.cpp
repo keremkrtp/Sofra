@@ -6,7 +6,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/PlayerController.h"
@@ -537,6 +539,22 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 		bHandPlaced = true;
 		HandLocation = RestRight;
 		LeftHandLocation = RestLeft;
+		TableSpoonMesh.Reset();
+		if (GetWorld())
+		{
+			const FVector PlateSpot = Body.TransformPosition(FVector(73.f, 0.f, 0.f));
+			float BestDistSq = FMath::Square(45.f);
+			for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+			{
+				if (!It->ActorHasTag(TEXT("Sofra.TableSpoon"))) { continue; }
+				const float DistSq = FVector::DistSquared2D(It->GetActorLocation(), PlateSpot);
+				if (DistSq < BestDistSq)
+				{
+					BestDistSq = DistSq;
+					TableSpoonMesh = It->GetStaticMeshComponent();
+				}
+			}
+		}
 	}
 	HandLocation = FMath::VInterpTo(HandLocation, bUseLeft ? RestRight : Want, DeltaSeconds, bUseLeft ? 9.f : Speed);
 	LeftHandLocation = FMath::VInterpTo(LeftHandLocation, bUseLeft ? Want : RestLeft, DeltaSeconds, bUseLeft ? Speed : 9.f);
@@ -588,6 +606,11 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	const ESofraService ActiveService = ActiveDirector ? ActiveDirector->GetService() : ESofraService::Bread;
 	const bool bUseSpoon = bBiteHand && bHasSpoonModel && (ActiveService == ESofraService::Soup || ActiveService == ESofraService::Salt);
 	SpoonMesh->SetVisibility(bUseSpoon);
+	if (UStaticMeshComponent* LyingSpoon = TableSpoonMesh.Get())
+	{
+		// Kasik eldeyken masadaki yatan kasik gorunmesin.
+		LyingSpoon->SetVisibility(!bUseSpoon);
+	}
 	if (bUseSpoon)
 	{
 		const float ActiveSide = bUseLeft ? -1.f : 1.f;
