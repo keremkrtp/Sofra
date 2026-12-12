@@ -105,6 +105,8 @@ Dosyalar orada: hepsi 48 kHz, 16 bit WAV, tepe seviyesi -1 dB. Kaynak: ElevenLab
 | `S_Bell.wav` | Gümüş el çanı, 3 vuruş | `BellSound` |
 | `S_Snuff.wav` | Mumu üfleyen ürkütücü nefes | `SnuffSound` |
 | `S_Footstep.wav` | Tek adım, topuk ve tahta gıcırtısı. Mono | `FootstepSound` |
+| `S_Heartbeat_Loop.wav` | Gergin kalp atışı. 4 sn dikişsiz döngü, mono. Tok vuruş laptopta da duyulsun diye 230 Hz ve tıkırtı yükseltildi | `HeartbeatSound` |
+| `S_Breath.wav` | Ensede maskeli nefesi: uzun hırıltılı alış, tıslayan veriş. 3 sn, mono | `BreathSound` |
 | `S_Wrong.wav` | Kaşığın yere düşmesi | `WrongSound` |
 | `S_Room_Ambience_Loop.wav` | Rüzgâr ve saat tıkırtısı. 5 sn döngü, stereo | `AmbienceLoop` |
 | `S_Cough.wav` | Derin, ihtar gibi öksürük | yok, bağlanacak |
@@ -120,10 +122,10 @@ Dosyalar orada: hepsi 48 kHz, 16 bit WAV, tepe seviyesi -1 dB. Kaynak: ElevenLab
 Misafir yeme sesleri: her lokmada el ağza varınca (yeme döngüsünün 0.6'sı) misafirin kafasından bir ses çalar. Kaşıkla yerken çorba sesi, diğer durumlarda çiğneme sesi; perde her seferinde biraz değişir. Ses kısık (`EatVolume` 0.35) ve sadece yakından duyulur.
 
 İçeri almak için `Scripts\run_assets.bat` çalıştırın:
-- Kodda yeri olan beş ses, `Placeholder` klasöründeki geçici seslerin yerine geçer. Kod değişmez.
+- Kodda yeri olan yedi ses, `Placeholder` klasöründeki geçici seslerin yerine geçer. Kod değişmez.
 - Diğerleri `/Game/Sofra/Audio` altına gelir; ortam sesi döngü olarak ayarlanır.
 
-`Heartbeat`, `Right`, `Breath` ve `Bite` için gerçek ses henüz yok, şimdilik geçici sesler çalıyor.
+`Right` ve `Bite` için gerçek ses henüz yok, şimdilik geçici sesler çalıyor.
 
 ## 6. Tasarım, test ve sunum
 
