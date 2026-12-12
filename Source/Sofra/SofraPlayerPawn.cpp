@@ -1,9 +1,11 @@
 #include "SofraPlayerPawn.h"
+#include "SofraCandle.h"
 #include "SofraDirector.h"
 #include "SofraGameMode.h"
 #include "SofraInteractable.h"
 #include "SofraTypes.h"
 #include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
@@ -56,6 +58,19 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 	Camera->SetupAttachment(Root);
 	Camera->bUsePawnControlRotation = true;
 	Camera->SetFieldOfView(85.f);
+
+	// Kalkan birinci sahis el ve kol icin kisa menzilli, golgesiz sicak dolgu isigi (odayi aydinlatmaz).
+	HandFillLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("HandFillLight"));
+	HandFillLight->SetupAttachment(Camera);
+	HandFillLight->SetRelativeLocation(FVector(14.f, 0.f, 8.f));
+	HandFillLight->SetIntensityUnits(ELightUnits::Candelas);
+	HandFillLight->SetIntensity(0.f);
+	HandFillLight->SetAttenuationRadius(82.f);
+	HandFillLight->SetSourceRadius(9.f);
+	HandFillLight->SetLightColor(FLinearColor(1.f, 0.67f, 0.34f));
+	HandFillLight->SetSpecularScale(0.55f);
+	HandFillLight->SetCastShadows(false);
+	HandFillLight->SetVisibility(false);
 
 	// El ve kol dunya konumuyla surulur (TickHand); carpismasiz ve golgesiz.
 	auto MakePart = [this](const TCHAR* Name, UStaticMesh* MeshAsset, const FVector& Scale)
@@ -215,6 +230,7 @@ void ASofraPlayerPawn::BeginPlay()
 	// Corba ve yahni servisinde eldeki kasik: SM_Kasik modeli (+Y cukur -> -90 yaw ile +X ileri).
 	bHasSpoonModel = SofraModels::Fit(SpoonMesh, TEXT("Kasik"), SofraModels::EFit::Longest, 20.f, FRotator(0.f, -90.f, 0.f), FVector::ZeroVector, true) != nullptr;
 	SpoonMesh->SetVisibility(false);
+	SetupHandVisuals();
 
 	// Muma odakta alan derinligi: ayarlar hazir, agirligi odakla birlikte acilir.
 	Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
@@ -724,6 +740,7 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	}
 	HandLocation = FMath::VInterpTo(HandLocation, bUseLeft ? RestRight : Want, DeltaSeconds, bUseLeft ? 9.f : Speed);
 	LeftHandLocation = FMath::VInterpTo(LeftHandLocation, bUseLeft ? Want : RestLeft, DeltaSeconds, bUseLeft ? Speed : 9.f);
+	UpdateHandFillLight(DeltaSeconds, static_cast<float>(HandLocation.Z - RestRight.Z), static_cast<float>(LeftHandLocation.Z - RestLeft.Z));
 	const FVector ActiveHand = bUseLeft ? LeftHandLocation : HandLocation;
 
 	// Iki el, iki kol: sag el sag omuzdan, sol el sol omuzdan cikar.
@@ -958,4 +975,65 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 			D->ReportFocus(NewFocus);
 		}
 	}
+}
+
+void ASofraPlayerPawn::SetupHandVisuals()
+{
+	// Birinci sahis kol ve el materyalleri: kalkan kolda manset ve parmaklar tamamen siyaha gomulmesin.
+	if (UMaterialInstanceDynamic* MatR = ArmMesh ? Cast<UMaterialInstanceDynamic>(ArmMesh->GetMaterial(0)) : nullptr)
+	{
+		MatR->SetScalarParameterValue(TEXT("Emissive"), 0.025f);
+	}
+	if (UMaterialInstanceDynamic* MatL = LeftArmMesh ? Cast<UMaterialInstanceDynamic>(LeftArmMesh->GetMaterial(0)) : nullptr)
+	{
+		MatL->SetScalarParameterValue(TEXT("Emissive"), 0.025f);
+	}
+}
+
+void ASofraPlayerPawn::UpdateHandFillLight(float DeltaSeconds, float RightLiftCm, float LeftLiftCm)
+{
+	if (!HandFillLight)
+	{
+		return;
+	}
+	// Oda mumlarinin genel parlakligini izle (karanlik turda ya da tum mumlar sonunce el isigi da kisilsin).
+	const UWorld* World = GetWorld();
+	const float Now = World ? World->GetTimeSeconds() : 0.f;
+	if (World && (HandFillCandleCheck < 0.f || Now - HandFillCandleCheck > 0.15f))
+	{
+		HandFillCandleCheck = Now;
+		int32 LitCount = 0;
+		float SumRatio = 0.f;
+		for (TActorIterator<ASofraCandle> It(World); It; ++It)
+		{
+			if (!It->IsLit()) { continue; }
+			++LitCount;
+			const float Ratio = It->Light ? (It->Light->Intensity / FMath::Max(It->BaseIntensity, 0.01f)) : 1.f;
+			SumRatio += FMath::Clamp(Ratio, 0.f, 1.f);
+		}
+		HandFillCandleScale = LitCount > 0 ? FMath::Clamp(SumRatio / static_cast<float>(LitCount), 0.05f, 1.f) : 0.f;
+	}
+
+	// Hangi el masadan kalkmissa (kasik, ekmek, tuzluk, kadeh) dolgu isigi o yone hafifce kayip acilir.
+	const float MaxLift = FMath::Max(RightLiftCm, LeftLiftCm);
+	const bool bTaskActive = bBiteHand || HeldActor.IsValid() || ReachLeft > 0.f;
+	const float LiftFactor = FMath::Clamp((MaxLift - 1.5f) / 10.f, 0.f, 1.f);
+	const float TargetAlpha = FMath::Max(LiftFactor, bTaskActive ? 0.85f : 0.f);
+	HandFillAlpha = FMath::FInterpTo(HandFillAlpha, TargetAlpha, DeltaSeconds, 10.f);
+
+	float TargetSideY = 0.f;
+	if (LeftLiftCm > RightLiftCm + 1.5f || (bTaskActive && ((HeldActor.IsValid() && bHeldLeft) || (bBiteHand && bBiteLeft) || (ReachLeft > 0.f && bReachLeftHand))))
+	{
+		TargetSideY = -8.f;
+	}
+	else if (RightLiftCm > LeftLiftCm + 1.5f || bTaskActive)
+	{
+		TargetSideY = 8.f;
+	}
+	HandFillSideY = FMath::FInterpTo(HandFillSideY, TargetSideY, DeltaSeconds, 10.f);
+
+	const float Intensity = 1.25f * HandFillAlpha * HandFillCandleScale;
+	HandFillLight->SetRelativeLocation(FVector(14.f, HandFillSideY, 7.f));
+	HandFillLight->SetIntensity(Intensity);
+	HandFillLight->SetVisibility(Intensity > 0.01f);
 }

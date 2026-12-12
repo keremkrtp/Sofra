@@ -7,6 +7,7 @@
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
+class UPointLightComponent;
 class UStaticMeshComponent;
 class ASofraInteractable;
 class ASofraDirector;
@@ -284,4 +285,16 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SkinParts;
+
+	// Birinci sahis el dolgu isigi ve gorsel yardimcilar (oynanisa dokunmaz).
+	void SetupHandVisuals();
+	void UpdateHandFillLight(float DeltaSeconds, float RightLiftCm, float LeftLiftCm);
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> HandFillLight;
+
+	float HandFillAlpha = 0.f;
+	float HandFillSideY = 0.f;
+	float HandFillCandleScale = 1.f;
+	float HandFillCandleCheck = -1.f;
 };
