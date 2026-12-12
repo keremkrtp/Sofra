@@ -165,6 +165,11 @@ public:
 	/** Sag el yandayken yere sarap akar. */
 	void SetPouring(bool bInPouring) { bPouring = bInPouring; }
 
+	/** Kurali bozan gosterisi yardimcilari: derin bas egme (eller masada), elde ekmek, koyulastirma. */
+	void SetDeepBow(bool bInDeepBow);
+	void SetShowHandBread(bool bInShow);
+	void SetBreakerDarken(bool bInDarken);
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -277,4 +282,13 @@ private:
 	float GlanceLeft = 0.f;
 	float GlanceSide = 1.f;
 	TWeakObjectPtr<UStaticMeshComponent> ShoulderCap[2];
+
+	// Kurali bozan gosterisi durumu (eller masada derin egilme, zorunlu ekmek, mum sonunce koyulasma).
+	bool bDeepBow = false;
+	bool bForceHandBread = false;
+	bool bBreakerDarken = false;
+	bool bHandBreadBaseSaved = false;
+	FVector HandBreadBaseLoc = FVector::ZeroVector;
+	FVector HandBreadBaseScale = FVector::OneVector;
+	TArray<TPair<TWeakObjectPtr<class UMaterialInstanceDynamic>, FLinearColor>> BreakerSavedTints;
 };

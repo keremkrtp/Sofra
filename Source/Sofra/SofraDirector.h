@@ -397,7 +397,7 @@ public:
 	float GetCardAlpha() const { return CardAlpha; }
 
 	/** Acilis ya da jenerik karti ekranda mi (herhangi bir tus ya da tik gecer). */
-	bool IsIntro() const { return bIntro || bCredits; }
+	bool IsIntro() const { return bIntro || bIntroScene || bCredits; }
 	void SkipIntro();
 
 	/** Su an tiklamak bir sey yapar mi (nisangah halka olur). */
@@ -944,6 +944,9 @@ private:
 	void WaveEnd(bool bCount);
 	void TickWave(float DeltaSeconds, bool bClick, bool bLeft);
 	void WaveBreaker();
+	void TickWaveBreaker(float DeltaSeconds);
+	void FinishWaveBreaker();
+	void TickBreakerShotTest(float DeltaSeconds);
 	void TickSpoon(float DeltaSeconds, bool bClick, bool bLeft);
 	/** El isi hatasi: serviste ilk hata uyari (komsu durter, dogru ornek), sonrakiler ihlal. */
 	void WorkFault(FName Rule, const TCHAR* Why);
@@ -985,6 +988,12 @@ private:
 	int32 WaveBreakerState = 0;
 	float WaveBreakerAt = 0.f;
 	TWeakObjectPtr<ASofraGuest> WaveBreakerGuest;
+	int32 WaveBreakerPhase = 0;
+	int32 WaveBreakerShotMask = 0;
+	int32 WaveBreakerReturned = 0;
+	TWeakObjectPtr<ASofraGuest> WaveBreakerHolder;
+	TWeakObjectPtr<ASofraGuest> WaveBreakerNudger;
+	TArray<TWeakObjectPtr<ASofraGuest>> WaveBreakerWatchers;
 	bool bWorkWarned = false;
 	bool bPrevClick = false;
 	bool bAutoBite = false;
@@ -1038,4 +1047,61 @@ private:
 	/** Ayarlar paneli satirindan ayar: Enter (secenek ilerler) ya da A/D. Geri satirinda true doner. */
 	bool SettingsRowSelect(int32 Row);
 	void SettingsRowAdjust(int32 Row, int32 Delta);
+
+	// Acilis sahnesi (~10 sn, yazisiz): kapidan masa boyunca izleme, goturme, yuruyup oturma.
+	void StartIntroScene();
+	void TickIntroScene(float DeltaSeconds);
+	void RequestSkipIntroScene();
+	void FinishIntroScene(bool bSkipped);
+	void CleanupIntroScene();
+	void TickIntroShotTest(float DeltaSeconds);
+
+	bool bIntroScene = false;
+	bool bIntroScenePlayed = false;
+	bool bIntroSkipping = false;
+	bool bIntroGrabbed = false;
+	bool bIntroFlinched = false;
+	bool bIntroPulled = false;
+	bool bIntroTakenLogged = false;
+	bool bIntroRelit = false;
+	bool bIntroSeatedLogged = false;
+	float IntroSceneTime = 0.f;
+	float IntroWalkStepClock = 0.f;
+	TWeakObjectPtr<ASofraGuest> IntroTempGuest;
+	TWeakObjectPtr<AActor> IntroChair;
+	FTransform IntroChairHome = FTransform::Identity;
+	TWeakObjectPtr<ASofraCandle> IntroSeatCandle;
+
+	// -SofraIntroShot / -SofraIntroSkip otomatik sahne testi.
+	bool bIntroShotTest = false;
+	bool bIntroSkipTest = false;
+	bool bIntroSkipInjected = false;
+	float IntroTestWait = 0.f;
+	float IntroTestExitClock = -1.f;
+	int32 IntroShotNext = 0;
+
+	// Final ayna sahnesi (son 5 sn, yalnizca normal oyunda): maske goz deliklerinden acilan kapi ve yeni misafir silueti.
+	void StartEndingMirror();
+	void TickEndingMirror(float DeltaSeconds);
+	void CleanupEndingMirror();
+	void TickEndMirrorShotTest(float DeltaSeconds);
+
+	bool bEndMirrorActive = false;
+	bool bEndMirrorDone = false;
+	bool bEndMirrorDoorPlayed = false;
+	float EndMirrorTime = 0.f;
+	TWeakObjectPtr<AActor> EndMirrorDoor;
+	FTransform EndMirrorDoorHome = FTransform::Identity;
+	TWeakObjectPtr<AActor> EndMirrorBackdrop;
+	TWeakObjectPtr<AActor> EndMirrorGuest;
+
+	// -SofraEndMirrorShot: final ayna sahnesi goruntu testi (e1..e2).
+	bool bEndMirrorShotTest = false;
+	float EndMirrorTestWait = 0.f;
+	int32 EndMirrorShotNext = 0;
+
+	// -SofraBreakerShot: kurali bozan misafir gosterisi goruntu testi (f1h_1..4 + f1h_kurali_bozan).
+	bool bBreakerShotTest = false;
+	float BreakerTestWait = 0.f;
+	float BreakerTestExitClock = -1.f;
 };

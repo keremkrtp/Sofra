@@ -837,6 +837,10 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	{
 		bShowProp = EatStyle == ESofraEatStyle::Spoon || (EatStyle == ESofraEatStyle::Bread && EatPhase > 0.3f && EatPhase < 0.85f);
 	}
+	if (bForceHandBread)
+	{
+		bShowProp = true;
+	}
 	// Kasik modeli yeme elini izler (yalanci, el degisimi): gorunus ayni, yalniz bagli oldugu el degisir.
 	USceneComponent* EatComp = bEatLeft ? GripLeft.Get() : GripRight.Get();
 	if (EatComp && HandSpoon->GetAttachParent() != EatComp)
@@ -911,6 +915,14 @@ void ASofraGuest::Tick(float DeltaSeconds)
 		Body->SetRelativeScale3D(BodyBaseScale * FVector(1.f + Breath * 0.007f, 1.f + Breath * 0.005f, 1.f));
 	}
 
+	if (bBreakerDarken && GetWorld())
+	{
+		if (const ASofraDirector* ActiveDir = ASofraDirector::Get(this); ActiveDir && ActiveDir->GetService() != ESofraService::Bread)
+		{
+			SetBreakerDarken(false);
+		}
+	}
+
 	if (NodLeft > 0.f)
 	{
 		NodLeft -= DeltaSeconds;
@@ -937,6 +949,12 @@ void ASofraGuest::Tick(float DeltaSeconds)
 		const float Dip = FMath::Sin(PI * FMath::Clamp((Alpha - 0.3f) / 0.5f, 0.f, 1.f));
 		Target = Camera->GetCameraLocation() - FVector(0.f, 0.f, 90.f * Dip);
 		Speed = 10.f;
+	}
+	else if (bDeepBow)
+	{
+		// Kurali bozan misafir: bas herkesinkinden daha asagi egilir, eller masada kalir.
+		Target = PivotLocation + GetActorForwardVector() * 26.f + FVector(0.f, 0.f, -96.f);
+		Speed = 4.2f;
 	}
 	else if (bBowing)
 	{
@@ -1131,7 +1149,7 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 	const float Rate = bFrozen ? 0.f : 1.f;
 	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
 	{
-		AnimInst->SetBlendState(bBowing ? 1.f : 0.f, Rate, Rate);
+		AnimInst->SetBlendState((bBowing || bDeepBow) ? 1.f : 0.f, Rate, Rate);
 		AnimInst->SetSpineYaw(GlanceSide * 20.f * GlanceAlpha, 16.f);
 	}
 
@@ -1181,4 +1199,84 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 			Cap->SetRelativeLocation(Socket + FVector(-1.5f, 0.f, 1.0f));
 		}
 	}
+}
+
+void ASofraGuest::SetDeepBow(bool bInDeepBow)
+{
+	bDeepBow = bInDeepBow;
+}
+
+void ASofraGuest::SetShowHandBread(bool bInShow)
+{
+	bForceHandBread = bInShow;
+	if (!HandBread) { return; }
+	if (!bHandBreadBaseSaved)
+	{
+		HandBreadBaseLoc = HandBread->GetRelativeLocation();
+		HandBreadBaseScale = HandBread->GetRelativeScale3D();
+		bHandBreadBaseSaved = true;
+	}
+	if (bInShow)
+	{
+		// Kurali bozan el havadayken koparilmis ekmek parcasi kameradan acikca okunsun.
+		HandBread->SetRelativeLocation(HandBreadBaseLoc + FVector(1.8f, 0.f, 2.6f));
+		HandBread->SetRelativeScale3D(HandBreadBaseScale * 1.55f);
+	}
+	else
+	{
+		HandBread->SetRelativeLocation(HandBreadBaseLoc);
+		HandBread->SetRelativeScale3D(HandBreadBaseScale);
+	}
+}
+
+void ASofraGuest::SetBreakerDarken(bool bInDarken)
+{
+	if (bBreakerDarken == bInDarken)
+	{
+		return;
+	}
+	bBreakerDarken = bInDarken;
+	if (!bInDarken)
+	{
+		for (const TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, FLinearColor>& Entry : BreakerSavedTints)
+		{
+			if (UMaterialInstanceDynamic* MID = Entry.Key.Get())
+			{
+				MID->SetVectorParameterValue(TEXT("Tint"), Entry.Value);
+			}
+		}
+		BreakerSavedTints.Reset();
+		return;
+	}
+
+	BreakerSavedTints.Reset();
+	auto DarkenComp = [this](UMeshComponent* Comp, float Factor)
+	{
+		if (!Comp) { return; }
+		const int32 MatCount = Comp->GetNumMaterials();
+		for (int32 Slot = 0; Slot < MatCount; ++Slot)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(Slot)))
+			{
+				FLinearColor Cur(1.f, 1.f, 1.f, 1.f);
+				if (MID->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Tint")), Cur))
+				{
+					BreakerSavedTints.Emplace(MID, Cur);
+					MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(Cur.R * Factor, Cur.G * Factor, Cur.B * Factor, Cur.A));
+				}
+			}
+		}
+	};
+	constexpr float DarkFactor = 0.32f;
+	DarkenComp(SkeletalBody, DarkFactor);
+	DarkenComp(Body, DarkFactor);
+	DarkenComp(Head, DarkFactor);
+	DarkenComp(Mask, DarkFactor);
+	DarkenComp(ArmLeft, DarkFactor);
+	DarkenComp(ArmRight, DarkFactor);
+	DarkenComp(ForearmLeft, DarkFactor);
+	DarkenComp(ForearmRight, DarkFactor);
+	DarkenComp(HandLeft, DarkFactor);
+	DarkenComp(HandRight, DarkFactor);
+	for (UStaticMeshComponent* Part : SleeveParts) { DarkenComp(Part, DarkFactor); }
 }

@@ -154,6 +154,11 @@ public:
 	/** Yalnizca goruntu testi (-SofraSpoonShot) icin birinci sahis gorsel onizleme (oynanisi degistirmez). */
 	void SetVisualPreview(bool bEnable, int32 Mode, float Tilt = 0.f, bool bLeftHand = false);
 
+	/** Acilis sahnesi kamera gecisi: senaryo konumu/yonu ustune fareyle +/-25 derece bakilabilir. */
+	void SetIntroCamera(const FVector& WorldPos, const FRotator& BaseRot, float FovDeg, float HandsAlpha, float OffsetDecay = 0.f);
+	void ClearIntroCamera(const FTransform& Seat);
+	bool IsIntroCameraActive() const { return bIntroCamActive; }
+
 	/** Bakisi kisa bir irkilmeyle verilen yone cevir (oturus yonune gore yaw, pitch). Ihlalde bakanlari gorsun diye. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void FlinchTo(float Yaw, float Pitch);
@@ -363,4 +368,17 @@ private:
 	int32 VisualPreviewMode = 0;
 	float VisualPreviewTilt = 0.f;
 	bool bVisualPreviewLeft = false;
+
+	// Acilis sahnesi kamera ve el gizleme durumu.
+	void TickIntroCamera(float DeltaSeconds);
+	void SetIntroHandsHidden(bool bInHidden);
+	bool bIntroCamActive = false;
+	bool bIntroHandsHidden = false;
+	FVector IntroCamPos = FVector::ZeroVector;
+	FRotator IntroCamBaseRot = FRotator::ZeroRotator;
+	float IntroCamFov = 85.f;
+	float IntroHandsAlpha = 0.f;
+	float IntroOffsetYaw = 0.f;
+	float IntroOffsetPitch = 0.f;
+	float IntroOffsetDecay = 0.f;
 };
