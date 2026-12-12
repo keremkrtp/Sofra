@@ -27,6 +27,9 @@ enum class ESofraService : uint8
 	Masked,
 	Salt,
 	Goblet,
+	// Tur 12: oynanis sirasi ekmek, corba, DUA, maskeli, RITIM, tuz, kadeh (ASofraDirector::PlayOrder).
+	Prayer,
+	Rhythm,
 	Done
 };
 

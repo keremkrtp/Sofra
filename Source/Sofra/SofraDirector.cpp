@@ -107,6 +107,8 @@ namespace
 		case ESofraService::Masked: return TEXT("maskeli");
 		case ESofraService::Salt: return TEXT("tuz");
 		case ESofraService::Goblet: return TEXT("kadeh");
+		case ESofraService::Prayer: return TEXT("dua");
+		case ESofraService::Rhythm: return TEXT("ritim");
 		default: return TEXT("bitti");
 		}
 	}
@@ -361,7 +363,7 @@ void ASofraDirector::BeginPlay()
 	int32 ServiceIndex = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("SofraService="), ServiceIndex))
 	{
-		Service = static_cast<ESofraService>(FMath::Clamp(ServiceIndex - 1, 0, static_cast<int32>(ESofraService::Goblet)));
+		Service = ServiceByNumber(ServiceIndex);
 	}
 
 	bIsAutoRun = FApp::IsUnattended()
@@ -485,6 +487,9 @@ void ASofraDirector::BeginPlay()
 		// Tuzdan ya da kadehten baslatilan testte can tam oldugu icin once bilerek yanlis yapilir.
 		bTestWrong = Service >= ESofraService::Salt;
 		TestStep = Service == ESofraService::Goblet ? 23 : (Service == ESofraService::Salt ? 15 : (Service == ESofraService::Masked ? 10 : (Service == ESofraService::Soup ? 3 : 0)));
+		// Dua'dan baslayan test maskeliden, ritimden baslayan tuzdan devam eder.
+		if (Service == ESofraService::Prayer) { TestStep = 10; bDuaTestAll = true; }
+		else if (Service == ESofraService::Rhythm) { TestStep = 15; }
 		bTestAlt = Service == ESofraService::Soup;
 		bTestFail = ServiceIndex == 3;
 		// -SofraEyeStare: Maskeli ensedeyken bilerek yuze bakilir (EyeContact ihlali); yalanci ornegi alinmaz (can yetsin).
@@ -582,6 +587,7 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	TickMoves(DeltaSeconds);
 	TickHands();
 	TickMeal(DeltaSeconds);
+	if (Service == ESofraService::Prayer && !bIntro) { TickDua(DeltaSeconds); }
 
 	// Ekran geri bildirimi (HUD cizer): ihlal boyunca kenarlar kizarik kalir, sonra soner.
 	Hurt = bInViolation ? FMath::Max(Hurt - DeltaSeconds * 0.9f, 0.45f) : FMath::Max(Hurt - DeltaSeconds * 0.8f, 0.f);
@@ -854,11 +860,14 @@ void ASofraDirector::StartService(bool bRelight)
 	}
 
 	// Servis basligi: yeni bir servisin basladigi (ve 1-5 ile atlandigi) gorunsun.
-	static const TCHAR* Titles[] = { TEXT("I   EKMEK"), TEXT("II   \u00C7ORBA"), TEXT("III   M\u0130SAF\u0130R"), TEXT("IV   TUZ"), TEXT("V   KADEH") };
+	// Numara oynanis sirasindan (ritim kapaliysa kayar); adlar enum sirasinda.
+	static const TCHAR* Names[] = { TEXT("EKMEK"), TEXT("\u00C7ORBA"), TEXT("M\u0130SAF\u0130R"), TEXT("TUZ"), TEXT("KADEH"), TEXT("DUA"), TEXT("R\u0130T\u0130M") };
+	static const TCHAR* Numerals[] = { TEXT("I"), TEXT("II"), TEXT("III"), TEXT("IV"), TEXT("V"), TEXT("VI"), TEXT("VII") };
 	const int32 TitleIndex = static_cast<int32>(Service);
-	if (TitleIndex >= 0 && TitleIndex < UE_ARRAY_COUNT(Titles))
+	const int32 Num = PlayNumber(Service);
+	if (TitleIndex >= 0 && TitleIndex < UE_ARRAY_COUNT(Names) && Num >= 1 && Num <= UE_ARRAY_COUNT(Numerals))
 	{
-		ShowCard(ServiceName(Service), Titles[TitleIndex], FString(), TitleCardTime);
+		ShowCard(ServiceName(Service), FString::Printf(TEXT("%s   %s"), Numerals[Num - 1], Names[TitleIndex]), FString(), TitleCardTime);
 	}
 
 	switch (Service)
@@ -894,6 +903,13 @@ void ASofraDirector::StartService(bool bRelight)
 		Timers.SetTimer(BellTimer, this, &ASofraDirector::RingBell, BellDelayNow(), false);
 		break;
 	}
+	case ESofraService::Prayer:
+		StartDua();
+		break;
+	case ESofraService::Rhythm:
+		// Ritim henuz yok: servis atlanir.
+		CompleteService();
+		break;
 	case ESofraService::Goblet:
 		if (!FindItem(Item_Goblet))
 		{
@@ -1696,6 +1712,295 @@ void ASofraDirector::JumpToService(ESofraService NewService)
 	StartService(true);
 }
 
+namespace
+{
+	// Oynanis sirasi (enum sirasi eski dizilerle uyumlu kalsin diye ayri tutulur).
+	const ESofraService GPlayOrder[] = { ESofraService::Bread, ESofraService::Soup, ESofraService::Prayer, ESofraService::Masked,
+		ESofraService::Rhythm, ESofraService::Salt, ESofraService::Goblet, ESofraService::Done };
+}
+
+ESofraService ASofraDirector::ServiceByNumber(int32 Number) const
+{
+	int32 K = 0;
+	for (ESofraService S : GPlayOrder)
+	{
+		if (S == ESofraService::Done || (S == ESofraService::Rhythm && !bRhythmOn)) { continue; }
+		if (++K == Number) { return S; }
+	}
+	return ESofraService::Bread;
+}
+
+ESofraService ASofraDirector::NextInPlay(ESofraService S) const
+{
+	for (int32 I = 0; I < UE_ARRAY_COUNT(GPlayOrder) - 1; ++I)
+	{
+		if (GPlayOrder[I] != S) { continue; }
+		ESofraService N = GPlayOrder[I + 1];
+		if (N == ESofraService::Rhythm && !bRhythmOn) { N = GPlayOrder[I + 2]; }
+		return N;
+	}
+	return ESofraService::Done;
+}
+
+int32 ASofraDirector::PlayNumber(ESofraService S) const
+{
+	int32 K = 0;
+	for (ESofraService O : GPlayOrder)
+	{
+		if (O == ESofraService::Rhythm && !bRhythmOn) { continue; }
+		++K;
+		if (O == S) { return K; }
+	}
+	return 0;
+}
+
+
+namespace
+{
+	const FName Rule_WrongGesture(TEXT("WrongGesture"));
+	const FName Rule_MissedGesture(TEXT("MissedGesture"));
+	const FName Rule_MimickedMasked(TEXT("MimickedMasked"));
+	const TCHAR* DuaMoveName(uint8 M)
+	{
+		return M == 1 ? TEXT("sol") : (M == 2 ? TEXT("sag") : (M == 3 ? TEXT("iki el") : TEXT("bas")));
+	}
+	// Ayna: oyuncunun SOL'u ekranin solu = Yasli'nin (karsida) anatomik SAG'i.
+	ESofraGesture DuaGesture(uint8 M, bool bFacing)
+	{
+		if (M == 1) { return bFacing ? ESofraGesture::RaiseRight : ESofraGesture::RaiseLeft; }
+		if (M == 2) { return bFacing ? ESofraGesture::RaiseLeft : ESofraGesture::RaiseRight; }
+		return M == 3 ? ESofraGesture::BothOnTable : ESofraGesture::Bow;
+	}
+}
+
+void ASofraDirector::StartDua()
+{
+	// Prototip 1 sayilari: once izle (yasli + maskeli), sonra 7 dizi / 15 hareket, pencere 1.6 -> 0.95 sn.
+	DuaMoves.Reset();
+	auto Add = [this](uint8 Move, bool bMasked, bool bWatch, float At, float P)
+	{
+		FDuaMove M; M.Move = Move; M.bMasked = bMasked; M.bWatch = bWatch; M.At = At; M.P = P;
+		DuaMoves.Add(M);
+	};
+	const float T0 = 2.2f; // baslik karti
+	Add(1, false, true, T0 + 0.8f, 1.6f);
+	Add(2, true, true, T0 + 3.0f, 1.6f);
+	static const TCHAR* Rounds[] = { TEXT("E"), TEXT("EE"), TEXT("EM"), TEXT("EEE"), TEXT("M"), TEXT("EEM"), TEXT("EME") };
+	int32 Tot = 0;
+	for (const TCHAR* Rd : Rounds) { Tot += FCString::Strlen(Rd); }
+	float T = T0 + 5.8f;
+	int32 N = 0;
+	uint8 Last = 0;
+	for (const TCHAR* Rd : Rounds)
+	{
+		for (const TCHAR* Ch = Rd; *Ch; ++Ch)
+		{
+			uint8 Move = 0;
+			do { Move = static_cast<uint8>(Rng.RandRange(1, 4)); } while (Move == Last);
+			Last = Move;
+			const float P = FMath::Lerp(1.6f, 0.95f, static_cast<float>(N) / FMath::Max(Tot - 1, 1));
+			Add(Move, *Ch == TEXT('M'), false, T, P);
+			T += P;
+			++N;
+		}
+		T += 1.2f;
+	}
+	DuaEndAt = T + 0.3f;
+	DuaTotal = Tot;
+	DuaJudged = DuaOk = 0;
+	DuaClock = 0.f;
+	bDuaOn = true;
+	bDuaWarned = false;
+	bDuaMaskShown = false;
+	bDuaPrev[0] = bDuaPrev[1] = false;
+	DuaPressAt = -1.f;
+	DuaRingFor = -1;
+	DuaTestDone = 0;
+	UE_LOG(LogSofra, Log, TEXT("Dua: basladi (%d hareket, %.1f sn)."), Tot, DuaEndAt);
+}
+
+FVector ASofraDirector::DuaRingAt(uint8 Move, bool bCenter)
+{
+	// Ilk hareketlerde halka kaldirilacak elin ustunde; sonra tabagin ustunde (oyuncu Yasli'ya bakmak zorunda).
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(GetWorld(), 0);
+	const FTransform Seat = GetSeat();
+	const FVector Fwd = Seat.GetRotation().GetForwardVector();
+	const FVector Right = Seat.GetRotation().GetRightVector();
+	const FVector Eye = Camera ? Camera->GetCameraLocation() : Seat.GetLocation() + FVector(0.f, 0.f, 120.f);
+	// Yasli'ya bakarken de gorus alaninda kalsin diye tabaktan biraz ileride.
+	const FVector Plate = FVector(Eye.X, Eye.Y, 0.f) + Fwd * 88.f + FVector(0.f, 0.f, 84.f);
+	if (bCenter || Move >= 3) { return Plate; }
+	return FVector(Eye.X, Eye.Y, 0.f) + Fwd * 72.f + Right * (Move == 1 ? -24.f : 24.f) + FVector(0.f, 0.f, 92.f);
+}
+
+void ASofraDirector::DuaVisual(int32 Index, bool bLeader)
+{
+	const FDuaMove& M = DuaMoves[Index];
+	ASofraGuest* Elder = FindElder();
+	if (bLeader)
+	{
+		if (M.bMasked)
+		{
+			if (Masked) { Masked->PlayGesture(DuaGesture(M.Move, true), 0.9f); }
+		}
+		else if (Elder) { Elder->PlayGesture(DuaGesture(M.Move, true), 0.9f); }
+		return;
+	}
+	// Misafirler yalniz Yasli'yi taklit eder (Maskeli'de donuk kalir).
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest && Guest != Elder) { Guest->PlayGesture(DuaGesture(M.Move, false), 0.7f); }
+	}
+}
+
+void ASofraDirector::DuaFault(FName Rule, const TCHAR* Why)
+{
+	const FVector At = DuaRingAt(3, true);
+	if (bDuaWarned)
+	{
+		UE_LOG(LogSofra, Log, TEXT("Dua hatasi: %s (%s)."), *Rule.ToString(), Why);
+		TriggerViolation(Rule);
+		return;
+	}
+	// Ilk hata bedava: komsu eliyle oyuncunun elini bastirir, herkes bir an bakar.
+	bDuaWarned = true;
+	ResolveRing(3, &At);
+	Hurt = FMath::Max(Hurt, 0.4f);
+	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.6f, 1.35f); }
+	if (ASofraGuest* Near = Seating.Num() > 0 ? Seating[0].Get() : nullptr)
+	{
+		Near->PlayNudge();
+		Near->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 1.4f, 0.f);
+	}
+	UE_LOG(LogSofra, Log, TEXT("Uyari: %s (can gitmedi): %s; komsu elini bastirdi."), *Rule.ToString(), Why);
+}
+
+void ASofraDirector::DuaAct(uint8 Move, float AtClock)
+{
+	if (ASofraPlayerPawn* Pawn = GetPawn()) { if (Move != 4) { Pawn->PlayHandGesture(DuaGesture(Move, false), 0.6f); } }
+	for (int32 I = 0; I < DuaMoves.Num(); ++I)
+	{
+		FDuaMove& M = DuaMoves[I];
+		if (M.bWatch || M.bDone || AtClock < M.At || AtClock >= M.At + M.P + 0.25f) { continue; }
+		M.bDone = true;
+		++DuaJudged;
+		const FVector At = DuaRingAt(M.Move, DuaJudged > 2 || M.bMasked);
+		if (M.bMasked)
+		{
+			UE_LOG(LogSofra, Log, TEXT("Dua: taklit etti (Maskeli %s yapti, oyuncu %s)."), DuaMoveName(M.Move), DuaMoveName(Move));
+			DuaFault(Rule_MimickedMasked, TEXT("Maskeli'yi taklit etti"));
+		}
+		else if (Move == M.Move)
+		{
+			++DuaOk;
+			ResolveRing(1, &At);
+			UE_LOG(LogSofra, Log, TEXT("Dua: dogru (%s, %.2f sn)."), DuaMoveName(Move), AtClock - M.At);
+		}
+		else
+		{
+			UE_LOG(LogSofra, Log, TEXT("Dua: yanlis (beklenen %s, oyuncu %s)."), DuaMoveName(M.Move), DuaMoveName(Move));
+			DuaFault(Rule_WrongGesture, TEXT("yanlis hareket"));
+		}
+		return;
+	}
+	// Pencere disinda: gri halka, ceza yok.
+	PopRing(DuaRingAt(Move, false), false);
+}
+
+void ASofraDirector::TickDua(float DeltaSeconds)
+{
+	if (!bDuaOn || bFailed || bServiceDone) { return; }
+	// Ihlal ve ceza vurusu sirasinda zaman durur (ikinci haksiz hata yazilmaz).
+	if (bInViolation || bPunishBeatActive) { bDuaPrev[0] = bHoldInput[0]; bDuaPrev[1] = bHoldInput[1]; DuaPressAt = -1.f; return; }
+	DuaClock += DeltaSeconds;
+	const float T = DuaClock;
+	ASofraGuest* Elder = FindElder();
+	// Maskeli hareketi: Yasli bas egik, misafirler donuk, Maskeli arkada.
+	bool bWantMask = false;
+	for (const FDuaMove& M : DuaMoves) { if (M.bMasked && T >= M.At - 0.8f && T < M.At + M.P + 0.3f) { bWantMask = true; } }
+	if (bWantMask != bDuaMaskShown)
+	{
+		bDuaMaskShown = bWantMask;
+		if (Masked) { Masked->SetBehindElder(bWantMask, Elder); }
+		if (Elder) { Elder->SetBowing(bWantMask); }
+		for (ASofraGuest* Guest : Guests) { if (Guest && Guest != Elder) { Guest->SetFrozen(bWantMask); } }
+	}
+	for (int32 I = 0; I < DuaMoves.Num(); ++I)
+	{
+		FDuaMove& M = DuaMoves[I];
+		if (M.State == 0 && T >= M.At)
+		{
+			M.State = 1;
+			DuaVisual(I, true);
+			if (!M.bWatch)
+			{
+				const int32 K = DuaMoves.IndexOfByPredicate([](const FDuaMove& X) { return !X.bWatch; });
+				UE_LOG(LogSofra, Log, TEXT("Dua: hareket %d/%d (kim=%s, hareket=%s, pencere=%.2f sn)"), I - K + 1, DuaTotal, M.bMasked ? TEXT("maskeli") : TEXT("yasli"), DuaMoveName(M.Move), M.P);
+			}
+			// Halka: once izle ve ilk iki harekette elin ustunde, sonra ortada.
+			const int32 Order = DuaMoves.IndexOfByPredicate([](const FDuaMove& X) { return !X.bWatch; });
+			const bool bCenter = M.bMasked || (I - Order) >= 2;
+			ShowTimingRing(DuaRingAt(M.Move, bCenter), M.P);
+			DuaRingFor = I;
+			DuaPitchTop = -90.f;
+		}
+		if (M.State == 1 && !M.bMasked && T >= M.At + 0.4f * M.P) { M.State = 2; DuaVisual(I, false); }
+		if (M.bWatch && !M.bDone && T > M.At + M.P) { M.bDone = true; if (DuaRingFor == I) { ResolveRing(M.bMasked ? 1 : 3); } }
+		if (!M.bWatch && !M.bDone && T > M.At + M.P + 0.25f)
+		{
+			M.bDone = true;
+			++DuaJudged;
+			if (M.bMasked)
+			{
+				++DuaOk;
+				const FVector At = DuaRingAt(3, true);
+				ResolveRing(1, &At);
+				UE_LOG(LogSofra, Log, TEXT("Dua: dogru (Maskeli'de kipirdamadi)."));
+			}
+			else
+			{
+				UE_LOG(LogSofra, Log, TEXT("Dua: kacti (%s)."), DuaMoveName(M.Move));
+				DuaFault(Rule_MissedGesture, TEXT("hareketi kacirdi"));
+				if (bInViolation) { return; }
+			}
+		}
+	}
+	// Girdi: sol tik = sol el, sag tik = sag el, 0.22 sn icinde ikisi = iki el; bakisi asagi cekmek = bas egme.
+	const bool bL = bHoldInput[1];
+	const bool bR = bHoldInput[0];
+	const bool bLDown = bL && !bDuaPrev[1];
+	const bool bRDown = bR && !bDuaPrev[0];
+	bDuaPrev[0] = bR; bDuaPrev[1] = bL;
+	if (bLDown || bRDown)
+	{
+		if (DuaPressAt >= 0.f && T - DuaPressAt <= 0.22f && ((DuaPressMove == 1 && bRDown) || (DuaPressMove == 2 && bLDown)))
+		{
+			const float At = DuaPressAt;
+			DuaPressAt = -1.f;
+			DuaAct(3, At);
+		}
+		else if (bLDown && bRDown) { DuaAct(3, T); }
+		else if (DuaPressAt < 0.f) { DuaPressAt = T; DuaPressMove = bLDown ? 1 : 2; }
+	}
+	if (DuaPressAt >= 0.f && T - DuaPressAt > 0.22f) { const float At = DuaPressAt; DuaPressAt = -1.f; DuaAct(DuaPressMove, At); }
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+	{
+		const float Pitch = PC->GetControlRotation().GetNormalized().Pitch;
+		DuaPitchTop = FMath::Max(DuaPitchTop, Pitch);
+		if (DuaPitchTop - Pitch > 14.f) { DuaPitchTop = Pitch; DuaAct(4, T); }
+	}
+	if (T >= DuaEndAt)
+	{
+		bDuaOn = false;
+		if (Masked) { Masked->SetBehindElder(false); }
+		PlateDoneAt = GetWorld()->GetTimeSeconds();
+		UE_LOG(LogSofra, Log, TEXT("Dua: bitti (%d/%d dogru)."), DuaOk, DuaTotal);
+		// Son hareketten sonra kapanis 0.3 sn: bos bekleme yok.
+		UE_LOG(LogSofra, Log, TEXT("Servis suresi: dua %.1f sn, oyuncu bitirdikten sonra bekleme: 0.3 sn (son hareketten kapanisa 0.3 sn)."), GetWorld()->GetTimeSeconds() - ServiceStartTime);
+		CompleteService();
+	}
+}
+
 void ASofraDirector::CompleteService()
 {
 	// Yanma sonrasi (bFailed) servis tamamlanmaz: yanan servis bastan oynanir, bir sonrakine gecilmez.
@@ -1732,7 +2037,7 @@ void ASofraDirector::AdvanceService()
 	}
 	if (Service != ESofraService::Done)
 	{
-		Service = static_cast<ESofraService>(static_cast<uint8>(Service) + 1);
+		Service = NextInPlay(Service);
 	}
 	// Mumlar servisler arasinda yenilenmez: can butun yemek boyunca ayni.
 	StartService(false);
@@ -4478,7 +4783,7 @@ void ASofraDirector::GetAim(float& OutYaw, float& OutPitch) const
 void ASofraDirector::PlayerInteract(ASofraInteractable* Focus)
 {
 	// Finalde tek tik bir sey yapmaz: maske basili tutularak alinir (TickFinal).
-	if (bFailed || bInViolation || Service == ESofraService::Done || GobletPhase > 0)
+	if (bFailed || bInViolation || Service == ESofraService::Done || GobletPhase > 0 || !IsMealService())
 	{
 		return;
 	}
@@ -5273,7 +5578,7 @@ void ASofraDirector::SetMusicPitch(float Pitch)
 
 bool ASofraDirector::IsMealService() const
 {
-	return Service != ESofraService::Done;
+	return Service != ESofraService::Done && Service != ESofraService::Prayer && Service != ESofraService::Rhythm;
 }
 
 float ASofraDirector::MealLengthNow() const
@@ -6627,6 +6932,57 @@ void ASofraDirector::TickHumanTest()
 	}
 }
 
+
+void ASofraDirector::TickFlowDua()
+{
+	// Akis oyuncusu: Yasli'ya bakar, hareketleri gercek girdi yoluyla (tus/bakis) taklit eder.
+	// Ilk hareket bilerek yanlis (bedava uyari). Dua'dan baslayan testte ayrica bir hareketi kacirir ve Maskeli'yi bir kez taklit eder.
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	ASofraGuest* Elder = FindElder();
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (bDuaTestAll && !bDuaOn && bServiceDone && DuaTestDone >= 0)
+	{
+		// Dua'dan baslayan test iki can harcadi: maskeli testi tam canla surebilsin.
+		DuaTestDone = -1;
+		for (ASofraCandle* Candle : Candles) { if (Candle && Candle->bLifeCandle) { Candle->Relight(); } }
+		UE_LOG(LogSofra, Log, TEXT("TEST dua bitti: %d/%d dogru, can mumlari test icin yeniden yakildi."), DuaOk, DuaTotal);
+	}
+	if (!PC || !Elder || !Camera || !bDuaOn || bInViolation) { SetHoldInput(false, false); SetHoldInput(false, true); return; }
+	const float T = DuaClock;
+	const FRotator LookElder = (Elder->GetHeadLocation() - Camera->GetCameraLocation()).Rotation();
+	if (DuaTestRelease >= 0.f && T >= DuaTestRelease)
+	{
+		SetHoldInput(false, false); SetHoldInput(false, true);
+		PC->SetControlRotation(LookElder);
+		DuaTestRelease = -1.f;
+	}
+	if (DuaTestRelease < 0.f) { PC->SetControlRotation(LookElder); }
+	int32 Judged = -1;
+	for (int32 I = 0; I < DuaMoves.Num(); ++I)
+	{
+		const FDuaMove& M = DuaMoves[I];
+		if (!M.bWatch) { ++Judged; }
+		auto Shot = [this](int32 Bit, const TCHAR* Name) { if (!(DuaShotMask & Bit)) { DuaShotMask |= Bit; TestShot(Name); } };
+		if (M.bWatch && !M.bMasked && T > M.At + 0.6f) { Shot(1, TEXT("dua_1_izle.png")); }
+		if (!M.bWatch && !M.bMasked && Judged == 1 && T > M.At + 0.35f) { Shot(2, TEXT("dua_2_yasli_hareket.png")); }
+		if (!M.bWatch && !M.bMasked && Judged == 2 && T > M.At + 0.3f) { Shot(4, TEXT("dua_3_halka.png")); }
+		if (!M.bWatch && M.bMasked && T > M.At - 0.15f) { Shot(8, TEXT("dua_4_maskeli_arkada.png")); }
+		if (!M.bWatch && M.bMasked && T > M.At + 0.5f) { Shot(16, TEXT("dua_5_donuk.png")); }
+		if (M.bWatch || I <= DuaTestDone || T < M.At + 0.45f) { continue; }
+		DuaTestDone = I;
+		uint8 Do = M.bMasked ? 0 : M.Move;
+		if (Judged == 0) { Do = M.Move == 1 ? 2 : 1; UE_LOG(LogSofra, Log, TEXT("TEST dua: bilerek yanlis hareket.")); }
+		else if (bDuaTestAll && Judged == 3 && !M.bMasked) { Do = 0; UE_LOG(LogSofra, Log, TEXT("TEST dua: bilerek kaciriyor.")); }
+		else if (bDuaTestAll && M.bMasked && !(DuaShotMask & 64)) { DuaShotMask |= 64; Do = M.Move; UE_LOG(LogSofra, Log, TEXT("TEST dua: bilerek Maskeli'yi taklit ediyor.")); }
+		if (Do == 1 || Do == 3) { SetHoldInput(true, true); }
+		if (Do == 2 || Do == 3) { SetHoldInput(true, false); }
+		if (Do == 4) { PC->SetControlRotation(LookElder + FRotator(-24.f, 0.f, 0.f)); }
+		if (Do != 0) { DuaTestRelease = T + 0.35f; }
+		break;
+	}
+	if (bDuaWarned && !(DuaShotMask & 32)) { DuaShotMask |= 32; TestShot(TEXT("dua_6_hata.png")); }
+}
+
 void ASofraDirector::TickFlowTest()
 {
 	// -SofraFlow: bes servisi bastan sona oynar. Corbada ve maskelide birer kez bilerek kural bozar.
@@ -7054,6 +7410,7 @@ void ASofraDirector::TickFlowTest()
 		}
 	}
 
+	if (Service == ESofraService::Prayer) { TickFlowDua(); return; }
 	switch (TestStep)
 	{
 	case 0: // acilis karti, sonra servis basligi karti; sonra ekmek: cani bekle
