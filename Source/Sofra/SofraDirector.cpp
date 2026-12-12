@@ -4450,6 +4450,7 @@ void ASofraDirector::StartMeal()
 	else if (Service == ESofraService::Soup) { BitesTotal = FMath::Max(SpoonCount, 1); }
 	bWaveOn = bSpoonOn = bAutoBite = bWorkWarned = bPrevClick = false;
 	WaveK = 0;
+	WaveMisses = 0;
 	SpoonHops = 0;
 	WorkPauseUntil = 0.f;
 	if (SpoonMesh) { SpoonMesh->SetVisibility(false); }
@@ -4695,6 +4696,7 @@ void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 	if (bClick && !bWaveTaken && Now > WaveT0 - 0.5f)
 	{
 		bWaveTaken = true;
+		WaveMisses = 0;
 		const float Df = Now - T;
 		if (FMath::Abs(Df) <= WaveWin)
 		{
@@ -4716,7 +4718,19 @@ void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 	else if (!bWaveTaken && Now > T + WaveWin)
 	{
 		bWaveTaken = true;
-		WorkFault(Rule_OutOfTurn, TEXT("sirasini kacirdi"));
+		// Kacirmak tek basina hata degil (ilk kez izleyen oyuncu): komsu durter, oyuncuya bakar, dalga yeniden.
+		// Ucuncu kez ust uste kacirilirsa hata sayilir (oyun beklemede kalmasin).
+		if (++WaveMisses < 3)
+		{
+			ASofraGuest* Near = WavePlayerJ >= 1 && WaveOrder.IsValidIndex(WavePlayerJ - 1) ? WaveOrder[WavePlayerJ - 1].Get() : nullptr;
+			WaveEnd(false);
+			WorkPauseUntil = Now + 1.2f;
+			if (Near) { Near->PlayNudge(); Near->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 9.f, 0.f); }
+			UE_LOG(LogSofra, Log, TEXT("Ekmek dalgasi: sira kacti (%d), komsu durttu; dalga yeniden."), WaveMisses);
+			return;
+		}
+		WaveMisses = 0;
+		WorkFault(Rule_OutOfTurn, TEXT("sirasini ust uste kacirdi"));
 		return;
 	}
 	if (Now > WaveT0 + WaveOrder.Num() * WaveStep + 0.5f) { WaveEnd(true); }

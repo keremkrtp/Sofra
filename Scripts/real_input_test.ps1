@@ -313,16 +313,17 @@ try {
         # 4) Ekmek sira dalgasi: can calsin, ilk dalga (once izle) bitsin, sonra SAG tusla tek tik.
         #    Zamanlama tutmayabilir; kanitlanan, gercek tikin dalgaya SAG el olarak ulasmasi.
         $bell = Wait-Log 'Can caldi \(ekmek' 30
-        [void](Wait-Log 'Ekmek dalgasi 2:' 15)
-        Start-Sleep -Milliseconds 3800
+        [void](Wait-Log 'Ekmek dalgasi 1:' 20)
+        Start-Sleep -Milliseconds 2500
         Hold $RDOWN $RUP 120
         Start-Sleep -Milliseconds 1500
         $waveRight = Count-Log 'Ekmek dalgasi: \w+ \([^)]*sag el\)'
         Note "sag tus tiki ekmek dalgasina ulasti (sag el)" ($waveRight -ge 1) ("can=" + $bell + ", dalga sag el=" + $waveRight)
 
         # 5) SOL tusla tek tik: dalgaya SOL el olarak ulasmali.
-        [void](Wait-Log 'Ekmek dalgasi [3-9]:' 15)
-        Start-Sleep -Milliseconds 1200
+        $waves = Count-Log 'Ekmek dalgasi \d+:'
+        [void](Wait-Log 'Ekmek dalgasi \d+:' 15 ($waves + 1))
+        Start-Sleep -Milliseconds 2000
         Hold $LDOWN $LUP 120
         Start-Sleep -Milliseconds 1500
         Fg "tus tiklari sonrasi"

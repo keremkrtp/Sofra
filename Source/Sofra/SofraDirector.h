@@ -920,6 +920,8 @@ private:
 	float WaveWin = 0.3f;
 	bool bWaveOn = false;
 	bool bWaveTaken = false;
+	/** Ust uste kacirilan sira (tiklamadan izleyen oyuncu hemen cezalanmaz). */
+	int32 WaveMisses = 0;
 	bool bWaveDemo = true;
 	int32 WaveBreakerState = 0;
 	float WaveBreakerAt = 0.f;
