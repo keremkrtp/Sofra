@@ -407,8 +407,20 @@ public:
 	bool IsPaused() const { return bPaused; }
 	bool IsTitleScreen() const { return bTitleScreen; }
 	bool IsTitleSettings() const { return bTitleSettings; }
-	bool IsMenuOpen() const { return bPaused || bTitleScreen; }
+	bool IsMenuOpen() const { return bPaused || bTitleScreen || bCredits; }
 	int32 GetTitleSelection() const { return TitleSelection; }
+	// Alp'in arayuzu: ayarlar paneli (acilistan ya da duraklatmadan), oyun sonu ekrani, nisangah.
+	/** Ayarlar paneli acik mi (acilis ya da duraklatma ustunde). */
+	bool IsSettingsOpen() const { return (bTitleScreen && bTitleSettings) || (bPaused && bPauseSettings); }
+	/** Ayarlar panelinde secili satir: 0 ses, 1 fare, 2 grafik, 3 y ekseni, 4 fps, 5 geri. */
+	int32 GetSettingsSelection() const { return bTitleScreen ? TitleSelection : PauseSelection; }
+	/** Ayarlar satirina dogrudan deger (kaydirici: ses 0-100, fare 3-25 onda bir; secenek: sira). */
+	void SetSettingsRowValue(int32 Row, int32 Value);
+	/** Finalden sonra oyun sonu ekrani (jenerik) acik mi; opakligi 0-1. */
+	bool IsCreditsScreen() const { return bCredits; }
+	float GetCreditsAlpha() const;
+	/** Elde nesne var mi (nisangah alt parantezi icin; yalniz okuma). */
+	bool HasHeldItem() const { return Held.IsValid(); }
 	void EnterTitleScreen();
 	void SyncMenuCursor();
 	void SetMenuSelection(int32 NewSelection);
@@ -970,4 +982,10 @@ private:
 	int32 TitleShotStep = 0;
 	float TitleShotRealTime = 0.f;
 	float TitleShotMark = 0.f;
+
+	// Ayarlar paneli duraklatmadan acildi (Geri ve ESC duraklatma paneline doner).
+	bool bPauseSettings = false;
+	/** Ayarlar paneli satirindan ayar: Enter (secenek ilerler) ya da A/D. Geri satirinda true doner. */
+	bool SettingsRowSelect(int32 Row);
+	void SettingsRowAdjust(int32 Row, int32 Delta);
 };

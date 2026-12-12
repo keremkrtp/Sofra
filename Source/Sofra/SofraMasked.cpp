@@ -612,6 +612,16 @@ void ASofraMasked::Tick(float DeltaSeconds)
 		TickStage(DeltaSeconds);
 		return;
 	}
+	if (bHasSkeletalBody)
+	{
+		// Oyuncunun yanina varip elini omzuna koyarken omzunun ustunden egilir (yuz govdeyle kadraja girer).
+		const float WantReachLean = (bAtReach && PauseLeft > 0.f) ? ReachLeanDeg : 0.f;
+		if (!FMath::IsNearlyEqual(WantReachLean, StageLeanSent))
+		{
+			StageLeanSent = WantReachLean;
+			SetBodyLean(WantReachLean, 0.f);
+		}
+	}
 	if (bHalted)
 	{
 		FaceCamera(DeltaSeconds);
@@ -658,12 +668,14 @@ void ASofraMasked::Tick(float DeltaSeconds)
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Want, DeltaSeconds, 5.f));
 }
 
-void ASofraMasked::StageAt(const FVector& Feet, float Yaw, float Lean)
+void ASofraMasked::StageAt(const FVector& Feet, float Yaw, float Lean, float Side)
 {
 	bStaged = true;
 	StageFeet = Feet;
 	StageYaw = Yaw;
 	StageLean = Lean;
+	StageSide = Side;
+	StageLeanSent = -1.f;
 }
 
 FVector ASofraMasked::GetMaskLocation() const
@@ -700,8 +712,21 @@ void ASofraMasked::TickStage(float DeltaSeconds)
 	if (!bStaged && StageLeanNow <= 0.05f) { StageLeanNow = 0.f; }
 	const float WantYaw = (bStageMoving && Distance > 90.f) ? To.Rotation().Yaw : StageYaw;
 	const float Yaw = FMath::RInterpTo(FRotator(0.f, GetActorRotation().Yaw, 0.f), FRotator(0.f, WantYaw, 0.f), DeltaSeconds, 6.f).Yaw;
-	// Pozitif pitch burnu kaldirir: one egilmek eksi.
-	SetActorRotation(FRotator(-StageLeanNow, Yaw, 0.f));
+	if (bHasSkeletalBody)
+	{
+		// Omurgadan egilir (aktor dik kalir); hedef degisince bir kez gonderilir (~0.3 sn yumusak).
+		if (!FMath::IsNearlyEqual(WantLean, StageLeanSent))
+		{
+			StageLeanSent = WantLean;
+			SetBodyLean(WantLean, WantLean > 0.f ? StageSide : 0.f);
+		}
+		SetActorRotation(FRotator(0.f, Yaw, 0.f));
+	}
+	else
+	{
+		// Pozitif pitch burnu kaldirir: one egilmek eksi.
+		SetActorRotation(FRotator(-StageLeanNow, Yaw, 0.f));
+	}
 }
 
 namespace

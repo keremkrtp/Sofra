@@ -63,6 +63,14 @@ namespace
 	// El isleri: ekmekte sirasiz alma/kacirma, corbada dokme ya da kasigi iki kez dusurme.
 	const FName Rule_OutOfTurn(TEXT("OutOfTurn"));
 	const FName Rule_Spill(TEXT("SpilledSoup"));
+
+	// Kisa govde + bas donusu hedefe (PlayGlance): "herkes ona doner" anlarinda ve soguk isaretlerde.
+	void GlanceToward(ASofraGuest* Guest, const AActor* Target)
+	{
+		if (!Guest || !Target) { return; }
+		const FVector To = Target->GetActorLocation() - Guest->GetActorLocation();
+		Guest->PlayGlance(FVector::DotProduct(To, Guest->GetActorRightVector()) > 0.f);
+	}
 	const FName Rule_MovedWhileMasked(TEXT("MovedWhileMasked"));
 
 	FName ServiceTag(ESofraService Service)
@@ -803,6 +811,7 @@ void ASofraDirector::EndCredits()
 	MaskOn = 0.f;
 	CardUntil = -1.f;
 	CardAlpha = 0.f;
+	SyncMenuCursor();
 	if (bIsAutoRun)
 	{
 		UE_LOG(LogSofra, Log, TEXT("Final: bitti, oyun basa sariyor."));
@@ -955,6 +964,7 @@ void ASofraDirector::SetPaused(bool bNewPaused)
 		return;
 	}
 	bPaused = bNewPaused;
+	bPauseSettings = false;
 	if (bPaused)
 	{
 		PauseSelection = 0;
@@ -1093,7 +1103,7 @@ void ASofraDirector::SyncMenuCursor()
 	{
 		return;
 	}
-	const bool bShowCursor = bPaused || (bTitleScreen && !bTitleStarting);
+	const bool bShowCursor = bPaused || (bTitleScreen && !bTitleStarting) || bCredits;
 	if (bShowCursor)
 	{
 		FInputModeGameAndUI Mode;
@@ -1127,10 +1137,86 @@ void ASofraDirector::SetMenuSelection(int32 NewSelection)
 		}
 		return;
 	}
-	if (bPaused && NewSelection >= 0 && NewSelection < 8)
+	if (bPaused && NewSelection >= 0 && NewSelection < (bPauseSettings ? 6 : 4))
 	{
 		PauseSelection = NewSelection;
 	}
+}
+
+// Ayarlar paneli satir sirasi (Alp'in tasarimi): 0 ses, 1 fare, 2 grafik, 3 y ekseni, 4 fps, 5 geri.
+// AdjustSetting dizini: 0 fare, 1 ses, 2 y ekseni, 3 goruntu, 4 fps.
+static int32 SettingForRow(int32 Row)
+{
+	static const int32 Map[5] = { 1, 0, 3, 2, 4 };
+	return (Row >= 0 && Row < 5) ? Map[Row] : -1;
+}
+
+void ASofraDirector::SettingsRowAdjust(int32 Row, int32 Delta)
+{
+	const int32 Setting = SettingForRow(Row);
+	if (Setting >= 0 && Delta != 0)
+	{
+		AdjustSetting(Setting, Delta, false);
+	}
+}
+
+bool ASofraDirector::SettingsRowSelect(int32 Row)
+{
+	if (Row == 5)
+	{
+		UE_LOG(LogSofra, Log, TEXT("Ayarlar: geri"));
+		return true;
+	}
+	// Enter: Grafik dongusel ilerler, Y ekseni ve FPS degisir; kaydiricilarda bir sey yapmaz (A/D ile).
+	if (Row == 2) { AdjustSetting(3, 1, true); }
+	else if (Row == 3 || Row == 4) { AdjustSetting(SettingForRow(Row), 1, false); }
+	return false;
+}
+
+void ASofraDirector::SetSettingsRowValue(int32 Row, int32 Value)
+{
+	if (!IsSettingsOpen())
+	{
+		return;
+	}
+	if (Row == 0 && FMath::Clamp(FMath::RoundToInt32(Value / 10.f) * 10, 0, 100) != VolumePercent)
+	{
+		VolumePercent = FMath::Clamp(FMath::RoundToInt32(Value / 10.f) * 10, 0, 100);
+		ApplySettings();
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: ses=%d"), VolumePercent);
+	}
+	else if (Row == 1 && FMath::Clamp(Value, 3, 25) != MouseSpeedTenths)
+	{
+		MouseSpeedTenths = FMath::Clamp(Value, 3, 25);
+		ApplySettings();
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: fare hizi=%.1f"), GetMouseSpeed());
+	}
+	else if (Row == 2 && Value >= 0 && Value <= 2 && Value != QualityLevel)
+	{
+		// Dongusel ilerleme ayni yoldan gecsin (komut satiri bayraklari, kayit, log).
+		QualityLevel = (Value + 2) % 3;
+		AdjustSetting(3, 1, true);
+	}
+	else if (Row == 3 && (Value != 0) != bInvertYSetting)
+	{
+		AdjustSetting(2, 1, false);
+	}
+	else if (Row == 4 && (Value != 0) != bShowFpsSetting)
+	{
+		AdjustSetting(4, 1, false);
+	}
+}
+
+float ASofraDirector::GetCreditsAlpha() const
+{
+	if (!bCredits || !GetWorld())
+	{
+		return 0.f;
+	}
+	// Jenerik karti ile birlikte belirir; kart sonra solsa da ekran 'Ana menu' secilene kadar kalir.
+	return FMath::Max(CardAlpha, FMath::Clamp((GetWorld()->GetTimeSeconds() - CreditsStart) / 0.8f, 0.f, 1.f));
 }
 
 bool ASofraDirector::WasRecentlyUnpaused() const
@@ -1208,9 +1294,18 @@ void ASofraDirector::TogglePause()
 	{
 		if (bTitleSettings && !bTitleStarting)
 		{
+			UE_LOG(LogSofra, Log, TEXT("Ayarlar: geri"));
 			bTitleSettings = false;
 			TitleSelection = 1;
 		}
+		return;
+	}
+	// Duraklatmadan acilan ayarlar: ESC once duraklatma paneline doner.
+	if (bPaused && bPauseSettings)
+	{
+		UE_LOG(LogSofra, Log, TEXT("Ayarlar: geri"));
+		bPauseSettings = false;
+		PauseSelection = 1;
 		return;
 	}
 	SetPaused(!bPaused);
@@ -1233,7 +1328,7 @@ void ASofraDirector::PauseMenuMove(int32 Delta)
 	{
 		return;
 	}
-	constexpr int32 RowCount = 8;
+	const int32 RowCount = bPauseSettings ? 6 : 4;
 	PauseSelection = (PauseSelection + (Delta % RowCount) + RowCount) % RowCount;
 }
 
@@ -1245,27 +1340,34 @@ void ASofraDirector::PauseMenuAdjust(int32 Delta)
 	}
 	if (bTitleScreen)
 	{
-		if (bTitleSettings && !bTitleStarting && TitleSelection >= 0 && TitleSelection <= 4)
+		if (bTitleSettings && !bTitleStarting)
 		{
-			AdjustSetting(TitleSelection, Delta, false);
+			SettingsRowAdjust(TitleSelection, Delta);
 		}
 		return;
 	}
-	if (!bPaused)
+	if (bPaused && bPauseSettings)
 	{
-		return;
-	}
-	if (PauseSelection >= 1 && PauseSelection <= 5)
-	{
-		AdjustSetting(PauseSelection - 1, Delta, false);
+		SettingsRowAdjust(PauseSelection, Delta);
 	}
 }
 
 void ASofraDirector::PauseMenuSelect()
 {
+	// Oyun sonu ekrani: tek dugme 'Ana menu' (acilis ekranina doner).
+	if (bCredits && !bTitleScreen && !bPaused)
+	{
+		if (GetWorld()->GetTimeSeconds() - CreditsStart > 0.5f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("Oyun sonu: ana menu"));
+			EndCredits();
+		}
+		return;
+	}
 	if (bTitleScreen)
 	{
-		if (bTitleStarting) { return; }
+		// Onceki ekrandan (oyun sonu, duraklatma) gelen ayni tus/tik baslatmasin.
+		if (bTitleStarting || TitleTime < 0.3f) { return; }
 		if (!bTitleSettings)
 		{
 			if (TitleSelection == 0)
@@ -1277,6 +1379,7 @@ void ASofraDirector::PauseMenuSelect()
 			}
 			else if (TitleSelection == 1)
 			{
+				UE_LOG(LogSofra, Log, TEXT("Ayarlar: acildi (acilis)"));
 				bTitleSettings = true;
 				TitleSelection = 0;
 			}
@@ -1286,21 +1389,10 @@ void ASofraDirector::PauseMenuSelect()
 				UKismetSystemLibrary::QuitGame(this, UGameplayStatics::GetPlayerController(this, 0), EQuitPreference::Quit, false);
 			}
 		}
-		else
+		else if (SettingsRowSelect(TitleSelection))
 		{
-			if (TitleSelection == 2 || TitleSelection == 4)
-			{
-				AdjustSetting(TitleSelection, 1, false);
-			}
-			else if (TitleSelection == 3)
-			{
-				AdjustSetting(3, 1, true);
-			}
-			else if (TitleSelection == 5)
-			{
-				bTitleSettings = false;
-				TitleSelection = 1;
-			}
+			bTitleSettings = false;
+			TitleSelection = 1;
 		}
 		return;
 	}
@@ -1308,25 +1400,32 @@ void ASofraDirector::PauseMenuSelect()
 	{
 		return;
 	}
+	if (bPauseSettings)
+	{
+		if (SettingsRowSelect(PauseSelection))
+		{
+			bPauseSettings = false;
+			PauseSelection = 1;
+		}
+		return;
+	}
+	// Duraklatma paneli: 0 Devam et, 1 Ayarlar, 2 Bastan basla, 3 Ana menu (oyundan cikis acilis ekraninda).
 	switch (PauseSelection)
 	{
 	case 0:
 		SetPaused(false);
 		break;
-	case 3:
-	case 5:
-		AdjustSetting(PauseSelection - 1, 1, false);
+	case 1:
+		UE_LOG(LogSofra, Log, TEXT("Ayarlar: acildi (duraklatma)"));
+		bPauseSettings = true;
+		PauseSelection = 0;
 		break;
-	case 4:
-		// Enter ile goruntu duzeyi dongusel ilerler: dusuk -> orta -> yuksek -> dusuk.
-		AdjustSetting(3, 1, true);
-		break;
-	case 6:
+	case 2:
 		RestartFromOpening();
 		break;
-	case 7:
-		UE_LOG(LogSofra, Log, TEXT("Duraklat: cikis"));
-		UKismetSystemLibrary::QuitGame(this, UGameplayStatics::GetPlayerController(this, 0), EQuitPreference::Quit, false);
+	case 3:
+		UE_LOG(LogSofra, Log, TEXT("Duraklat: ana menu"));
+		EnterTitleScreen();
 		break;
 	default:
 		break;
@@ -1628,7 +1727,7 @@ void ASofraDirector::LiarCaught()
 	ASofraGuest* Elder = FindElder();
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); GlanceToward(Guest, Offender); }
 	}
 	Offender->SetFrozen(true);
 	if (Elder) { Elder->SetHandWorld(false, Offender->GetActorLocation() + FVector(0.f, 0.f, 110.f), 9.f); }
@@ -1978,11 +2077,13 @@ void ASofraDirector::TickFinalEnd(float DeltaSeconds)
 			UE_LOG(LogSofra, Log, TEXT("Jenerik: gosterildi"));
 			bCredits = true;
 			CreditsStart = GetWorld()->GetTimeSeconds();
+			if (!bIsAutoRun) { SyncMenuCursor(); }
 			FinalSet(8);
 		}
 		break;
 	case 8:
-		if (FinalTime > (bIsAutoRun ? 1.6f : 8.6f))
+		// Oyun sonu ekrani: normal oyunda 'Ana menu' dugmesi (ya da herhangi bir tus) bekler.
+		if (bIsAutoRun && FinalTime > 1.6f)
 		{
 			EndCredits();
 		}
@@ -2088,7 +2189,7 @@ void ASofraDirector::SoupDemoCaught()
 	// Herkes (yasli dahil) ona doner; o kasik agzinda donup kalir. Yasli eliyle onu gosterir.
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); GlanceToward(Guest, Offender); }
 	}
 	Offender->SetFrozen(true);
 	if (ASofraGuest* Elder = FindElder())
@@ -2202,7 +2303,7 @@ void ASofraDirector::HandDemoCaught()
 	ASofraGuest* Elder = FindElder();
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); GlanceToward(Guest, Offender); }
 	}
 	if (Elder) { Elder->SetHandWorld(false, Offender->GetActorLocation() + FVector(0.f, 0.f, 110.f), 9.f); }
 	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.55f); }
@@ -2895,15 +2996,21 @@ void ASofraDirector::StageDemo(ASofraGuest* Guest, int32 Side)
 	const FVector MaskAt = Head + Right * Side * 28.f + Fwd * 4.f + FVector(0.f, 0.f, 6.f);
 	const float Floor = Masked->GetActorLocation().Z;
 	const float H = Masked->GetMaskHeight();
-	const float Up = FMath::Clamp(static_cast<float>(MaskAt.Z - Floor) / H, 0.85f, 1.f);
-	const float Lean = FMath::RadiansToDegrees(FMath::Acos(Up));
-	// Govde misafirin yuzune doner (kukuleta maskeyi ortmesin: maske yandan gorunur).
-	const float Yaw = Fwd.Rotation().Yaw - Side * 35.f;
-	const FVector Dir = FRotator(0.f, Yaw, 0.f).Vector();
-	const float Reach = H * FMath::Sin(FMath::DegreesToRadians(Lean)) + 14.f;
+	// Omurgadan ~30 derece one, misafire dogru 15 derece yana (iskelet yoksa ayni aci butun govdeden).
+	const float Lean = 30.f;
+	const float Pivot = Masked->HasSkeletalBody() ? 95.f : 0.f; // bel yuksekligi
+	// Govde misafirin basi ile oyuncunun arasina doner: misafirin yuzune egilir ama maske oyuncudan
+	// en kotu yandan (profil) gorunur, kukuleta sirtini donmez.
+	FVector ToHead = Head - MaskAt; ToHead.Z = 0.f;
+	FVector ToCam = FVector::ForwardVector;
+	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0)) { ToCam = Camera->GetCameraLocation() - MaskAt; ToCam.Z = 0.f; }
+	FVector Dir = ToHead.GetSafeNormal() + ToCam.GetSafeNormal();
+	Dir = Dir.IsNearlyZero() ? ToHead.GetSafeNormal() : Dir.GetSafeNormal();
+	const float Yaw = Dir.Rotation().Yaw;
+	const float Reach = (H - Pivot) * FMath::Sin(FMath::DegreesToRadians(Lean)) + 14.f;
 	FVector Feet = MaskAt - Dir * Reach;
 	Feet.Z = Floor;
-	Masked->StageAt(Feet, Yaw, Lean);
+	Masked->StageAt(Feet, Yaw, Lean, -Side * 15.f);
 	UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi: Maskeli %s tarafa, egim %.0f derece."), Side < 0 ? TEXT("sol") : TEXT("sag"), Lean);
 }
 
@@ -4689,7 +4796,7 @@ void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 			Guest->RestartEat(FMath::Max(WaveStep * 1.6f, 0.6f));
 			if (BiteSound) { UGameplayStatics::PlaySound2D(this, BiteSound, 0.12f, 1.2f + 0.03f * J); }
 			// Soguk isaret: siradan onceki komsu aldiginda oyuncuya doner (simdi sen).
-			if (J == WavePlayerJ - 1) { Guest->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 8.f, 0.f); }
+			if (J == WavePlayerJ - 1) { Guest->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 8.f, 0.f); GlanceToward(Guest, UGameplayStatics::GetPlayerPawn(this, 0)); }
 		}
 		if (J >= 2 && WaveOrder[J - 2].IsValid()) { WaveOrder[J - 2]->SetEating(false); }
 		if (J == WavePlayerJ + 1 && WavePlayerJ >= 1 && WaveOrder[WavePlayerJ - 1].IsValid()) { WaveOrder[WavePlayerJ - 1]->SetWatchTarget(nullptr); }
@@ -4753,7 +4860,7 @@ void ASofraDirector::WaveBreaker()
 	Breaker->RestartEat(1.1f);
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest && Guest != Breaker) { Guest->SetEating(false); Guest->SetWatchTarget(Breaker, 7.f); }
+		if (Guest && Guest != Breaker) { Guest->SetEating(false); Guest->SetWatchTarget(Breaker, 7.f); GlanceToward(Guest, Breaker); }
 	}
 	// Yanindaki durter: yanlis yapildi.
 	const int32 Index = Seating.IndexOfByKey(Breaker);
@@ -5864,8 +5971,8 @@ void ASofraDirector::RunShotTest()
 
 void ASofraDirector::TickPauseShotTest()
 {
-	// -SofraPauseShot: 3 sn sonra duraklatir (p1), iki satir asagi inip degeri arttirir (p2),
-	// menuyu kapatir, 2 sn sonra oyun surerken ve kontrol ipucu gorunurken goruntu alip (p3) cikar.
+	// -SofraPauseShot: 3 sn sonra duraklatir (p1 duraklatma paneli), Ayarlar'i acar (p2 ayarlar paneli),
+	// kaydiricilari ve secenekleri degistirir (p3), ESC ve Devam et ile kapatir, 2 sn sonra (p4) cikar.
 	const float RealNow = GetWorld()->GetRealTimeSeconds();
 	const float GameNow = GetWorld()->GetTimeSeconds();
 
@@ -5893,24 +6000,18 @@ void ASofraDirector::TickPauseShotTest()
 	case 3:
 		if (RealNow - PauseShotRealTime >= 0.4f)
 		{
-			// Bir satir asagi (FARE HIZI): bir artir (1.0 -> 1.1); bir satir daha asagi (SES): bir artir (100 sinir).
+			// Ayarlar dugmesine in (1) ve ayarlar panelini ac (ilk satir: Ses seviyesi).
 			PauseMenuMove(1);
-			PauseMenuAdjust(1);
-			PauseMenuMove(1);
-			PauseMenuAdjust(1);
-			if (const USofraSettingsSave* Check = Cast<USofraSettingsSave>(UGameplayStatics::LoadGameFromSlot(SettingsSlotName(), 0)))
-			{
-				UE_LOG(LogSofra, Log, TEXT("Ayar: kalicilik dogrulandi (fare hizi=%.1f, ses=%d, y ekseni=%s)"),
-					Check->MouseSpeedTenths * 0.1f, Check->VolumePercent, Check->bInvertY ? TEXT("ters") : TEXT("normal"));
-			}
+			PauseMenuSelect();
 			PauseShotRealTime = RealNow;
 			PauseShotStep = 4;
 		}
 		break;
 	case 4:
-		if (RealNow - PauseShotRealTime >= 0.3f)
+		if (RealNow - PauseShotRealTime >= 0.4f)
 		{
-			TestShot(TEXT("p2_ayar.png"));
+			UE_LOG(LogSofra, Log, TEXT("TEST ayarlar paneli: acik=%d, secili satir=%d"), IsSettingsOpen() ? 1 : 0, GetSettingsSelection());
+			TestShot(TEXT("p2_ayarlar.png"));
 			PauseShotRealTime = RealNow;
 			PauseShotStep = 5;
 		}
@@ -5918,12 +6019,24 @@ void ASofraDirector::TickPauseShotTest()
 	case 5:
 		if (RealNow - PauseShotRealTime >= 0.4f)
 		{
-			// GORUNTU satirina in (4), bir kez degistir (ORTA -> YUKSEK), FPS satirini ac (5), GORUNTU secili kalsin.
-			PauseMenuMove(2);
+			// Ses: D ile bir adim (100 sinir), A ile bir adim (90), kaydiriciya tik gibi dogrudan 70.
+			// Fare hassasiyeti: D ile bir adim (1.0 -> 1.1). Grafik: D ile (ORTA -> YUKSEK). FPS: D ile ac.
+			// Sonra Fare hassasiyeti satiri secili kalsin (odakli kaydirici goruntude).
 			PauseMenuAdjust(1);
+			PauseMenuAdjust(-1);
+			SetSettingsRowValue(0, 70);
 			PauseMenuMove(1);
 			PauseMenuAdjust(1);
-			PauseMenuMove(-1);
+			if (const USofraSettingsSave* Check = Cast<USofraSettingsSave>(UGameplayStatics::LoadGameFromSlot(SettingsSlotName(), 0)))
+			{
+				UE_LOG(LogSofra, Log, TEXT("Ayar: kalicilik dogrulandi (fare hizi=%.1f, ses=%d, y ekseni=%s)"),
+					Check->MouseSpeedTenths * 0.1f, Check->VolumePercent, Check->bInvertY ? TEXT("ters") : TEXT("normal"));
+			}
+			PauseMenuMove(1);
+			PauseMenuAdjust(1);
+			PauseMenuMove(2);
+			PauseMenuAdjust(1);
+			PauseMenuMove(-3);
 			if (const USofraSettingsSave* Check = Cast<USofraSettingsSave>(UGameplayStatics::LoadGameFromSlot(SettingsSlotName(), 0)))
 			{
 				UE_LOG(LogSofra, Log, TEXT("Ayar: kalicilik dogrulandi (fare hizi=%.1f, ses=%d, y ekseni=%s, goruntu=%s, fps=%s)"),
@@ -5937,7 +6050,7 @@ void ASofraDirector::TickPauseShotTest()
 	case 6:
 		if (RealNow - PauseShotRealTime >= 0.4f)
 		{
-			TestShot(TEXT("p4_goruntu.png"));
+			TestShot(TEXT("p3_kaydirici.png"));
 			PauseShotRealTime = RealNow;
 			PauseShotStep = 7;
 		}
@@ -5946,7 +6059,11 @@ void ASofraDirector::TickPauseShotTest()
 		if (RealNow - PauseShotRealTime >= 0.4f)
 		{
 			UE_LOG(LogSofra, Log, TEXT("TEST duraklatma: oyun zamani farki=%.3f sn (0 olmali)"), GameNow - PauseShotGameMark);
-			SetPaused(false);
+			// ESC: ayarlardan duraklatma paneline (Ayarlar secili), sonra Devam et.
+			TogglePause();
+			UE_LOG(LogSofra, Log, TEXT("TEST ayarlar ESC: ayarlar acik=%d, duraklatma=%d, secili=%d (0, 1, 1 olmali)"), IsSettingsOpen() ? 1 : 0, bPaused ? 1 : 0, PauseSelection);
+			PauseMenuMove(-1);
+			PauseMenuSelect();
 			PauseShotGameMark = GetWorld()->GetTimeSeconds();
 			PauseShotRealTime = RealNow;
 			PauseShotStep = 8;
@@ -5958,7 +6075,7 @@ void ASofraDirector::TickPauseShotTest()
 			const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 			UE_LOG(LogSofra, Log, TEXT("TEST devam: oyun zamani +%.2f sn ilerledi, kontrol ipucu opaklik=%.2f, imlec=%d (0 olmali)"),
 				GetWorld()->GetTimeSeconds() - PauseShotGameMark, ControlsHintAlpha, (PC && PC->bShowMouseCursor) ? 1 : 0);
-			TestShot(TEXT("p3_devam.png"));
+			TestShot(TEXT("p4_devam.png"));
 			PauseShotRealTime = RealNow;
 			PauseShotStep = 9;
 		}
@@ -5979,7 +6096,8 @@ void ASofraDirector::TickPauseShotTest()
 
 void ASofraDirector::TickTitleShotTest()
 {
-	// -SofraTitleShot: acilis ekrani (t1), AYARLAR (t2), geri don + BASLA -> 3 sn sonra (t3) ve cikis.
+	// -SofraTitleShot: acilis ekrani (t1), Ayarlar (t2), geri don + Basla -> 3 sn sonra (t3),
+	// duraklat + Ana menu -> acilis ekrani (t4) ve cikis.
 	const float RealNow = GetWorld()->GetRealTimeSeconds();
 	switch (TitleShotStep)
 	{
@@ -6036,6 +6154,26 @@ void ASofraDirector::TickTitleShotTest()
 		}
 		break;
 	case 6:
+		if (RealNow - TitleShotRealTime >= 0.5f)
+		{
+			// Duraklat, 'Ana menu' (dorduncu dugme): acilis ekranina donulmeli.
+			SetPaused(true);
+			PauseMenuMove(3);
+			PauseMenuSelect();
+			TitleShotRealTime = RealNow;
+			TitleShotStep = 7;
+		}
+		break;
+	case 7:
+		if (RealNow - TitleShotRealTime >= 1.5f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST ana menu: acilis ekrani=%d, duraklatma=%d (1, 0 olmali)"), bTitleScreen ? 1 : 0, bPaused ? 1 : 0);
+			TestShot(TEXT("t4_ana_menu.png"));
+			TitleShotRealTime = RealNow;
+			TitleShotStep = 8;
+		}
+		break;
+	case 8:
 		if (RealNow - TitleShotRealTime >= 0.5f)
 		{
 			UGameplayStatics::DeleteGameInSlot(SettingsSlotName(), 0);
