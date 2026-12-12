@@ -494,6 +494,14 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 				}
 			}
 		}
+		if (CloseAboveHandL && CloseAboveHandR && CloseAboveSleeveL && CloseAboveSleeveR)
+		{
+			SavedAboveHandL = CloseAboveHandL->GetRelativeTransform();
+			SavedAboveHandR = CloseAboveHandR->GetRelativeTransform();
+			SavedAboveSleeveL = CloseAboveSleeveL->GetRelativeTransform();
+			SavedAboveSleeveR = CloseAboveSleeveR->GetRelativeTransform();
+			bSavedAboveLimbs = true;
+		}
 		if (CloseAboveRoot) { CloseAboveRoot->SetVisibility(bCloseFaceAbove, true); }
 		// Ihlalde omza inen soluk eldivenli el ve koyu siyah pelerin yeni.
 		if (PunishHandR)
@@ -553,6 +561,7 @@ void ASofraMasked::EnsurePath()
 void ASofraMasked::BeginWalk()
 {
 	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
+	EndTakenOverlay();
 	EnsurePath();
 	if (WorldPath.Num() < 2)
 	{
@@ -575,6 +584,7 @@ void ASofraMasked::BeginWalk()
 void ASofraMasked::ResetWalk()
 {
 	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
+	EndTakenOverlay();
 	EnsurePath();
 	// Ihlallerle degisen yol ve hiz ilk haline doner.
 	WorldPath = BasePath;
@@ -634,7 +644,7 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 				+ (GetActorLocation() - Grab->GetActorLocation()).GetSafeNormal2D() * 6.f;
 		}
 	}
-	const bool bWant = !bPunishHandActive && State == EState::Walking && ((!bSuppressReachHand && bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f) || Grab);
+	const bool bWant = !bPunishHandActive && !bTakenOverlayActive && State == EState::Walking && ((!bSuppressReachHand && bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f) || Grab);
 	const float GrabRate = (bIntroControl && Grab) ? 2.6f : (Grab ? 1.8f : (bWant ? 0.8f : 1.1f));
 	ReachAlpha = FMath::FInterpConstantTo(ReachAlpha, bWant ? 1.f : 0.f, DeltaSeconds, GrabRate);
 	const bool bShow = ReachAlpha > 0.01f && State == EState::Walking;
@@ -800,6 +810,7 @@ void ASofraMasked::SetEyeBodyPose(bool bActive, const FVector& FeetLocation, flo
 void ASofraMasked::StageAtReachForEyeTest()
 {
 	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
+	EndTakenOverlay();
 	EnsurePath();
 	if (!WorldPath.IsValidIndex(ReachAt))
 	{
@@ -1190,6 +1201,7 @@ bool ASofraMasked::ConsumeFootPlant()
 void ASofraMasked::SetIntroPose(const FVector& Feet, float Yaw, bool bMoving, float LeanFwd, float LeanSide)
 {
 	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
+	EndTakenOverlay();
 	EnsurePath();
 	if (!bIntroControl && Hand)
 	{
@@ -1238,7 +1250,8 @@ void ASofraMasked::EndIntroPose()
 
 void ASofraMasked::UpdateOverlayActorVisibility()
 {
-	const bool bWantOverlay = bPunishHandActive;
+	const bool bWantOverlay = bPunishHandActive || bTakenOverlayActive;
+	const bool bHideMain = bTakenOverlayActive || (bPunishHandActive && State != EState::Walking);
 	auto SetMainHidden = [this](bool bHideBody)
 	{
 		for (USceneComponent* Comp : {
@@ -1257,15 +1270,12 @@ void ASofraMasked::UpdateOverlayActorVisibility()
 
 	if (bWantOverlay)
 	{
-		if (State != EState::Walking)
+		if (bHideMain && !bOverlayHidBody)
 		{
-			if (!bOverlayHidBody)
-			{
-				bOverlayHidBody = true;
-				SetMainHidden(true);
-			}
-			SetActorHiddenInGame(false);
+			bOverlayHidBody = true;
+			SetMainHidden(true);
 		}
+		SetActorHiddenInGame(false);
 	}
 	else
 	{
@@ -1328,6 +1338,208 @@ void ASofraMasked::SetPunishShoulderHand(bool bShow, const FVector& CameraLoc, c
 	PunishLight->SetWorldLocation(PalmPos + CamUp * 9.f + CamFwd * 4.f - CamRight * 4.f);
 	PunishLight->SetIntensity(0.95f * A);
 	PunishLight->SetVisibility(true);
+}
+
+void ASofraMasked::SetTakenOverlay(bool bShow, const FVector& CameraLoc, const FRotator& CameraRot, float HandsAlpha, float MaskAlpha)
+{
+	if (!bShow)
+	{
+		EndTakenOverlay();
+		return;
+	}
+	if (!CloseRoot || !CloseAboveRoot || !CloseAboveHandL || !CloseAboveHandR || !CloseAboveSleeveL || !CloseAboveSleeveR)
+	{
+		return;
+	}
+
+	if (!bTakenOverlayActive)
+	{
+		bTakenOverlayActive = true;
+		SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
+		UpdateOverlayActorVisibility();
+
+		// CloseAboveHandL/R ve kollari dunya uzayinda omuzlara kilitle (maske ustten bagimsiz egilsin).
+		for (UStaticMeshComponent* Limb : { CloseAboveHandL.Get(), CloseAboveHandR.Get(), CloseAboveSleeveL.Get(), CloseAboveSleeveR.Get() })
+		{
+			Limb->SetUsingAbsoluteLocation(true);
+			Limb->SetUsingAbsoluteRotation(true);
+			Limb->SetUsingAbsoluteScale(true);
+		}
+		// Iki soluk eldiven ve derin siyah pelerin yeni.
+		for (UStaticMeshComponent* HandComp : { CloseAboveHandL.Get(), CloseAboveHandR.Get() })
+		{
+			if (UMaterialInstanceDynamic* Mat = Cast<UMaterialInstanceDynamic>(HandComp->GetMaterial(0)))
+			{
+				Mat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.90f, 0.85f, 0.78f));
+				Mat->SetScalarParameterValue(TEXT("Emissive"), 0.06f);
+				Mat->SetScalarParameterValue(TEXT("Roughness"), 0.65f);
+			}
+		}
+		for (UStaticMeshComponent* SleeveComp : { CloseAboveSleeveL.Get(), CloseAboveSleeveR.Get() })
+		{
+			if (UMaterialInstanceDynamic* Mat = Cast<UMaterialInstanceDynamic>(SleeveComp->GetMaterial(0)))
+			{
+				Mat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.015f, 0.012f, 0.016f));
+				Mat->SetScalarParameterValue(TEXT("Roughness"), 0.96f);
+			}
+		}
+	}
+
+	const FRotationMatrix CamMat(CameraRot);
+	const FVector CamFwd = CamMat.GetUnitAxis(EAxis::X);
+	const FVector CamRight = CamMat.GetUnitAxis(EAxis::Y);
+	const FVector CamUp = CamMat.GetUnitAxis(EAxis::Z);
+
+	// 1. Iki soluk eldivenli el arkadan iki omzun ustune iner.
+	const float HA = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(HandsAlpha, 0.f, 1.f));
+	const bool bShowHands = HA > 0.01f;
+	CloseAboveRoot->SetVisibility(bShowHands || MaskAlpha > 0.01f, false);
+	if (bShowHands)
+	{
+		for (int32 SideIdx = 0; SideIdx < 2; ++SideIdx)
+		{
+			const bool bRight = (SideIdx == 1);
+			const float Side = bRight ? 1.f : -1.f;
+			UStaticMeshComponent* HandComp = bRight ? CloseAboveHandR.Get() : CloseAboveHandL.Get();
+			UStaticMeshComponent* SleeveComp = bRight ? CloseAboveSleeveR.Get() : CloseAboveSleeveL.Get();
+
+			const FVector StartPalm = CameraLoc + CamFwd * 10.f + CamRight * (Side * 38.f) + CamUp * (-16.f);
+			const FVector LandPalm = CameraLoc + CamFwd * 34.5f + CamRight * (Side * 19.5f) + CamUp * (-12.8f);
+			const FVector PalmPos = FMath::Lerp(StartPalm, LandPalm, HA);
+
+			const FVector HandFwd = (CamFwd * 0.68f - CamRight * (Side * 0.48f) - CamUp * 0.52f).GetSafeNormal();
+			FVector HandUp = (CamUp * 0.80f - CamFwd * 0.45f - CamRight * (Side * 0.34f));
+			HandUp = (HandUp - HandFwd * FVector::DotProduct(HandUp, HandFwd)).GetSafeNormal();
+
+			const FTransform HandXf = SofraLimbs::HandTransform(bRight, PalmPos, HandFwd, HandUp, 17.5f);
+			HandComp->SetWorldTransform(HandXf);
+			HandComp->SetVisibility(true);
+
+			const FVector WristPt = SofraLimbs::Wrist(bRight, HandXf) + HandFwd * 1.4f;
+			const FVector ShoulderBack = CameraLoc - CamFwd * 12.f + CamRight * (Side * 45.f) + CamUp * (-14.f);
+			SleeveComp->SetWorldTransform(SofraLimbs::SleeveTransform(ShoulderBack, WristPt, 10.5f));
+			SleeveComp->SetVisibility(true);
+		}
+		if (PunishLight)
+		{
+			PunishLight->SetAttenuationRadius(48.f);
+			PunishLight->SetWorldLocation(CameraLoc + CamFwd * 32.f + CamUp * (-3.f));
+			PunishLight->SetIntensity(1.15f * HA);
+			PunishLight->SetVisibility(true);
+		}
+	}
+	else
+	{
+		CloseAboveHandL->SetVisibility(false);
+		CloseAboveHandR->SetVisibility(false);
+		CloseAboveSleeveL->SetVisibility(false);
+		CloseAboveSleeveR->SetVisibility(false);
+		if (PunishLight) { PunishLight->SetVisibility(false); }
+	}
+
+	// 2. Maskeli'nin basligi ve ters maskesi kadrajin ust kenarindan yakina egilir.
+	const float MA = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(MaskAlpha, 0.f, 1.f));
+	const bool bShowMask = MA > 0.01f;
+	if (CloseBody) { CloseBody->SetVisibility(false); }
+	if (CloseMask) { CloseMask->SetVisibility(bShowMask); }
+	if (CloseEyeL) { CloseEyeL->SetVisibility(bShowMask); }
+	if (CloseEyeR) { CloseEyeR->SetVisibility(bShowMask); }
+	if (CloseHoodBack) { CloseHoodBack->SetVisibility(bShowMask); }
+	if (CloseAboveBody) { CloseAboveBody->SetVisibility(bShowMask); }
+	// Kure dolgu parcalari (CloseAboveBrowDrop vb.) ters maske altinda gri yumurta yapmasin diye kapali.
+	for (UStaticMeshComponent* Part : CloseAboveParts)
+	{
+		if (Part) { Part->SetVisibility(false); }
+	}
+	if (CloseLight)
+	{
+		CloseLight->SetVisibility(bShowMask);
+	}
+	if (bShowMask)
+	{
+		const float ElevRad = FMath::DegreesToRadians(FMath::Lerp(46.f, 22.5f, MA));
+		const float DistCm = FMath::Lerp(43.f, 36.f, MA);
+		const FVector FaceDir = (CamFwd * FMath::Cos(ElevRad) + CamUp * FMath::Sin(ElevRad)).GetSafeNormal();
+		const FVector MaskPos = CameraLoc + FaceDir * DistCm;
+		const FVector MaskFwd = -FaceDir;
+		FVector MaskUp = -CamUp;
+		MaskUp = (MaskUp - MaskFwd * FVector::DotProduct(MaskUp, MaskFwd)).GetSafeNormal();
+		const FRotator MaskRot = FRotationMatrix::MakeFromXZ(MaskFwd, MaskUp).Rotator();
+
+		CloseRoot->SetWorldScale3D(FVector(1.0f));
+		CloseRoot->SetWorldLocationAndRotation(MaskPos, MaskRot);
+		if (CloseLight)
+		{
+			CloseLight->SetSpecularScale(0.35f);
+			CloseLight->SetAttenuationRadius(24.f);
+			CloseLight->SetIntensity(1.25f * MA);
+		}
+		if (CloseEyeMat)
+		{
+			CloseEyeMat->SetScalarParameterValue(TEXT("Emissive"), FMath::Lerp(1.5f, 6.5f, MA));
+		}
+	}
+}
+
+void ASofraMasked::EndTakenOverlay()
+{
+	if (!bTakenOverlayActive)
+	{
+		return;
+	}
+	bTakenOverlayActive = false;
+
+	// Goz temasi (CloseAbove) bilesenlerini eski goreli konum ve renklerine eksiksiz dondur.
+	for (UStaticMeshComponent* Limb : { CloseAboveHandL.Get(), CloseAboveHandR.Get(), CloseAboveSleeveL.Get(), CloseAboveSleeveR.Get() })
+	{
+		if (!Limb) { continue; }
+		Limb->SetUsingAbsoluteLocation(false);
+		Limb->SetUsingAbsoluteRotation(false);
+		Limb->SetUsingAbsoluteScale(false);
+	}
+	if (bSavedAboveLimbs)
+	{
+		if (CloseAboveHandL) { CloseAboveHandL->SetRelativeTransform(SavedAboveHandL); }
+		if (CloseAboveHandR) { CloseAboveHandR->SetRelativeTransform(SavedAboveHandR); }
+		if (CloseAboveSleeveL) { CloseAboveSleeveL->SetRelativeTransform(SavedAboveSleeveL); }
+		if (CloseAboveSleeveR) { CloseAboveSleeveR->SetRelativeTransform(SavedAboveSleeveR); }
+	}
+	const FLinearColor AboveGloveTint(0.06f, 0.06f, 0.08f);
+	const FLinearColor AboveSleeveTint(0.08f, 0.08f, 0.10f);
+	for (UStaticMeshComponent* HandComp : { CloseAboveHandL.Get(), CloseAboveHandR.Get() })
+	{
+		if (UMaterialInstanceDynamic* Mat = HandComp ? Cast<UMaterialInstanceDynamic>(HandComp->GetMaterial(0)) : nullptr)
+		{
+			Mat->SetVectorParameterValue(TEXT("Tint"), AboveGloveTint);
+			Mat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+		}
+	}
+	for (UStaticMeshComponent* SleeveComp : { CloseAboveSleeveL.Get(), CloseAboveSleeveR.Get() })
+	{
+		if (UMaterialInstanceDynamic* Mat = SleeveComp ? Cast<UMaterialInstanceDynamic>(SleeveComp->GetMaterial(0)) : nullptr)
+		{
+			Mat->SetVectorParameterValue(TEXT("Tint"), AboveSleeveTint);
+		}
+	}
+
+	if (CloseRoot) { CloseRoot->SetWorldScale3D(FVector::OneVector); }
+	if (CloseMask) { CloseMask->SetVisibility(false); }
+	if (CloseEyeL) { CloseEyeL->SetVisibility(false); }
+	if (CloseEyeR) { CloseEyeR->SetVisibility(false); }
+	if (CloseBody) { CloseBody->SetVisibility(false); }
+	if (CloseHoodBack) { CloseHoodBack->SetVisibility(false); }
+	if (CloseAboveRoot) { CloseAboveRoot->SetVisibility(false, true); }
+	if (CloseLight)
+	{
+		CloseLight->SetIntensity(1.1f);
+		CloseLight->SetAttenuationRadius(22.f);
+		CloseLight->SetVisibility(false);
+	}
+	if (PunishLight)
+	{
+		PunishLight->SetVisibility(false);
+	}
+	UpdateOverlayActorVisibility();
 }
 
 void ASofraMasked::TickBodyAnimation(float DeltaSeconds)

@@ -181,6 +181,10 @@ public:
 	/** Ihlal (Job A): oyuncunun omzuna inen soluk eldivenli el ve koyu yen (kamera uzayinda). */
 	void SetPunishShoulderHand(bool bShow, const FVector& CameraLoc, const FRotator& CameraRot, float ReachFrac, float PressFrac);
 
+	/** Son can goturulme (Job B): iki omuzda soluk eller + ustten ters baslik ve maske (CloseAboveHandL/R yeniden kullanilir). */
+	void SetTakenOverlay(bool bShow, const FVector& CameraLoc, const FRotator& CameraRot, float HandsAlpha, float MaskAlpha);
+	void EndTakenOverlay();
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -331,5 +335,11 @@ private:
 	UPROPERTY()
 	TObjectPtr<UPointLightComponent> PunishLight;
 	bool bPunishHandActive = false;
+	bool bTakenOverlayActive = false;
 	bool bOverlayHidBody = false;
+	bool bSavedAboveLimbs = false;
+	FTransform SavedAboveHandL = FTransform::Identity;
+	FTransform SavedAboveHandR = FTransform::Identity;
+	FTransform SavedAboveSleeveL = FTransform::Identity;
+	FTransform SavedAboveSleeveR = FTransform::Identity;
 };

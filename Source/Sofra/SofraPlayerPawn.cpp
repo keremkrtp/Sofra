@@ -458,6 +458,10 @@ void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 	{
 		return;
 	}
+	if (bTakenCamActive)
+	{
+		return;
+	}
 	const FVector2D Axis = Value.Get<FVector2D>();
 	if (bIntroCamActive)
 	{
@@ -1059,6 +1063,14 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 			LastYaw = LookYaw; LastPitch = LookPitch; LastLookLog = Now;
 			UE_LOG(LogSofraInput, Log, TEXT("GIRDI bakis: yaw %.1f pitch %.1f"), LookYaw, LookPitch);
 		}
+	}
+	if (bTakenCamActive)
+	{
+		if (!bIntroHandsHidden)
+		{
+			TickHand(DeltaSeconds);
+		}
+		return;
 	}
 	if (bIntroCamActive)
 	{
@@ -1664,4 +1676,66 @@ void ASofraPlayerPawn::SetMotionBlurSuppressed(bool bSuppress)
 		Camera->PostProcessSettings.bOverride_MotionBlurAmount = false;
 		Camera->PostProcessBlendWeight = BlurWeight;
 	}
+}
+
+void ASofraPlayerPawn::SetTakenCamera(const FVector& WorldPos, const FRotator& WorldRot, float FovDeg, bool bHideHands)
+{
+	if (!bTakenCamActive)
+	{
+		bTakenCamActive = true;
+		FocusLeft = 0.f;
+		FlinchLeft = 0.f;
+		PunishJoltLeft = 0.f;
+		if (ASofraInteractable* Old = Focus.Get())
+		{
+			Old->SetHighlighted(false);
+		}
+		Focus.Reset();
+	}
+	TakenCamPos = WorldPos;
+	TakenCamRot = WorldRot;
+	TakenCamFov = FMath::Clamp(FovDeg, 50.f, 100.f);
+	SetIntroHandsHidden(bHideHands);
+
+	SetActorLocation(TakenCamPos);
+	BaseYaw = TakenCamRot.Yaw;
+	SetActorRotation(FRotator(0.f, BaseYaw, 0.f));
+	if (Camera)
+	{
+		Camera->SetFieldOfView(TakenCamFov);
+		Camera->SetRelativeLocation(FVector::ZeroVector);
+		Camera->SetRelativeRotation(FRotator(0.f, 0.f, TakenCamRot.Roll));
+		Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
+		Camera->PostProcessSettings.MotionBlurAmount = 0.f;
+		Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = false;
+		Camera->PostProcessSettings.bOverride_DepthOfFieldFstop = false;
+		Camera->PostProcessBlendWeight = 1.f;
+	}
+	LookYaw = 0.f;
+	LookPitch = FMath::Clamp(TakenCamRot.Pitch, -75.f, 65.f);
+	TargetYaw = LookYaw;
+	TargetPitch = LookPitch;
+	ApplyLook();
+}
+
+void ASofraPlayerPawn::ClearTakenCamera(const FTransform& Seat)
+{
+	if (!bTakenCamActive)
+	{
+		return;
+	}
+	bTakenCamActive = false;
+	bSuppressMotionBlur = false;
+	if (Camera)
+	{
+		Camera->SetFieldOfView(85.f);
+		Camera->SetRelativeLocation(FVector::ZeroVector);
+		Camera->SetRelativeRotation(FRotator::ZeroRotator);
+		Camera->PostProcessSettings.bOverride_MotionBlurAmount = false;
+		Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
+		Camera->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+		Camera->PostProcessBlendWeight = 0.f;
+	}
+	SetIntroHandsHidden(false);
+	SitAt(Seat);
 }

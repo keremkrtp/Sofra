@@ -166,6 +166,11 @@ public:
 	void PlayPunishJolt(float Duration = 0.15f);
 	void SetMotionBlurSuppressed(bool bSuppress);
 
+	/** Son can goturulme kamerasi (Job B): geriye cekilme, yukari egim ve el gizleme. */
+	void SetTakenCamera(const FVector& WorldPos, const FRotator& WorldRot, float FovDeg, bool bHideHands);
+	void ClearTakenCamera(const FTransform& Seat);
+	bool IsTakenCameraActive() const { return bTakenCamActive; }
+
 	/** Bakisi kisa bir irkilmeyle verilen yone cevir (oturus yonune gore yaw, pitch). Ihlalde bakanlari gorsun diye. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void FlinchTo(float Yaw, float Pitch);
@@ -398,4 +403,10 @@ private:
 	float PunishJoltLeft = 0.f;
 	float PunishJoltDuration = 0.15f;
 	bool bSuppressMotionBlur = false;
+
+	// Son can goturulme kamerasi (Job B).
+	bool bTakenCamActive = false;
+	FVector TakenCamPos = FVector::ZeroVector;
+	FRotator TakenCamRot = FRotator::ZeroRotator;
+	float TakenCamFov = 85.f;
 };

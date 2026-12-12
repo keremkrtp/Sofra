@@ -404,10 +404,10 @@ public:
 	const FString& GetCardSub() const { return CardSub; }
 	float GetCardAlpha() const { return CardAlpha; }
 
-	/** Acilis ya da jenerik karti ekranda mi (herhangi bir tus ya da tik gecer). */
-	bool IsIntro() const { return bIntro || bIntroScene || bCredits; }
+	/** Acilis ya da jenerik karti ya da son can goturulmesi ekranda mi (herhangi bir tus ya da tik gecer). */
+	bool IsIntro() const { return bIntro || bIntroScene || bCredits || bTakenBeatActive; }
 	/** Acilis sahnesi, final ayna sahnesi ya da ceza/goturme anlari: nisangah, ipucu ve halkalar gizlenir. */
-	bool IsCutsceneActive() const { return bIntroScene || bEndMirrorActive || bPunishHudHidden; }
+	bool IsCutsceneActive() const { return bIntroScene || bEndMirrorActive || bTakenBeatActive || bPunishHudHidden; }
 
 	// --- El isi geri bildirim halkasi (ortak sistem; ekmek, corba, tuz, kadeh) ---
 	/** Hedef nesnenin ustunde daralan zaman halkasi: Duration sn sonra dis halka ic cembere deger. */
@@ -1226,6 +1226,21 @@ private:
 	bool bPunishGuestsReleased = false;
 	float PunishBeatTime = 0.f;
 	TWeakObjectPtr<ASofraCandle> PunishCandle;
+
+	// Son can goturulme (Job B: acilis sahnesinin birinci sahis aynasi).
+	void StartTakenBeat();
+	void TickTakenBeat(float DeltaSeconds);
+	void RequestSkipTakenBeat();
+	void FinishTakenBeat();
+	void CleanupTakenBeat();
+	bool bTakenBeatActive = false;
+	bool bTakenSkipping = false;
+	bool bTakenDoorPlayed = false;
+	float TakenTime = 0.f;
+	float TakenDuration = 3.4f;
+	float TakenSkipFade = 0.f;
+	int32 TakenCount = 0;
+	FRotator TakenStartRot = FRotator::ZeroRotator;
 
 	// -SofraPunishShot: ceza (p1..p4) ve son can (y1..y5) goruntu testi.
 	void TickPunishShotTest(float DeltaSeconds);
