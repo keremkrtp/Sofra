@@ -44,7 +44,7 @@ Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
 
 ## 3. Rig ve animasyon (Enes)
 
-Kafa dönmesi kodla yapılır, animasyonu gerekmez.
+Kafa dönmesi kodla yapılır, animasyonu gerekmez. Plan: `docs/ANIMASYON.md`. Mixamo FBX'leri (Y Bot, oturuş, baş eğme, maskeli yürüme/duruş) `Content/Sofra/Characters/Guest/Mixamo` içinde, Unreal'a alınmayı bekliyor. Kadeh, dökme ve uzatma ayrı animasyon değil, IK ile yapılacak.
 
 - [ ] Figürü rigleme (Mixamo otomatik rig yeter)
 - [ ] Oturarak bekleme
