@@ -324,16 +324,17 @@ void ASofraDirector::BeginPlay()
 	const bool bEndMirrorShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraEndMirrorShot"));
 	const bool bBreakerShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraBreakerShot"));
 	const bool bEyeShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraEyeShot"));
+	const bool bPunishShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraPunishShot"));
 	bInputLog = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
 	const bool bNoAutoPause = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd;
+		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd;
 	if (!bNoAutoPause && FSlateApplication::IsInitialized())
 	{
 		AppActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ASofraDirector::OnAppActivationChanged);
 	}
-	if (bShotTest || bAnimShotTest || bSpoonShotTest || FParse::Param(FCommandLine::Get(), TEXT("SofraBench")))
+	if (bShotTest || bAnimShotTest || bSpoonShotTest || bPunishShotCmd || FParse::Param(FCommandLine::Get(), TEXT("SofraBench")))
 	{
 		// Test boyunca can calmasin ki ihlal ve yanma denenebilsin.
 		BellTime = 600.f;
@@ -341,7 +342,7 @@ void ASofraDirector::BeginPlay()
 		if (bSpoonShotTest) { SoupBellTime = SoupDemoTime = ElderTime = 600.f; }
 	}
 	// Rastgele gecikmeler: test kosularinda sabit tohum (deterministik).
-	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
+	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
 	if (bFlowTest && !FParse::Param(FCommandLine::Get(), TEXT("SofraFull")))
 	{
 		// Akis testi servis surelerini kisaltir (kurallar ayni yoldan isler). -SofraFull: gercek sureler.
@@ -359,7 +360,7 @@ void ASofraDirector::BeginPlay()
 	bIsAutoRun = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd
+		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd
 		|| FParse::Param(FCommandLine::Get(), TEXT("SofraFull"))
 		|| (bInputLog && !FParse::Param(FCommandLine::Get(), TEXT("SofraTitle"))) || ServiceIndex > 0;
 
@@ -416,6 +417,19 @@ void ASofraDirector::BeginPlay()
 		EyeShotExitClock = -1.f;
 		bIntro = true;
 		Service = ESofraService::Masked;
+		StartService(true);
+		Fade = 0.f;
+		FadeTarget = 0.f;
+		return;
+	}
+	if (bPunishShotCmd)
+	{
+		bPunishShotTest = true;
+		PunishShotStage = 0;
+		PunishShotClock = 0.f;
+		PunishShotMask = 0;
+		bIntro = true;
+		Service = ESofraService::Bread;
 		StartService(true);
 		Fade = 0.f;
 		FadeTarget = 0.f;
@@ -530,6 +544,10 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	{
 		TickEyeShotTest(DeltaSeconds);
 	}
+	if (bPunishShotTest)
+	{
+		TickPunishShotTest(DeltaSeconds);
+	}
 	if (bIntroScene)
 	{
 		TickIntroScene(DeltaSeconds);
@@ -569,6 +587,8 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	}
 	CardAlpha = FMath::FInterpConstantTo(CardAlpha, bCardOn ? 1.f : 0.f, DeltaSeconds, bCardOn ? 4.f : 5.f);
 	Fade = FMath::FInterpConstantTo(Fade, FadeTarget, DeltaSeconds, 2.f);
+	TickPunishBeat(DeltaSeconds);
+	TickTakenBeat(DeltaSeconds);
 
 	// Ilk servis kontrol satiri: acilis karti bitip sahne acilinca ~7 sn yavasca belirir ve soner.
 	if ((Service != ESofraService::Bread && !(Service == ESofraService::Soup && bSoupHintShown)) || bIntro || bFailed)
@@ -747,6 +767,8 @@ void ASofraDirector::StartService(bool bRelight)
 	bBreathPlayed = false;
 	Hurt = 0.f;
 	DreadTarget = 0.f;
+	EndPunishBeat();
+	CleanupTakenBeat();
 	// Her servis karanliktan acilir: yeni bir sey basladigi anlasilsin.
 	Fade = 1.f;
 	FadeTarget = 0.f;
@@ -935,6 +957,11 @@ void ASofraDirector::SkipIntro()
 	if (bIntroScene)
 	{
 		RequestSkipIntroScene();
+		return;
+	}
+	if (bTakenBeatActive)
+	{
+		RequestSkipTakenBeat();
 		return;
 	}
 	// Acilista basili kalan tus ya da odak tiklamasi karti hemen gecirmesin.
@@ -3904,6 +3931,7 @@ void ASofraDirector::TriggerViolation(FName RuleId)
 	FTimerManager& Timers = GetWorldTimerManager();
 	Timers.SetTimer(CandleTimer, this, &ASofraDirector::SnuffNextCandle, CandleDelay, false);
 	Timers.SetTimer(StareTimer, this, &ASofraDirector::EndViolation, StareDuration, false);
+	StartPunishBeat();
 	UE_LOG(LogSofra, Log, TEXT("IHLAL: %s"), *RuleId.ToString());
 }
 
@@ -4226,6 +4254,7 @@ bool ASofraDirector::WantsRing(const ASofraInteractable* Focus) const
 
 void ASofraDirector::Fail()
 {
+	EndPunishBeat();
 	bFailed = true;
 	// Yanip bastan baslayinca kontrol ipucu bu oturumda bir daha cikmasin.
 	bControlsHintShown = true;
@@ -4239,10 +4268,10 @@ void ASofraDirector::Fail()
 	StopHeartbeat();
 	HintGuests.Reset();
 
-	// Butun isiklar soner, misafirler bakmaya devam eder.
+	// Can mumlari soner; ortam mumlari goturulme aninda masa ve misafirler gorunsun diye kapi kapanana dek kalir.
 	for (ASofraCandle* Candle : Candles)
 	{
-		if (Candle) { Candle->Extinguish(); }
+		if (Candle && Candle->bLifeCandle) { Candle->Extinguish(); }
 	}
 	// Yaninca oyun basa sarmaz: ayni servis bastan, uc can mumu yeniden yanar; goturulen misafirler goturulmus kalir.
 	UE_LOG(LogSofra, Log, TEXT("YANDIN: %s bastan"), ServiceName(Service));
@@ -4252,9 +4281,8 @@ void ASofraDirector::Fail()
 		UE_LOG(LogSofra, Error, TEXT("TEST BASARISIZ: beklenmeyen yanma (%s, test adimi %d)"), ServiceName(Service), TestStep);
 		FPlatformMisc::RequestExit(false);
 	}
-	// Once sonen isiklar ve bakan misafirler gorunur, sonra ekran kararir ve kart cikar.
-	ShowCard(TEXT("yanma"), TEXT("Sofradan kald\u0131r\u0131ld\u0131n."), FString(), 2.2f, 1.2f);
-	Timers.SetTimer(FailTimer, this, &ASofraDirector::RestartAfterFail, 3.5f, false);
+	// Once birinci sahis goturulme sahnesi (Job B), ardindan mevcut kart ve servis yeniden baslamasi.
+	StartTakenBeat();
 }
 
 // ---------------------------------------------------------------- tasinan nesneler: tuz ve kadeh
@@ -7532,15 +7560,15 @@ void ASofraDirector::RunShotTest()
 	// Kalan iki mumu da sondurup yanmayi dene.
 	Touch(Delay + StareDuration + 3.5f);
 	Touch(Delay + 2.f * StareDuration + 4.5f);
-	// Son mum +5.4'te soner; yanma karti +6.6 ile +8.8 arasi ekranda.
-	Shot(TEXT("4_yanma.png"), Delay + 2.f * StareDuration + 6.f);
-	Shot(TEXT("5_yanma_kart.png"), Delay + 2.f * StareDuration + 7.8f);
+	// Son mum +5.4'te soner; Job B goturulme ~3.4 sn (+5.4..+8.8), kart +8.9..+11.1 arasi ekranda.
+	Shot(TEXT("4_yanma.png"), Delay + 2.f * StareDuration + 7.8f);
+	Shot(TEXT("5_yanma_kart.png"), Delay + 2.f * StareDuration + 9.8f);
 
 	FTimerHandle QuitHandle;
 	GetWorldTimerManager().SetTimer(QuitHandle, FTimerDelegate::CreateLambda([]()
 	{
 		FPlatformMisc::RequestExit(false);
-	}), Delay + 2.f * StareDuration + 10.5f, false);
+	}), Delay + 2.f * StareDuration + 12.2f, false);
 }
 
 void ASofraDirector::TickPauseShotTest()
@@ -8935,6 +8963,510 @@ void ASofraDirector::TickEyeShotTest(float DeltaSeconds)
 		{
 			bEyeShotTest = false;
 			UE_LOG(LogSofra, Log, TEXT("TEST GOZ TEMASI BITTI (mask=0x%X)"), EyeShotMask);
+			FPlatformMisc::RequestExit(false);
+		}
+	}
+}
+
+void ASofraDirector::StartPunishBeat()
+{
+	bPunishBeatActive = true;
+	bPunishGuestsReleased = false;
+	PunishBeatTime = 0.f;
+	PunishCandle.Reset();
+
+	// Sonecek ilk can mumunu bul (SnuffNextCandle sirasiyla ayni).
+	for (ASofraCandle* Candle : Candles)
+	{
+		if (Candle && Candle->bLifeCandle && Candle->IsLit())
+		{
+			PunishCandle = Candle;
+			break;
+		}
+	}
+
+	// Kizarma kenar vurusu: ilk an net ama sahneyi camurlastirmasin.
+	Hurt = 0.65f;
+
+	ASofraPlayerPawn* Pawn = GetPawn();
+	bPunishHudHidden = Pawn && Pawn->IsFocusing();
+	if (Pawn)
+	{
+		Pawn->SetMotionBlurSuppressed(true);
+		Pawn->PlayPunishJolt(0.15f);
+	}
+
+	// Tum misafirler ayni karede oyuncuya doner (kurali bozan gosterisindeki gibi keskin bakis).
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (!Guest) { continue; }
+		Guest->SetStaring(true);
+		if (Pawn) { GlanceToward(Guest, Pawn); }
+	}
+}
+
+void ASofraDirector::TickPunishBeat(float DeltaSeconds)
+{
+	if (!bPunishBeatActive)
+	{
+		return;
+	}
+	if (bFailed)
+	{
+		EndPunishBeat();
+		return;
+	}
+
+	PunishBeatTime += DeltaSeconds;
+	constexpr float BeatLength = 1.75f;
+	ASofraPlayerPawn* Pawn = GetPawn();
+	bPunishHudHidden = (PunishBeatTime < 0.6f) && Pawn && Pawn->IsFocusing();
+
+	// Kenar kizarmasi ilk darbeden sonra hafifler ki omuzdaki el ve misafir yuzleri net okunsun.
+	const float MaxHurt = FMath::Lerp(0.65f, 0.24f, FMath::Clamp(PunishBeatTime / 0.55f, 0.f, 1.f));
+	Hurt = FMath::Min(Hurt, MaxHurt);
+
+	// Sonecek can mumu sonme anina kadar sertce cirpinir; kalan can mumlari belirgin parlar.
+	if (ASofraCandle* Dying = PunishCandle.Get())
+	{
+		if (Dying->IsLit())
+		{
+			const float GutterFrac = FMath::Clamp(PunishBeatTime / FMath::Max(CandleDelay, 0.1f), 0.f, 1.f);
+			const float Pulse = (0.10f + 0.62f * FMath::Abs(FMath::Sin(PunishBeatTime * 28.f) * FMath::Cos(PunishBeatTime * 15.3f))) * (1.f - 0.72f * GutterFrac);
+			Dying->SetDim(Pulse);
+		}
+	}
+	if (DarkPhase == 0)
+	{
+		for (ASofraCandle* Candle : Candles)
+		{
+			if (Candle && Candle->bLifeCandle && Candle->IsLit() && Candle != PunishCandle.Get())
+			{
+				Candle->SetDim(1.12f);
+			}
+		}
+	}
+
+	// Maskeli'nin soluk eldivenli eli sag alt koseden omza iner, bir an bastirir ve geri cekilir.
+	if (Masked)
+	{
+		if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			float ReachFrac = 0.f;
+			if (PunishBeatTime < 0.16f)
+			{
+				ReachFrac = 0.f;
+			}
+			else if (PunishBeatTime < 0.52f)
+			{
+				ReachFrac = (PunishBeatTime - 0.16f) / 0.36f;
+			}
+			else if (PunishBeatTime < 1.28f)
+			{
+				ReachFrac = 1.f;
+			}
+			else if (PunishBeatTime < 1.72f)
+			{
+				ReachFrac = 1.f - (PunishBeatTime - 1.28f) / 0.44f;
+			}
+			const float PressIn = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((PunishBeatTime - 0.54f) / 0.24f, 0.f, 1.f));
+			const float PressOut = 1.f - FMath::SmoothStep(0.f, 1.f, FMath::Clamp((PunishBeatTime - 1.08f) / 0.20f, 0.f, 1.f));
+			Masked->SetPunishShoulderHand(ReachFrac > 0.01f, Camera->GetCameraLocation(), Camera->GetCameraRotation(), ReachFrac, PressIn * PressOut);
+		}
+	}
+
+	// ~1.15 sn bakistiktan sonra misafirler baslarini yavasca tekrar eger.
+	if (!bPunishGuestsReleased && PunishBeatTime >= 1.15f)
+	{
+		bPunishGuestsReleased = true;
+		for (ASofraGuest* Guest : Guests)
+		{
+			if (Guest) { Guest->SetStaring(false); }
+		}
+	}
+
+	if (PunishBeatTime >= BeatLength)
+	{
+		EndPunishBeat();
+	}
+}
+
+void ASofraDirector::EndPunishBeat()
+{
+	if (!bPunishBeatActive && !bPunishHudHidden)
+	{
+		return;
+	}
+	bPunishBeatActive = false;
+	bPunishHudHidden = false;
+	bPunishGuestsReleased = false;
+	PunishBeatTime = 0.f;
+	PunishCandle.Reset();
+	if (Masked)
+	{
+		Masked->SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
+	}
+	if (ASofraPlayerPawn* Pawn = GetPawn())
+	{
+		Pawn->SetMotionBlurSuppressed(false);
+	}
+	if (DarkPhase == 0)
+	{
+		for (ASofraCandle* Candle : Candles)
+		{
+			if (Candle && Candle->bLifeCandle && Candle->IsLit())
+			{
+				Candle->SetDim(1.f);
+			}
+		}
+	}
+}
+
+void ASofraDirector::StartTakenBeat()
+{
+	++TakenCount;
+	bTakenBeatActive = true;
+	bTakenSkipping = false;
+	bTakenDoorPlayed = false;
+	TakenTime = 0.f;
+	TakenSkipFade = 0.f;
+	// Ilk yanmada en cok 3.5 sn (3.4 sn), sonrakilerde en cok 2.0 sn (1.9 sn).
+	TakenDuration = (TakenCount <= 1) ? 3.4f : 1.9f;
+
+	if (EyePhase == 1)
+	{
+		EndEyeContact(false);
+	}
+	bEyeHoldFace = false;
+
+	ASofraPlayerPawn* Pawn = GetPawn();
+	const FTransform Seat = GetSeat();
+	TakenStartRot = FRotator(-12.f, Seat.Rotator().Yaw, 0.f);
+	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		TakenStartRot = Camera->GetCameraRotation();
+		TakenStartRot.Roll = 0.f;
+	}
+
+	// Tum misafirler ayni karede oyuncuya donup gozlerini diker; ipucu kollarini indirir.
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (!Guest) { continue; }
+		Guest->ReleaseHands();
+		Guest->SetBowing(false);
+		Guest->SetFrozen(false);
+		Guest->SetStaring(true);
+		if (Pawn) { GlanceToward(Guest, Pawn); }
+	}
+	Hurt = 0.40f;
+	Dread = 0.15f;
+	DreadTarget = 0.15f;
+	Fade = 0.f;
+	FadeTarget = 0.f;
+}
+
+void ASofraDirector::TickTakenBeat(float DeltaSeconds)
+{
+	if (!bTakenBeatActive)
+	{
+		return;
+	}
+
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	TakenTime += Dt;
+
+	// 0.8 sn sonrasi tus/tik ile erken gecis: kapi sesi ve hizli kararma.
+	if (bTakenSkipping)
+	{
+		TakenSkipFade += Dt / 0.22f;
+		Fade = FMath::Clamp(TakenSkipFade, 0.f, 1.f);
+		FadeTarget = 1.f;
+		Dread = 1.f;
+		Hurt = 0.f;
+		if (TakenSkipFade >= 1.f)
+		{
+			FinishTakenBeat();
+		}
+		return;
+	}
+
+	const float U = FMath::Clamp(TakenTime / FMath::Max(TakenDuration, 0.5f), 0.f, 1.f);
+	const FTransform Seat = GetSeat();
+	const FVector SeatEye = Seat.GetLocation();
+	const FVector SeatFwd = Seat.GetRotation().GetForwardVector().GetSafeNormal2D();
+	const FVector SeatRight = Seat.GetRotation().GetRightVector().GetSafeNormal2D();
+	const float SeatYaw = Seat.Rotator().Yaw;
+
+	// 1. Bakisi masaya ortala (U: 0..0.22), ardindan sandalyeyle geriye cekilip yukari egil (U: 0.42..0.88).
+	const float CenterA = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(U / 0.22f, 0.f, 1.f));
+	const float DragA = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((U - 0.42f) / 0.46f, 0.f, 1.f));
+	const float Shudder = (DragA > 0.02f && DragA < 0.98f) ? (0.45f * FMath::Sin(TakenTime * 28.f) * FMath::Sin(PI * DragA)) : 0.f;
+
+	const FVector CamPos = SeatEye - SeatFwd * (170.f * DragA) + SeatRight * (6.f * DragA) + FVector(0.f, 0.f, 12.f * DragA + Shudder);
+	const float StartYaw = SeatYaw + FMath::FindDeltaAngleDegrees(SeatYaw, TakenStartRot.Yaw);
+	const float StartPitch = FMath::Clamp(FRotator::NormalizeAxis(TakenStartRot.Pitch), -45.f, 25.f);
+	const float MidYaw = FMath::Lerp(StartYaw, SeatYaw, CenterA);
+	const float MidPitch = FMath::Lerp(StartPitch, -11.f, CenterA);
+	const float DragPitch = FMath::Lerp(MidPitch, 11.f, DragA);
+	const float DragRoll = -3.2f * FMath::Sin(PI * DragA);
+	const FRotator CamRot(DragPitch, MidYaw, DragRoll);
+	const float CamFov = FMath::Lerp(85.f, 92.f, DragA);
+
+	// Iki el gelmeden once oyuncunun masadaki elleri gizlenir.
+	const bool bHidePlayerHands = (U >= 0.15f);
+	if (ASofraPlayerPawn* Pawn = GetPawn())
+	{
+		Pawn->SetTakenCamera(CamPos, CamRot, CamFov, bHidePlayerHands);
+	}
+
+	// 2. Iki soluk el omuzlardan one iner (U: 0.16..0.40); ters baslik ve maske ustten yaklasir (U: 0.46..0.80).
+	const float HandsA = FMath::Clamp((U - 0.16f) / 0.24f, 0.f, 1.f);
+	const float MaskA = FMath::Clamp((U - 0.46f) / 0.34f, 0.f, 1.f);
+	if (Masked)
+	{
+		Masked->SetTakenOverlay(HandsA > 0.01f || MaskA > 0.01f, CamPos, CamRot, HandsA, MaskA);
+	}
+
+	// 3. Ortam mumlari geriye cekilirken yavasca kisilir; kapi sesiyle soner ve karanlik kapanir.
+	const float TableDim = FMath::Lerp(1.f, 0.38f, DragA);
+	for (ASofraCandle* Candle : Candles)
+	{
+		if (Candle && !Candle->bLifeCandle && Candle->IsLit())
+		{
+			Candle->SetDim(TableDim);
+		}
+	}
+
+	Hurt = FMath::Lerp(0.40f, 0.0f, FMath::Clamp(U / 0.35f, 0.f, 1.f));
+	Dread = FMath::Lerp(0.15f, 1.f, FMath::SmoothStep(0.f, 1.f, FMath::Clamp((U - 0.40f) / 0.48f, 0.f, 1.f)));
+	DreadTarget = Dread;
+	const float CloseFade = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((U - 0.76f) / 0.20f, 0.f, 1.f));
+	Fade = CloseFade;
+	FadeTarget = CloseFade;
+
+	if (!bTakenDoorPlayed && U >= 0.86f)
+	{
+		bTakenDoorPlayed = true;
+		if (DoorSound) { UGameplayStatics::PlaySound2D(this, DoorSound, 0.75f); }
+		for (ASofraCandle* Candle : Candles)
+		{
+			if (Candle) { Candle->Extinguish(); }
+		}
+	}
+
+	if (U >= 1.f)
+	{
+		FinishTakenBeat();
+	}
+}
+
+void ASofraDirector::RequestSkipTakenBeat()
+{
+	if (!bTakenBeatActive || bTakenSkipping || TakenTime < 0.8f)
+	{
+		return;
+	}
+	bTakenSkipping = true;
+	TakenSkipFade = Fade;
+	if (!bTakenDoorPlayed)
+	{
+		bTakenDoorPlayed = true;
+		if (DoorSound) { UGameplayStatics::PlaySound2D(this, DoorSound, 0.75f); }
+		for (ASofraCandle* Candle : Candles)
+		{
+			if (Candle) { Candle->Extinguish(); }
+		}
+	}
+	UE_LOG(LogSofra, Log, TEXT("Yanma sahnesi tusla gecildi (%.2f sn)."), TakenTime);
+}
+
+void ASofraDirector::FinishTakenBeat()
+{
+	if (!bTakenBeatActive)
+	{
+		return;
+	}
+	CleanupTakenBeat();
+	Fade = 1.f;
+	FadeTarget = 1.f;
+	Dread = 0.f;
+	DreadTarget = 0.f;
+	Hurt = 0.f;
+	// Ekran siyahken misafir baslarini serbest birak ki servis yeniden acilinca hepsi egik dursun.
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest)
+		{
+			Guest->SetStaring(false);
+			Guest->SetBowing(false);
+		}
+	}
+	// Mevcut kart ve servis yeniden baslamasi aynen isler.
+	ShowCard(TEXT("yanma"), TEXT("Sofradan kald\u0131r\u0131ld\u0131n."), FString(), 2.2f, 0.1f);
+	GetWorldTimerManager().SetTimer(FailTimer, this, &ASofraDirector::RestartAfterFail, 2.4f, false);
+}
+
+void ASofraDirector::CleanupTakenBeat()
+{
+	if (!bTakenBeatActive)
+	{
+		return;
+	}
+	bTakenBeatActive = false;
+	bTakenSkipping = false;
+	bTakenDoorPlayed = false;
+	TakenTime = 0.f;
+	TakenSkipFade = 0.f;
+	if (Masked)
+	{
+		Masked->EndTakenOverlay();
+	}
+	if (ASofraPlayerPawn* Pawn = GetPawn())
+	{
+		Pawn->ClearTakenCamera(GetSeat());
+	}
+}
+
+void ASofraDirector::TickPunishShotTest(float DeltaSeconds)
+{
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	PunishShotClock += Dt;
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+
+	if (PunishShotStage == 0)
+	{
+		if (PunishShotClock >= 0.8f)
+		{
+			bIntro = false;
+			Fade = 0.f;
+			FadeTarget = 0.f;
+			CardUntil = -1.f;
+			CardAlpha = 0.f;
+			bCardHeld = false;
+			bControlsHintShown = true;
+			bControlsHintActive = false;
+			ControlsHintAlpha = 0.f;
+			GetWorldTimerManager().ClearTimer(BellTimer);
+			const FTransform Seat = GetSeat();
+			if (ASofraPlayerPawn* Pawn = GetPawn())
+			{
+				Pawn->SitAt(Seat);
+			}
+			if (PC)
+			{
+				PC->SetControlRotation(FRotator(-14.f, Seat.Rotator().Yaw, 0.f));
+			}
+			PunishShotStage = 1;
+			PunishShotClock = 0.f;
+		}
+		return;
+	}
+
+	if (PunishShotStage == 1)
+	{
+		if (PunishShotClock >= 0.4f)
+		{
+			// 1. ihlal (Job A): p1..p4 cekilir.
+			ReportAction(ESofraAction::Eat, Item_Bread, FindItem(Item_Bread));
+			PunishShotStage = 2;
+			PunishShotClock = 0.f;
+		}
+		return;
+	}
+
+	if (PunishShotStage == 2)
+	{
+		const float BeatT = bPunishBeatActive ? PunishBeatTime : PunishShotClock;
+		if (!(PunishShotMask & 1) && BeatT >= 0.08f)
+		{
+			PunishShotMask |= 1;
+			TestShot(TEXT("p1_an.png"));
+		}
+		if (!(PunishShotMask & 2) && BeatT >= 0.38f)
+		{
+			PunishShotMask |= 2;
+			TestShot(TEXT("p2_baslar_dondu.png"));
+		}
+		if (!(PunishShotMask & 4) && BeatT >= 0.78f)
+		{
+			PunishShotMask |= 4;
+			TestShot(TEXT("p3_el_omuzda.png"));
+		}
+		if (!(PunishShotMask & 8) && BeatT >= 1.50f)
+		{
+			PunishShotMask |= 8;
+			TestShot(TEXT("p4_can_sondu.png"));
+		}
+		// Ihlal suresi bitince 2. can kaybini tetikle.
+		if (!bInViolation && PunishShotClock >= 2.0f)
+		{
+			ReportAction(ESofraAction::Eat, Item_Bread, FindItem(Item_Bread));
+			PunishShotStage = 3;
+			PunishShotClock = 0.f;
+		}
+		return;
+	}
+
+	if (PunishShotStage == 3)
+	{
+		// 2. ihlal bitince 3. (son) can kaybini tetikle -> YANDIN (Job B).
+		if (!bInViolation && PunishShotClock >= 0.5f)
+		{
+			if (PC) { PC->SetControlRotation(FRotator(-12.f, GetSeat().Rotator().Yaw, 0.f)); }
+			ReportAction(ESofraAction::Eat, Item_Bread, FindItem(Item_Bread));
+			PunishShotStage = 4;
+			PunishShotClock = 0.f;
+		}
+		return;
+	}
+
+	if (PunishShotStage == 4)
+	{
+		if (bTakenBeatActive)
+		{
+			const float U = TakenTime / FMath::Max(TakenDuration, 0.5f);
+			if (!(PunishShotMask & 16) && U >= 0.12f)
+			{
+				PunishShotMask |= 16;
+				TestShot(TEXT("y1_son_can.png"));
+			}
+			if (!(PunishShotMask & 32) && U >= 0.42f)
+			{
+				PunishShotMask |= 32;
+				TestShot(TEXT("y2_eller.png"));
+			}
+			if (!(PunishShotMask & 64) && U >= 0.74f)
+			{
+				PunishShotMask |= 64;
+				TestShot(TEXT("y3_geri_cekilme.png"));
+			}
+			if (!(PunishShotMask & 128) && U >= 0.92f)
+			{
+				PunishShotMask |= 128;
+				TestShot(TEXT("y4_karanlik.png"));
+			}
+		}
+		else if ((PunishShotMask & 128) && !bFailed)
+		{
+			// Servis yeniden basladi; baslik karti ve kararma acilinca y5_yeniden cek.
+			PunishShotStage = 5;
+			PunishShotClock = 0.f;
+		}
+		return;
+	}
+
+	if (PunishShotStage == 5)
+	{
+		if (!(PunishShotMask & 256) && Fade < 0.05f && CardAlpha < 0.05f && PunishShotClock >= 0.4f)
+		{
+			PunishShotMask |= 256;
+			TestShot(TEXT("y5_yeniden.png"));
+			PunishShotClock = 0.f;
+		}
+		if ((PunishShotMask & 256) && PunishShotClock >= 0.5f)
+		{
+			bPunishShotTest = false;
+			UE_LOG(LogSofra, Log, TEXT("TEST CEZA BITTI (mask=0x%X, kalan can=%d)"), PunishShotMask, GetCandlesLeft());
 			FPlatformMisc::RequestExit(false);
 		}
 	}
