@@ -1223,7 +1223,8 @@ void ASofraPlayerPawn::UpdateSpoonAndMorselVisuals(float DeltaSeconds, const FVe
 	{
 		const float ActiveSide = bUseLeft ? -1.f : 1.f;
 		// Kasik sapindan kavranir; cukur one ve ortaya dogru doner ki kamera icine rahatca baksin.
-		const float RollDeg = FMath::Clamp(Tilt, -1.25f, 1.25f) * 38.f;
+		// Yatma kasiktan okunsun: egim 1.0 (dokulme) = 62 derece.
+		const float RollDeg = FMath::Clamp(Tilt, -1.25f, 1.25f) * 62.f;
 		const float SpoonYaw = BaseYaw - 32.f * ActiveSide;
 		const FRotator SpoonRot(4.f, SpoonYaw, RollDeg);
 		const FVector SpoonAt = ActiveHand + FRotator(0.f, BaseYaw, 0.f).RotateVector(FVector(2.8f, -2.5f * ActiveSide, 1.8f));

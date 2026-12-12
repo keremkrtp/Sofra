@@ -5057,37 +5057,53 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 		}
 		bSpoonOn = true;
 		bSpoonLeft = bLeft;
-		SpoonTT = SpoonP = SpoonImp = SpoonImpT = SpoonMouse = SpoonMouseAbs = SpoonMaxTilt = 0.f;
+		// Her kasik DUZ baslar (egim kasiktan kasiga tasinmaz).
+		SpoonTilt = SpoonTT = SpoonP = SpoonImp = SpoonImpT = SpoonMouse = SpoonMouseAbs = SpoonMaxTilt = 0.f;
+		// Kasik bir yana yavasca kayar; fare o yonun tersine oynatilarak duz tutulur. Ilk kasik yavas (ogretir).
+		SpoonDir = Rng.FRand() < 0.5f ? -1.f : 1.f;
+		SpoonRate = K == 0 ? 0.30f : (K == 1 ? 0.38f : 0.62f + 0.04f * (K - 2));
+		SpoonFlipAt = 2.f;
 		SpoonBumps.Reset();
-		for (int32 I = 0; I < (K >= 4 ? 2 : (K >= 2 ? 1 : 0)); ++I) { SpoonBumps.Add(0.25f + Rng.FRand() * 0.5f); }
-		UE_LOG(LogSofra, Log, TEXT("Kasik kalkiyor (%d/%d, %s el, sarsinti %d)."), K + 1, BitesTotal, bLeft ? TEXT("sol") : TEXT("sag"), SpoonBumps.Num());
+		for (int32 I = 0; I < (K >= 4 ? 2 : (K >= 2 ? 1 : 0)); ++I) { SpoonBumps.Add(0.25f + Rng.FRand() * 0.4f); }
+		UE_LOG(LogSofra, Log, TEXT("Kasik kalkiyor (%d/%d, %s el, kayma %s %.2f/sn, sarsinti %d%s)."), K + 1, BitesTotal, bLeft ? TEXT("sol") : TEXT("sag"),
+			SpoonDir > 0.f ? TEXT("+") : TEXT("-"), SpoonRate, SpoonBumps.Num(), SpoonFlipAt < 1.f ? TEXT(", yon donecek") : TEXT(""));
 	}
 	else
 	{
 		SpoonTT += DeltaSeconds;
 		SpoonP += DeltaSeconds / FMath::Max(SpoonRiseTime, 0.3f);
-		const float Amp = SpoonDrift * (0.7f + 0.15f * K);
-		const float W1 = 2.f + 0.3f * K;
-		const float W2 = 3.4f + 0.45f * K;
+		if (SpoonP > SpoonFlipAt)
+		{
+			SpoonFlipAt = 2.f;
+			SpoonDir = -SpoonDir;
+			UE_LOG(LogSofra, Log, TEXT("Kasik: kayma yonu dondu."));
+		}
 		for (int32 I = SpoonBumps.Num() - 1; I >= 0; --I)
 		{
 			if (SpoonP <= SpoonBumps[I]) { continue; }
-			// Biri masaya vurur: kasik sarsilir.
+			// Biri masaya vurur: kasik bir yana ITILIR (aninda dokmez; en cok 0.5'e kadar, duzeltmeye ~1 sn kalir).
 			SpoonBumps.RemoveAt(I);
-			SpoonImpT += (Rng.FRand() < 0.5f ? -1.f : 1.f) * 0.7f;
+			float Amt = (Rng.FRand() < 0.5f ? -1.f : 1.f) * 0.4f;
+			Amt = FMath::Clamp(SpoonTilt + Amt, -0.5f, 0.5f) - SpoonTilt;
+			if (FMath::Abs(Amt) < 0.15f) { Amt = (SpoonTilt > 0.f ? -1.f : 1.f) * 0.3f; }
+			SpoonImpT += Amt;
 			if (FootstepSound) { UGameplayStatics::PlaySound2D(this, FootstepSound, 0.6f, 0.7f); }
-			UE_LOG(LogSofra, Log, TEXT("Kasik: biri masaya vurdu, kasik sarsildi."));
+			UE_LOG(LogSofra, Log, TEXT("Kasik: biri masaya vurdu, kasik %+.2f itildi."), Amt);
 		}
-		SpoonImpT *= FMath::Pow(0.3f, DeltaSeconds);
-		SpoonImp += (SpoonImpT - SpoonImp) * FMath::Min(1.f, DeltaSeconds * 7.f);
-		SpoonTilt = Amp * (FMath::Sin(W1 * SpoonTT) + 0.6f * FMath::Sin(W2 * SpoonTT)) / 1.6f + SpoonImp + SpoonMouse / FMath::Max(SpoonDegPerTilt, 1.f);
+		// Itis yumusak uygulanir; fare (yatay) kasigi ayni yone yatirir: kaymanin tersine oynatilir.
+		const float Push = FMath::Clamp(SpoonImpT, -2.f * DeltaSeconds, 2.f * DeltaSeconds);
+		SpoonImpT -= Push;
+		SpoonTilt += SpoonDir * SpoonRate * DeltaSeconds + Push + SpoonMouse / FMath::Max(SpoonDegPerTilt, 1.f);
+		SpoonMouse = 0.f;
 		const float AbsTilt = FMath::Abs(SpoonTilt);
 		SpoonMaxTilt = FMath::Max(SpoonMaxTilt, AbsTilt);
 		// Soguk isaret: dokulmeden once ekranin kenari kizarir.
 		if (AbsTilt > 0.7f) { Hurt = FMath::Max(Hurt, (AbsTilt - 0.7f) * 1.2f); }
 		if (AbsTilt > 1.f)
 		{
-			UE_LOG(LogSofra, Log, TEXT("Kasik: corba dokuldu (egim %.2f, fare toplam %.0f derece)."), SpoonTilt, SpoonMouseAbs);
+			UE_LOG(LogSofra, Log, TEXT("Kasik: corba dokuldu (egim %.2f, fare toplam %.0f derece, %.1f sn)."), SpoonTilt, SpoonMouseAbs, SpoonTT);
+			++HumanSpills;
+			if (K == 0) { bHumanFirstSpill = true; }
 			WorkFault(Rule_Spill, TEXT("corbayi dokti"));
 		}
 		else if (!bHoldInput[bSpoonLeft ? 1 : 0])
@@ -5235,15 +5251,39 @@ void ASofraDirector::TickHumanTest()
 		else { HumanReactAt = -1.f; }
 	}
 	else if (HumanMode == 3 && T >= HumanNextTap) { HumanNextTap = T + 0.333f; Press(); }
+	else if (HumanMode >= 4 && Service == ESofraService::Soup && IsHandWork() && !bInViolation)
+	{
+		// Corba: kasik bitince tus birakilir, sonra yeniden basilir. Acemi yatisi 0.3-0.6 sn gec gorur,
+		// duzeltmelerinin %30'u asiri (iki kat); durgun fareyi hic oynatmaz.
+		HumanTilts.Add(FVector2D(T, SpoonTilt));
+		if (!bSpoonOn)
+		{
+			if (bHumanHeld) { SetHoldInput(false, true); SetHoldInput(false, false); bHumanHeld = false; HumanTilts.Reset(); }
+			else if (WorkClock >= WorkPauseUntil + 0.3f && BitePhase == 0 && BitesLeft > 0) { Press(); HumanReactAt = Rng.FRandRange(0.3f, 0.6f); }
+		}
+		else if (HumanMode == 4)
+		{
+			float Seen = 0.f;
+			for (const FVector2D& S : HumanTilts) { if (S.X <= T - HumanReactAt) { Seen = S.Y; } }
+			if (FMath::Abs(Seen) > 0.2f)
+			{
+				const float Over = Rng.FRand() < 0.3f ? 2.f : 1.f;
+				AddSpoonMouse(-Seen * 4.f * (Over > 1.f ? 2.5f : 1.f));
+			}
+		}
+	}
 	const int32 Lost = HumanFaults;
 	bool bDone = false, bPass = false;
 	if (HumanMode == 1) { bDone = (Service != ESofraService::Bread) || bServiceDone || T > 240.f; bPass = !bHumanBurned && T <= 240.f; }
 	else if (HumanMode == 2) { bDone = T >= 30.f; bPass = !bHumanBurned; }
 	else if (HumanMode == 3) { bDone = T >= 15.f; bPass = Lost <= 1 && !bHumanBurned; }
+	else if (HumanMode == 4) { bDone = (Service == ESofraService::Soup && BitesLeft <= 0) || bHumanBurned || T > 150.f; bPass = BitesLeft <= 0 && HumanSpills <= 1 && !bHumanBurned; }
+	else if (HumanMode == 5) { bDone = HumanSpills >= 2 || bHumanBurned || T > 120.f || (Service == ESofraService::Soup && BitesLeft <= 0); bPass = HumanSpills >= 2 && !bHumanFirstSpill; }
 	if (bDone)
 	{
-		UE_LOG(LogSofra, Log, TEXT("INSAN TESTI %s: sure=%.1f sn tik=%d mum_kaybi=%d yandi=%d dalga=%d lokma_kalan=%d servis=%s -> %s"),
-			HumanMode == 1 ? TEXT("acemi") : HumanMode == 2 ? TEXT("pasif") : TEXT("spam"), T, HumanClicks, Lost, bHumanBurned ? 1 : 0, WaveK, BitesLeft, ServiceName(Service), bPass ? TEXT("GECTI") : TEXT("KALDI"));
+		const TCHAR* ModeNames[] = { TEXT(""), TEXT("acemi"), TEXT("pasif"), TEXT("spam"), TEXT("acemi_corba"), TEXT("durgun") };
+		UE_LOG(LogSofra, Log, TEXT("INSAN TESTI %s: sure=%.1f sn tik=%d mum_kaybi=%d yandi=%d dalga=%d lokma_kalan=%d dokulme=%d ilk_kasikta=%d servis=%s -> %s"),
+			ModeNames[HumanMode], T, HumanClicks, Lost, bHumanBurned ? 1 : 0, WaveK, BitesLeft, HumanSpills, bHumanFirstSpill ? 1 : 0, ServiceName(Service), bPass ? TEXT("GECTI") : TEXT("KALDI"));
 		UE_LOG(LogSofra, Log, TEXT("TEST BITTI: kalan can %d"), GetCandlesLeft());
 		HumanMode = 0;
 		FPlatformMisc::RequestExit(false);
@@ -5800,13 +5840,12 @@ void ASofraDirector::TickFlowTest()
 					SetHoldInput(false, bHand);
 					TestSub = 20;
 				}
-				else if (!bWorkWarned) { AddSpoonMouse(40.f * GetWorld()->GetDeltaSeconds()); }
+				else if (!bWorkWarned) { AddSpoonMouse(SpoonDir * 4.f); }
 				else
 				{
 					// Oyuncu gibi: kasigin kendi yatisini gorup fareyi ters yone, biraz gecikmeli oynatir.
 					const float Deg = FMath::Max(SpoonDegPerTilt, 1.f);
-					const float Want = -(SpoonTilt - SpoonMouse / Deg) * Deg * 0.85f;
-					AddSpoonMouse((Want - SpoonMouse) * 0.5f);
+					AddSpoonMouse(-SpoonTilt * Deg * 0.5f);
 					if (SpoonP > 0.55f && !(TestEyeShots & 512)) { TestEyeShots |= 512; UE_LOG(LogSofra, Log, TEXT("TEST kasik yolda: egim %.2f"), SpoonTilt); TestShot(TEXT("f4g_kasik_denge.png")); }
 				}
 			}
