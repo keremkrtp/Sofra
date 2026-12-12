@@ -1,4 +1,5 @@
 #include "SofraGuest.h"
+#include "SofraPerf.h"
 #include "SofraBodyAnimInstance.h"
 #include "SofraDirector.h"
 #include "SofraTypes.h"
@@ -979,7 +980,7 @@ void ASofraGuest::SetupSkeletalBody()
 		: nullptr;
 
 	static bool bLoggedGuestAnim = false;
-	if (!SkelMesh || !AnimSitIdle || !AnimSitBow)
+	if (!SkelMesh || !AnimSitIdle || !AnimSitBow || SofraPerf::NoSkel())
 	{
 		bHasSkeletalBody = false;
 		SkeletalBody->SetVisibility(false);
@@ -1105,6 +1106,7 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 	// +X ileri bakan aktorde iskelet -90 yaw ile durur; oyuncuya dogru yana egilme icin pitch/roll uygulanir.
 	SkeletalBody->SetRelativeRotation(FRotator(NudgeSide * 6.f * NudgePush, -90.f, 0.f));
 
+	SofraPerf::TickShadowCache(this, SkeletalBody);
 	const float Rate = bFrozen ? 0.f : 1.f;
 	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
 	{

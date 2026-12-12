@@ -324,7 +324,7 @@ void ASofraDirector::BeginPlay()
 	{
 		AppActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ASofraDirector::OnAppActivationChanged);
 	}
-	if (bShotTest || bAnimShotTest)
+	if (bShotTest || bAnimShotTest || FParse::Param(FCommandLine::Get(), TEXT("SofraBench")))
 	{
 		// Test boyunca can calmasin ki ihlal ve yanma denenebilsin.
 		BellTime = 600.f;
@@ -881,6 +881,20 @@ void ASofraDirector::LoadSettings()
 		bQualityFromCmdLine = true;
 		UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s (komut satiri)"), QualityName(QualityLevel));
 	}
+	else if (FParse::Value(CmdLine, TEXT("ExecCmds="), ArgVal, false) && ArgVal.Contains(TEXT("scalability")))
+	{
+		// -ExecCmds="scalability N": oyunun kendi ayari (Console onceligi) motorun scalability'sini eziyordu;
+		// N oyunun goruntu adimina cevrilir ki ikisi tutarli olsun (0 Dusuk, 1 Orta, 2+ Yuksek).
+		const int32 At = ArgVal.Find(TEXT("scalability"));
+		const FString Rest = ArgVal.Mid(At + 11).TrimStart();
+		const int32 N = Rest.Len() > 0 && FChar::IsDigit(Rest[0]) ? Rest[0] - TEXT('0') : -1;
+		if (N >= 0)
+		{
+			QualityLevel = FMath::Clamp(N, 0, 2);
+			bQualityFromCmdLine = true;
+			UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s (komut satiri scalability %d)"), QualityName(QualityLevel), N);
+		}
+	}
 	else if (IConsoleVariable* ShadowVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ShadowQuality")))
 	{
 		if ((ShadowVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByCommandline)
@@ -911,7 +925,8 @@ void ASofraDirector::ApplyQualitySettings()
 {
 	const int32 Level = FMath::Clamp(QualityLevel, 0, 2);
 	const int32 SgLevel = Level + 1;
-	const float ScreenPct = Level == 0 ? 67.f : (Level == 2 ? 100.f : 85.f);
+	// Ekran yuzdesi: laptopun 2880x1800 ekraninda Dusuk 1440x900, Orta ~1930x1200 ciz (TSR buyutur).
+	const float ScreenPct = Level == 0 ? 50.f : (Level == 2 ? 100.f : 67.f);
 
 	static const TCHAR* const SgVars[] = {
 		TEXT("sg.ShadowQuality"),
@@ -933,6 +948,14 @@ void ASofraDirector::ApplyQualitySettings()
 	{
 		PctVar->Set(ScreenPct, ECVF_SetByConsole);
 	}
+	// Dusuk/Orta: oturan misafirlerin golgesi onbellekte (yalniz belirgin harekette yenilenir; SofraPerf.cpp).
+	// Olcum (-SofraBench): her kare yenilenen misafir golgeleri sanal golge haritasini her kare gecersiz kiliyordu.
+	if (IConsoleVariable* SkelVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sofra.SkelShadow")))
+	{
+		SkelVar->Set(Level < 2 ? 2 : 1, ECVF_SetByConsole);
+	}
+	UE_LOG(LogSofra, Log, TEXT("Ayar: kalite uygulandi (goruntu=%s, sg=%d, ekran yuzdesi=%.0f, misafir golge onbellegi=%s)"),
+		QualityName(Level), SgLevel, ScreenPct, Level < 2 ? TEXT("acik") : TEXT("kapali"));
 }
 
 void ASofraDirector::ApplySettings()
