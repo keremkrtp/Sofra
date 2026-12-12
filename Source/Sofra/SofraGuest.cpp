@@ -9,6 +9,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/ScopeExit.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -652,16 +655,27 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	const float Time = GetWorld()->GetTimeSeconds();
 	// Oyuncuya bakarken ya da yakalaninca eller oldugu yerde kalir.
 	const bool bHold = bStaring || bFrozen;
+	// -SofraOldArms: eski kol hareketi (karsilastirma icin).
+	static const bool bOldArms = FParse::Param(FCommandLine::Get(), TEXT("SofraOldArms"));
 	if (bEating && !bBowing && !bHold)
 	{
 		EatPhase = FMath::Frac(EatPhase + DeltaSeconds / EatPeriod);
 	}
+
+	// Kol boyunu asan hedefte govde one ve yana egilir (TickBodyAnimation uygular); en cok egilmeyi isteyen el belirler.
+	float WantLeanForward = 0.f;
+	float WantLeanSide = 0.f;
 
 	UStaticMeshComponent* HandComps[2] = { HandLeft, HandRight };
 	UStaticMeshComponent* ArmComps[2] = { ArmLeft, ArmRight };
 	UStaticMeshComponent* ForearmComps[2] = { ForearmLeft, ForearmRight };
 	UStaticMeshComponent* ElbowComps[2] = { ElbowLeft, ElbowRight };
 	USceneComponent* GripComps[2] = { GripLeft, GripRight };
+	ON_SCOPE_EXIT
+	{
+		ReachLeanForward = FMath::Clamp(WantLeanForward, 0.f, 30.f);
+		ReachLeanSide = FMath::Clamp(WantLeanSide, -25.f, 25.f);
+	};
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		const bool bRight = Index == 1;
@@ -683,7 +697,22 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			else if (bEating && bRight != bEatLeft)
 			{
 				// Lokma: once tabaga, sonra agza (yeme eli: sag, el degisince sol).
-				Want = PoseLocation(bRight, EatPhase < 0.45f ? ESofraHandPose::Plate : ESofraHandPose::Mouth);
+				if (bOldArms)
+				{
+					Want = PoseLocation(bRight, EatPhase < 0.45f ? ESofraHandPose::Plate : ESofraHandPose::Mouth);
+				}
+				else
+				{
+					// Insan gibi bir lokma: tabagin ustune gelir, parmaklar inip lokmayi alir, el agza kalkar,
+					// cigneme boyunca agizda kalir, sonra tabagin biraz ustune iner (bir sonraki lokmaya hazir).
+					const FVector Plate = PoseLocation(bRight, ESofraHandPose::Plate);
+					const FVector Mouth = PoseLocation(bRight, ESofraHandPose::Mouth);
+					if (EatPhase < 0.14f) { Want = Plate + FVector(-5.f, 0.f, 7.f); }
+					else if (EatPhase < 0.30f) { Want = Plate + FVector(0.f, 0.f, -1.f); }
+					else if (EatPhase < 0.64f) { Want = Mouth; }
+					else if (EatPhase < 0.80f) { Want = Mouth + FVector(1.5f, 0.f, -1.5f); }
+					else { Want = FMath::Lerp(Plate, Mouth, 0.3f) + FVector(0.f, 0.f, -3.f); }
+				}
 			}
 			else
 			{
@@ -693,28 +722,72 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 
 		const FVector Shoulder(ShoulderRight.X, ShoulderRight.Y * Side, ShoulderRight.Z);
 		const FVector Stretch = Want - Shoulder;
+		{
+			// Rahat kol boyu ~58 cm (ust kol + on kol, dirsek bukuk); fazlasi govdeden alinir (omurga ~45 cm).
+			constexpr float Comfortable = 58.f;
+			constexpr float Torso = 45.f;
+			const float Dist = Stretch.Size();
+			if (Dist > Comfortable && !bBowing)
+			{
+				const FVector Over = Stretch / Dist * (Dist - Comfortable);
+				WantLeanForward = FMath::Max(WantLeanForward, FMath::RadiansToDegrees(FMath::Atan2(FMath::Max(Over.X, 0.f), Torso)));
+				const float SideDeg = FMath::RadiansToDegrees(FMath::Atan2(Over.Y, Torso));
+				if (FMath::Abs(SideDeg) > FMath::Abs(WantLeanSide)) { WantLeanSide = SideDeg; }
+			}
+		}
 		if (Stretch.SizeSquared() > FMath::Square(ArmReach))
 		{
 			Want = Shoulder + Stretch.GetSafeNormal() * ArmReach;
 		}
+		// Yay modeli titremeyi daha cok sondurur: ayni gorunen genlik icin artirilir.
+		const float WobbleGain = bOldArms ? 1.f : 2.f;
 		if (Hand.bScripted && Hand.Wobble > 0.f && !bHold)
 		{
-			Want.Z += Hand.Wobble * FMath::Sin(Time * 21.f);
-			Want.Y += Hand.Wobble * 0.6f * FMath::Sin(Time * 17.f + 1.f);
+			Want.Z += Hand.Wobble * WobbleGain * FMath::Sin(Time * 21.f);
+			Want.Y += Hand.Wobble * WobbleGain * 0.6f * FMath::Sin(Time * 17.f + 1.f);
 		}
 
-		Hand.Local = FMath::VInterpTo(Hand.Local, Want, DeltaSeconds, Speed);
+		if (bOldArms)
+		{
+			Hand.Local = FMath::VInterpTo(Hand.Local, Want, DeltaSeconds, Speed);
+		}
+		else if (bHold)
+		{
+			Hand.Vel = FVector::ZeroVector;
+		}
+		else
+		{
+			// Kritik sonumlu yay: el yavas kalkar, hizlanir, hedefe yumusakca oturur (insan uzanmasinin
+			// can egrisi hizi). Hizli izleyen eller (tuz, kadeh, bilek) daha sert yayla geride kalmaz.
+			const float W = Speed * (Speed >= 12.f ? 2.f : 1.45f);
+			const int32 Steps = FMath::Clamp(FMath::CeilToInt(DeltaSeconds * W / 0.2f), 1, 10);
+			const float Dt = DeltaSeconds / Steps;
+			for (int32 Step = 0; Step < Steps; ++Step)
+			{
+				const FVector Accel = (Want - Hand.Local) * (W * W) - Hand.Vel * (2.f * W);
+				Hand.Vel += Accel * Dt;
+				Hand.Local += Hand.Vel * Dt;
+			}
+		}
+		// Masada bir yerden bir yere giderken el dumduz kaymaz, kavis cizerek kalkar (yalniz kendi hareketinde;
+		// esya tasiyan ya da izleyen el esyadan ayrilmasin).
+		{
+			const float Horizontal = FVector2D(Hand.Vel.X, Hand.Vel.Y).Size();
+			const float WantLift = (!bOldArms && !Hand.bScripted && !bHold) ? FMath::Clamp(Horizontal * 0.045f, 0.f, 6.f) : 0.f;
+			Hand.Lift = FMath::FInterpTo(Hand.Lift, WantLift, DeltaSeconds, 8.f);
+		}
 		const bool bEatSide = bEating && bRight != bEatLeft;
 		if (bHandModels)
 		{
 			// Gercek el: avuc ortasi Hand.Local'de. Masada bekleyen el nefesle hafifce oynar.
 			const bool bIdle = !Hand.bScripted && !bHold && !(bEatSide && !bBowing);
-			FVector Show = Hand.Local;
+			FVector Show = Hand.Local + FVector(0.f, 0.f, Hand.Lift);
 			if (bIdle)
 			{
 				Show.Z += 0.35f * FMath::Sin(Time * 1.3f + EatPeriod * 3.f + Index * 1.7f);
 			}
-			const bool bMouth = !Hand.bScripted && !bHold && !bBowing && bEatSide && EatPhase >= 0.45f;
+			const bool bMouthPhase = bOldArms ? EatPhase >= 0.45f : (EatPhase >= 0.36f && EatPhase < 0.84f);
+			const bool bMouth = !Hand.bScripted && !bHold && !bBowing && bEatSide && bMouthPhase;
 			const FVector ArmDir = Show - Shoulder;
 			FVector Forward = FVector(ArmDir.X, ArmDir.Y, ArmDir.Z * 0.3f).GetSafeNormal();
 			// Agza giderken parmaklar yukari ve ice, masada gevsek ve hafif asagi.
@@ -738,6 +811,13 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 
 				// Omuz baslangici ShoulderCap icinde; iskelet varsa animasyonlu omuzu izler, uzak uzanmalarda en fazla 6 cm one kayar.
 				FVector DrawShoulder = GetAnimatedShoulder(bRight);
+				// El omuz hizasini gecince omuz biraz kalkar (kadeh, el sallama); el uzaklastikca omuz one gelir.
+				const float Above01 = FMath::Clamp((WristAt.Z - DrawShoulder.Z) / 25.f, 0.f, 1.f);
+				const float Reach01 = FMath::Clamp((FVector::Dist(WristAt, DrawShoulder) - 40.f) / 25.f, 0.f, 1.f);
+				if (!bOldArms)
+				{
+					DrawShoulder += FVector(2.f * Reach01, 0.f, 2.5f * Above01);
+				}
 				FVector Delta = WristAt - DrawShoulder;
 				float Dist = FMath::Max(static_cast<float>(Delta.Size()), 1.f);
 				const FVector BaseDir = Delta / Dist;
@@ -758,7 +838,12 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 				const float Along = (L1 * L1 + ClampedDist * ClampedDist - L2 * L2) / (2.f * ClampedDist);
 				const float Bend = FMath::Sqrt(FMath::Max(L1 * L1 - Along * Along, 0.f));
 
-				const FVector PoleHint(-0.22f, 0.52f * Side, -0.82f);
+				// Dirsek yonu: masada disa ve asagi; el yuze ve omuz hizasina gelince dirsek one-asagi ve biraz disa,
+				// el yukari kalkinca daha cok disa acilir (insan kolu dirsegi kendiliginden boyle tasir).
+				const float Up01 = FMath::Clamp((WristAt.Z - DrawShoulder.Z + 15.f) / 30.f, 0.f, 1.f);
+				const float Near01 = FMath::Clamp(1.f - (FVector::Dist2D(WristAt, DrawShoulder) - 15.f) / 35.f, 0.f, 1.f);
+				const FVector PoleHint = bOldArms ? FVector(-0.22f, 0.52f * Side, -0.82f)
+					: FVector(-0.22f + 0.32f * Near01, (0.52f + 0.3f * Up01) * Side, -0.82f + 0.22f * Up01);
 				FVector PoleDir = PoleHint - Dir * FVector::DotProduct(PoleHint, Dir);
 				if (!PoleDir.Normalize())
 				{
@@ -1151,6 +1236,7 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 	{
 		AnimInst->SetBlendState((bBowing || bDeepBow) ? 1.f : 0.f, Rate, Rate);
 		AnimInst->SetSpineYaw(GlanceSide * 20.f * GlanceAlpha, 16.f);
+		AnimInst->SetSpineLean(ReachLeanForward, ReachLeanSide, 4.f);
 	}
 
 	const FTransform SkelRel = SkeletalBody->GetRelativeTransform();
@@ -1165,10 +1251,13 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 	if (HeadPivot)
 	{
 		// Kafa donusu kodda kalir; yalnizca boyun noktasi iskeletin hafif nefes ve egilme hareketini izler.
+		// Uzanirken egilen govdeyi izlemek icin sinirlar egilme kadar acilir.
+		const float LeanX = ReachLeanForward * 0.8f;
+		const float LeanY = FMath::Abs(ReachLeanSide) * 0.8f;
 		const FVector TargetHeadLoc(
-			FMath::Clamp(NeckPos.X, -8.f, 12.f),
-			FMath::Clamp(NeckPos.Y, -6.f, 6.f),
-			FMath::Clamp(NeckPos.Z - 0.5f, 98.f, 114.f));
+			FMath::Clamp(NeckPos.X, -8.f, 12.f + LeanX),
+			FMath::Clamp(NeckPos.Y, -6.f - LeanY, 6.f + LeanY),
+			FMath::Clamp(NeckPos.Z - 0.5f, 98.f - ReachLeanForward * 0.4f, 114.f));
 		HeadPivot->SetRelativeLocation(FMath::VInterpTo(HeadPivot->GetRelativeLocation(), TargetHeadLoc, DeltaSeconds, 10.f));
 	}
 
@@ -1184,9 +1273,11 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 		const FVector ShPos = BoneLocal(ShBone, FVector(0.f, 6.f * Side, 98.f));
 		// Arm kemigi omuz dis kenarinda; %82 Arm + %18 Shoulder ile kol yuvasi icinde merkezlenir.
 		FVector Socket = FMath::Lerp(ShPos, ArmPos, 0.82f);
-		Socket.X = FMath::Clamp(Socket.X + 1.5f, -8.f, 12.f);
-		Socket.Y = FMath::Clamp(Socket.Y, bRight ? 12.f : -20.f, bRight ? 20.f : -12.f);
-		Socket.Z = FMath::Clamp(Socket.Z - 3.0f, 86.f, 104.f);
+		const float LeanX = ReachLeanForward * 0.8f;
+		const float LeanY = FMath::Abs(ReachLeanSide) * 0.8f;
+		Socket.X = FMath::Clamp(Socket.X + 1.5f, -8.f, 12.f + LeanX);
+		Socket.Y = FMath::Clamp(Socket.Y, (bRight ? 12.f : -20.f) - LeanY, (bRight ? 20.f : -12.f) + LeanY);
+		Socket.Z = FMath::Clamp(Socket.Z - 3.0f, 86.f - ReachLeanForward * 0.4f, 104.f);
 		if (NudgePush > 0.f && bRight == (NudgeSide > 0.f))
 		{
 			Socket.Y += NudgeSide * 6.5f * NudgePush;
