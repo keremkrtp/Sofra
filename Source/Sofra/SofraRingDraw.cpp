@@ -50,7 +50,7 @@ void ASofraHUD::DrawTaskRings(const ASofraDirector* D, float Scale)
 	FVector At;
 	float Frac = 0.f;
 	FVector2D S;
-	if (D->GetTimingRing(At, Frac) && ToScreen(At, S))
+	if (!D->IsBalanceArcOn() && D->GetTimingRing(At, Frac) && ToScreen(At, S))
 	{
 		const FLinearColor Col = Frac < 0.5f ? FMath::Lerp(RingCream, RingAmber, Frac / 0.5f) : FMath::Lerp(RingAmber, RingRed, (Frac - 0.5f) / 0.5f);
 		const float Beat = Frac > 0.7f ? 0.5f + 0.5f * FMath::Sin(Now * 18.f) : 0.f;
@@ -117,34 +117,58 @@ void ASofraHUD::DrawTaskRings(const ASofraDirector* D, float Scale)
 		}
 	}
 
-	// 3. Corba denge yayi: kasigin ustunde; ortasi guvenli (|egim| < 0.7), kenarlar kizarir; isaret kasigin egimi.
+	// 3. Denge yayi (corba: yatay). Buyuk ve kalin; kasik goruluyorken hemen ustunde, kasik agza giderken
+	//    ekranin alt-ortasinda sabit (yumusak gecis). Isaret kasigin egimiyle AYNI yone kayar.
+	//    Ilerleme (agza yolculuk) yayin altinda dolan ince cizgi.
 	float Tilt = 0.f, Progress = 0.f;
 	bool bBig = false;
-	if (D->GetBalanceArc(At, Tilt, Progress, bBig) && ToScreen(At, S))
+	static FVector2D ArcApex(0.f, 0.f);
+	static double ArcSeen = -10.0;
+	if (D->GetBalanceArc(At, Tilt, Progress, bBig))
 	{
-		const float R = (bBig ? 60.f : 46.f) * Scale;
-		const float Span = 60.f;
+		const double NowReal = FPlatformTime::Seconds();
+		const float Dt = FMath::Clamp(static_cast<float>(NowReal - ArcSeen), 0.f, 0.1f);
+		const float R = (bBig ? 185.f : 170.f) * Scale;
+		const float Span = 52.f;
+		const FVector2D Fixed(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.60f);
+		FVector2D Target = Fixed;
+		if (Progress < 0.35f && ToScreen(At, S) && S.Y > Canvas->ClipY * 0.25f && S.Y < Canvas->ClipY * 0.92f)
+		{
+			// Yayin tepesi kasigin hemen ustunde; yay ekrandan tasmasin.
+			Target = FVector2D(FMath::Clamp(S.X, R, Canvas->ClipX - R), FMath::Max(S.Y - 100.f * Scale, 20.f * Scale));
+		}
+		if (NowReal - ArcSeen > 0.4) { ArcApex = Target; }
+		else { ArcApex = FMath::Lerp(ArcApex, Target, 1.f - FMath::Exp(-7.f * Dt)); }
+		ArcSeen = NowReal;
+		const FVector2D C0(ArcApex.X, ArcApex.Y + R);
 		const float AbsT = FMath::Min(FMath::Abs(Tilt), 1.2f);
-		// Yay parcalari: her parca kendi egim degerinin rengini alir.
-		const int32 Parts = 12;
+		const float Glow = AbsT > 0.6f ? FMath::Clamp((AbsT - 0.6f) / 0.4f, 0.f, 1.f) : 0.f;
+		// Yay: ortada genis acik dilim (guvenli), kenarlar kehribar -> kirmizi.
+		const int32 Parts = 20;
 		for (int32 P = 0; P < Parts; ++P)
 		{
 			const float T0 = -1.f + 2.f * P / Parts;
 			const float T1 = -1.f + 2.f * (P + 1) / Parts;
 			const float Mid = FMath::Abs(0.5f * (T0 + T1));
-			FLinearColor C = Mid < 0.7f ? WithAlpha(RingCream, 0.55f) : WithAlpha(FMath::Lerp(RingAmber, RingRed, (Mid - 0.7f) / 0.3f), 0.85f);
-			// Isaret kenara yaklastikca butun yay kizarir.
-			if (AbsT > 0.6f) { C = FMath::Lerp(C, WithAlpha(RingRed, 0.95f), FMath::Clamp((AbsT - 0.6f) / 0.4f, 0.f, 1.f) * 0.6f); }
-			DrawRingArc(S.X, S.Y, R, C, 2.2f * Scale, -90.f + T0 * Span, -90.f + T1 * Span, Scale);
+			const bool bSafe = Mid < 0.6f;
+			FLinearColor Col = bSafe ? WithAlpha(RingCream, 0.75f) : WithAlpha(FMath::Lerp(RingAmber, RingRed, FMath::Clamp((Mid - 0.6f) / 0.3f, 0.f, 1.f)), 0.95f);
+			if (Glow > 0.f) { Col = FMath::Lerp(Col, WithAlpha(RingRed, 1.f), Glow * (bSafe ? 0.45f : 0.2f)); }
+			DrawRingArc(C0.X, C0.Y, R, Col, (bSafe ? 5.5f : 4.f) * Scale, -90.f + T0 * Span, -90.f + T1 * Span, Scale);
 		}
-		// Egim isareti: yay ustunde kucuk halka + merkeze dogru kisa cizgi.
+		// Egim isareti: yay uzerinde buyuk dolu damla + merkeze dogru kalin cizgi.
 		const float Ang = FMath::DegreesToRadians(-90.f + FMath::Clamp(Tilt, -1.1f, 1.1f) * Span);
 		const FLinearColor MC = AbsT < 0.5f ? RingCream : (AbsT < 0.8f ? FMath::Lerp(RingCream, RingAmber, (AbsT - 0.5f) / 0.3f) : FMath::Lerp(RingAmber, RingRed, FMath::Min((AbsT - 0.8f) / 0.2f, 1.f)));
-		const FVector2D M(S.X + R * FMath::Cos(Ang), S.Y + R * FMath::Sin(Ang));
-		DrawRingArc(M.X, M.Y, 5.5f * Scale, WithAlpha(MC, 1.f), 2.6f * Scale, 0.f, 360.f, Scale);
-		DrawLine(M.X, M.Y, S.X + (R - 14.f * Scale) * FMath::Cos(Ang), S.Y + (R - 14.f * Scale) * FMath::Sin(Ang), WithAlpha(MC, 0.9f), 2.f * Scale);
-		// Agza yolculuk: kasigin cevresinde dolan cember (tepeden saat yonunde).
-		DrawRingArc(S.X, S.Y, 12.f * Scale, WithAlpha(RingCream, 0.25f), 1.4f * Scale, 0.f, 360.f, Scale);
-		if (Progress > 0.01f) { DrawRingArc(S.X, S.Y, 12.f * Scale, WithAlpha(RingGold, 0.9f), 2.2f * Scale, -90.f, -90.f + 360.f * FMath::Clamp(Progress, 0.f, 1.f), Scale); }
+		const FVector2D Dir(FMath::Cos(Ang), FMath::Sin(Ang));
+		const FVector2D M = C0 + Dir * R;
+		DrawLine(M.X - Dir.X * 6.f * Scale, M.Y - Dir.Y * 6.f * Scale, M.X - Dir.X * 46.f * Scale, M.Y - Dir.Y * 46.f * Scale, FLinearColor(0.05f, 0.03f, 0.02f, 0.6f), 8.f * Scale);
+		DrawLine(M.X - Dir.X * 6.f * Scale, M.Y - Dir.Y * 6.f * Scale, M.X - Dir.X * 44.f * Scale, M.Y - Dir.Y * 44.f * Scale, WithAlpha(MC, 1.f), 4.5f * Scale);
+		for (float Rr = 3.f; Rr <= 11.f; Rr += 2.5f) { DrawRingArc(M.X, M.Y, Rr * Scale, WithAlpha(MC, 1.f), 2.f * Scale, 0.f, 360.f, Scale); }
+		// Ilerleme: yayin uclari arasinda, altta ince cizgi soldan saga dolar.
+		const float EndA = FMath::DegreesToRadians(-90.f + Span);
+		const float LineY = C0.Y + R * FMath::Sin(EndA) + 22.f * Scale;
+		const float HalfW = R * FMath::Cos(EndA) * 0.8f;
+		DrawLine(C0.X - HalfW, LineY, C0.X + HalfW, LineY, FLinearColor(0.05f, 0.03f, 0.02f, 0.55f), 5.f * Scale);
+		DrawLine(C0.X - HalfW, LineY, C0.X + HalfW, LineY, WithAlpha(RingCream, 0.3f), 2.f * Scale);
+		if (Progress > 0.01f) { DrawLine(C0.X - HalfW, LineY, C0.X - HalfW + 2.f * HalfW * FMath::Clamp(Progress, 0.f, 1.f), LineY, WithAlpha(RingGold, 0.95f), 3.5f * Scale); }
 	}
 }

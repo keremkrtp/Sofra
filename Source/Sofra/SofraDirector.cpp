@@ -5536,7 +5536,8 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 			++SpoonHops;
 			if (BiteSound) { UGameplayStatics::PlaySound2D(this, BiteSound, 0.4f, 0.6f); }
 			UE_LOG(LogSofra, Log, TEXT("Kasik erken birakildi, kaseye dustu (%d)."), SpoonHops);
-			if (SpoonHops >= 2) { SpoonHops = 0; WorkFault(Rule_Spill, TEXT("kasigi iki kez dusurdu")); }
+			// B5: erken birakmanin ogretme dilinde karsiligi yok; ceza degil, yalniz kehribar uyari (can gitmez).
+			if (SpoonHops >= 2) { SpoonHops = 0; const FVector BowlTop = FoodItem->GetActorLocation() + FVector(0.f, 0.f, 4.f); ResolveRing(3, &BowlTop); UE_LOG(LogSofra, Log, TEXT("Uyari: kasik iki kez erken birakildi (can gitmedi).")); }
 		}
 		else if (SpoonP >= 1.f)
 		{
@@ -5549,8 +5550,8 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 	// Gorunus: el kasigi kaseden agza goturur; kasik egimle yana yatar.
 	const float A = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(SpoonP, 0.f, 1.f));
 	SpoonAt = FMath::Lerp(FoodItem->GetActorLocation() + FVector(0.f, 0.f, 6.f), Pawn->GetMouthPoint(), A) + FVector(0.f, 0.f, 8.f * FMath::Sin(PI * A));
-	// Denge yayi kasenin ustunde sabit durur: gorunen kasik agza (ekran disina) gittigi icin ona baglanmaz.
-	ShowBalanceArc(bSpoonOn, FoodItem->GetActorLocation() + FVector(0.f, 0.f, 4.f), SpoonTilt, SpoonP, K == 0);
+	// Denge yayi gorunen kasigi (oyuncunun elini) izler; kasik ekrandan cikinca HUD yayi alt-ortaya sabitler.
+	ShowBalanceArc(bSpoonOn, Pawn->GetHandWorld(bSpoonLeft) + FVector(0.f, 0.f, 6.f), SpoonTilt, SpoonP, K == 0);
 	if (!SpoonMesh)
 	{
 		SpoonMesh = NewObject<UStaticMeshComponent>(this, TEXT("HandWorkSpoon"));

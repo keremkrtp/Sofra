@@ -420,6 +420,9 @@ public:
 	void ShowBalanceArc(bool bOn, const FVector& WorldPos = FVector::ZeroVector, float Tilt = 0.f, float Progress = 0.f, bool bBig = false);
 	bool GetTimingRing(FVector& OutAt, float& OutFrac) const;
 	bool GetBalanceArc(FVector& OutAt, float& OutTilt, float& OutProgress, bool& bOutBig) const;
+	bool IsBalanceArcOn() const { return bBalanceArc; }
+	/** Zaman halkasi ya da denge yayi gorunuyor: nisangah gizlenir (ust uste binmesin). */
+	bool IsRingTaskOn() const { return bBalanceArc || bTimingRing; }
 	const TArray<FSofraRingFx>& GetRingFx() const { return RingFx; }
 	float GetRingNow() const;
 	static FVector RingPoint(const AActor* Item);

@@ -125,7 +125,9 @@ void ASofraHUD::DrawHUD()
 	const bool bCutscene = D && D->IsCutsceneActive();
 	if (!bPaused && !bTitle && !bCutscene) { DrawTaskRings(D, Scale); }
 	// Parlak mum isiginda kaybolmasin: once koyu kalin cizgi, ustune ince acik renk.
-	if (!bPaused && !bTitle && !bCutscene && !DrawUiAim(D, bRing))
+	// Zaman halkasi / denge yayi gorunurken nisangah gizli (halka ile ust uste binmesin).
+	const bool bRingTask = D && D->IsRingTaskOn();
+	if (!bPaused && !bTitle && !bCutscene && !bRingTask && !DrawUiAim(D, bRing))
 	{
 		if (bRing)
 		{
