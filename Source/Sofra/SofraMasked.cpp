@@ -244,10 +244,10 @@ ASofraMasked::ASofraMasked()
 	CloseLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CloseLight"));
 	CloseLight->SetupAttachment(CloseRoot);
 	// Yuzun onunde ve altinda: los, soguk, alttan vuran isik (burun ve goz oyuklari golgede kalsin).
-	CloseLight->SetRelativeLocation(FVector(22.f, 6.f, -14.f));
+	CloseLight->SetRelativeLocation(FVector(13.f, 3.f, -8.f));
 	CloseLight->SetIntensityUnits(ELightUnits::Candelas);
 	CloseLight->SetIntensity(1.2f);
-	CloseLight->SetAttenuationRadius(48.f);
+	CloseLight->SetAttenuationRadius(24.f); // yalniz yuz: yakindaki el/kol aydinlanip patlamasin
 	CloseLight->SetLightColor(FLinearColor(0.5f, 0.62f, 1.f));
 	CloseLight->SetCastShadows(false);
 	for (UPrimitiveComponent* Part : { (UPrimitiveComponent*)CloseMask, (UPrimitiveComponent*)CloseEyeL, (UPrimitiveComponent*)CloseEyeR })
@@ -281,10 +281,10 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(Elbow, Cloak, 0.f, 0.96f);
 		for (UStaticMeshComponent* Part : CloakTrimParts) { SofraGraybox::Paint(Part, CloakTrim, 0.f, 0.92f); }
 		// Omzun ustunden inen uzun el: soluk kemik rengi, cok hafif isima (parlayan beyaz leke olmasin).
-		for (UStaticMeshComponent* Part : PaleHandParts) { SofraGraybox::Paint(Part, PaleBone, 0.14f, 0.64f); }
+		for (UStaticMeshComponent* Part : PaleHandParts) { SofraGraybox::Paint(Part, PaleBone, 0.03f, 0.64f); }
 		// Gercek el: soluk, kemik rengine yakin ve hafif isiyan (dokudaki ten x Tint). Kol koyu kaftan (iki parca).
 		// Isima dusuk tutulur: los masada parlayan beyaz leke olmasin, parmaklar secilsin.
-		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(0.55f, 0.66f, 0.85f), 0.05f);
+		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(0.05f, 0.05f, 0.06f), 0.f); // siyah eldiven: yakinda parlamasin
 		const FLinearColor SleeveTint(0.9f, 0.85f, 1.1f);
 		bSleeveModel = SetupMaskedClippedSleeve(Arm, SleeveTint, MaskedUpperClipMin, 1.f, SleeveZMin, SleeveZSpan)
 			&& SetupMaskedClippedSleeve(Forearm, SleeveTint, 0.f, MaskedForearmClipMax, SleeveZMin, SleeveZSpan);

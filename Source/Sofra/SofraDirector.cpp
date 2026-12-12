@@ -2866,10 +2866,10 @@ void ASofraDirector::StageDemo(ASofraGuest* Guest, int32 Side)
 	const FVector MaskAt = Head + Right * Side * 28.f + Fwd * 4.f + FVector(0.f, 0.f, 6.f);
 	const float Floor = Masked->GetActorLocation().Z;
 	const float H = Masked->GetMaskHeight();
-	const float Up = FMath::Clamp(static_cast<float>(MaskAt.Z - Floor) / H, 0.62f, 1.f);
+	const float Up = FMath::Clamp(static_cast<float>(MaskAt.Z - Floor) / H, 0.85f, 1.f);
 	const float Lean = FMath::RadiansToDegrees(FMath::Acos(Up));
-	// Govde misafirin yuzune hafifce doner.
-	const float Yaw = Fwd.Rotation().Yaw - Side * 18.f;
+	// Govde misafirin yuzune doner (kukuleta maskeyi ortmesin: maske yandan gorunur).
+	const float Yaw = Fwd.Rotation().Yaw - Side * 35.f;
 	const FVector Dir = FRotator(0.f, Yaw, 0.f).Vector();
 	const float Reach = H * FMath::Sin(FMath::DegreesToRadians(Lean)) + 14.f;
 	FVector Feet = MaskAt - Dir * Reach;
