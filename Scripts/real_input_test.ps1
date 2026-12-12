@@ -13,6 +13,10 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Exe) { $Exe = Join-Path $root "Packaged\Windows\Sofra.exe" }
 $log = Join-Path (Split-Path -Parent $Exe) "Sofra\Saved\Logs\Sofra.log"
+$sav = Join-Path (Split-Path -Parent $Exe) "Sofra\Saved\SaveGames\SofraSettings.sav"
+$savHad = Test-Path $sav
+$savBak = $null
+if ($savHad) { $savBak = "$sav.testbak"; Copy-Item $sav $savBak -Force }
 
 Add-Type @"
 using System;
@@ -110,8 +114,19 @@ function Read-Log {
         $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
         $sr = New-Object System.IO.StreamReader($fs)
         $text = $sr.ReadToEnd(); $sr.Close(); $fs.Close()
-        return ($text -split "`r?`n") | Where-Object { $_ -match 'LogSofra' }
+        return ($text -split "`r?`n") | Where-Object { $_ -match 'LogSofra|LogTemp: GIRDI' }
     } catch { return @() }
+}
+# Duraklatma menusunde secimi DEVAM'a getirir: imlec gercekten DEVAM satirina tasinir (menu fareyle secer).
+function Menu-Home {
+    $r = Read-Log | Where-Object { $_ -match 'GIRDI menu satirlari \(DEVAM' } | Select-Object -Last 1
+    if ($r -match 'ekran ([0-9]+)x([0-9]+)\): \[([0-9]+) ([0-9]+)\]') {
+        $rc = New-Object SofraInput+RECT; [void][SofraInput]::GetClientRect($hwnd, [ref]$rc)
+        $p = New-Object SofraInput+POINT; $p.X = [int]([double]$Matches[3] * $rc.Right / [double]$Matches[1]); $p.Y = [int]([double]$Matches[4] * $rc.Bottom / [double]$Matches[2])
+        [void][SofraInput]::ClientToScreen($hwnd, [ref]$p)
+        [void][SofraInput]::SetCursorPos($p.X, $p.Y - 3); Start-Sleep -Milliseconds 120
+        MouseMove 0 3; Start-Sleep -Milliseconds 200
+    }
 }
 function Count-Log([string]$pattern) { return @(Read-Log | Where-Object { $_ -match $pattern }).Count }
 function Wait-Log([string]$pattern, [int]$sec, [int]$atLeast = 1) {
@@ -206,7 +221,7 @@ try {
         #    oyun sirasinda imlec gorunmemeli. Satir yeri oyunun 'GIRDI menu satirlari' logundan okunur.
         $open = Wait-Log 'Acilis ekrani: acildi' 60
         $rows = $null
-        for ($i = 0; $i -lt 40 -and -not $rows; $i++) { Start-Sleep -Milliseconds 250; $rows = Read-Log | Where-Object { $_ -match 'GIRDI menu satirlari \(BASLA' } | Select-Object -Last 1 }
+        for ($i = 0; $i -lt 40 -and -not $rows; $i++) { Start-Sleep -Milliseconds 250; $rows = Read-Log | Where-Object { $_ -match 'GIRDI menu satirlari \(BA.{1,2}LA' } | Select-Object -Last 1 }
         if (-not (Game-Front)) { [void][SofraInput]::ClickTitle($hwnd) }
         Start-Sleep -Milliseconds 600
         if ($rows -match 'ekran ([0-9]+)x([0-9]+)\): \[([0-9]+) ([0-9]+)\]' -and (Game-Front)) {
@@ -223,7 +238,12 @@ try {
                 Note "acilis ekrani: imlec gorunur (menude)" ($open -and $shown) ("log imlec satiri=" + (Count-Log 'imlec=1'))
                 [void][SofraInput]::Mouse($LDOWN, 0, 0); Start-Sleep -Milliseconds 80; [void][SofraInput]::Mouse($LUP, 0, 0)
                 Note "acilis ekrani: gercek fareyle BASLA tiklandi" (Wait-Log 'Acilis ekrani: basla' 4) ("BASLA ekran " + $bp.X + "," + $bp.Y)
-                $go = Wait-Log 'Servis basladi: ekmek' 30
+                $go = Wait-Log 'Kart: acilis' 30
+                # Acilis karti (4 sn) acikken gercek sol tik karti gecmeli.
+                $skip0 = Count-Log 'Acilis karti tusla gecildi'
+                Start-Sleep -Milliseconds 900
+                [void][SofraInput]::Mouse($LDOWN, 0, 0); Start-Sleep -Milliseconds 80; [void][SofraInput]::Mouse($LUP, 0, 0)
+                Note "BASLA sonrasi ilk tik acilis kartini gecti" (Wait-Log 'Acilis karti tusla gecildi' 3 ($skip0 + 1)) ""
                 Start-Sleep -Milliseconds 1500
                 $look0 = Count-Log 'GIRDI bakis:'
                 for ($k = 0; $k -lt 10; $k++) { MouseMove 25 0; Start-Sleep -Milliseconds 40 }
@@ -267,7 +287,7 @@ try {
         Start-Sleep -Milliseconds 700
         Fg "ilk tik sonrasi"
         if (-not $Title) { Note "ilk tik pencereyi one aldi" ((-not $wasFront) -and (Game-Front)) ("tik oncesi onde=" + $wasFront) }
-        Note "ilk tik oyuna ulasti: acilis karti gecildi" ((Count-Log 'Acilis karti tusla gecildi') -ge 1) ("sol tus logu=" + ((Count-Log 'GIRDI sol tus basildi') - $pressBefore))
+        if (-not $Title) { Note "ilk tik oyuna ulasti: acilis karti gecildi" ((Count-Log 'Acilis karti tusla gecildi') -ge 1) ("sol tus logu=" + ((Count-Log 'GIRDI sol tus basildi') - $pressBefore)) }
         if (-not (Game-Front)) { [void][SofraInput]::ClickTitle($hwnd) }
     }
     Start-Sleep -Milliseconds 500
@@ -320,6 +340,7 @@ try {
         Start-Sleep -Milliseconds 800
         Note "duraklatilmisken fare kamerayi cevirmedi" ((Count-Log 'GIRDI bakis:') -eq $lookBefore) ("yeni bakis satiri=" + ((Count-Log 'GIRDI bakis:') - $lookBefore))
         $speedBefore = Count-Log 'Ayar: fare hizi='
+        Menu-Home
         Tap 0x53; Start-Sleep -Milliseconds 200
         for ($i = 0; $i -lt 5; $i++) { Tap 0x44; Start-Sleep -Milliseconds 150 }
         $sp = Read-Log | Where-Object { $_ -match 'Ayar: fare hizi=' } | Select-Object -Last 1
@@ -333,7 +354,7 @@ try {
         $expect = [math]::Round($v / ($v - 0.5), 2)
         Note "yeni fare hizi gercek bakisa yansidi" ([math]::Abs($ratio - $expect) -le 0.2) ("200 sayim: once " + $yaw1 + ", sonra " + $yaw2 + " derece, oran " + $ratio + " (beklenen " + $expect + ")")
         # Hizi geri al (ayar kalici).
-        Tap 0x1B; Start-Sleep -Milliseconds 400; Tap 0x53; Start-Sleep -Milliseconds 150
+        Tap 0x1B; Start-Sleep -Milliseconds 400; Menu-Home; Tap 0x53; Start-Sleep -Milliseconds 150
         for ($i = 0; $i -lt 5; $i++) { Tap 0x41; Start-Sleep -Milliseconds 150 }
         Tap 0x1B; Start-Sleep -Milliseconds 500
         $sp = Read-Log | Where-Object { $_ -match 'Ayar: fare hizi=' } | Select-Object -Last 1
@@ -435,10 +456,10 @@ try {
     Start-Sleep -Milliseconds 600
     Note "geri donunce fare tusu calisti" ((Count-Log 'GIRDI sol tus basildi') -gt $pressBefore)
 
-    # 8) BASTAN BASLA: ESC, S x4, Enter -> acilis karti; Bosluk tusu karti gecer.
+    # 8) BASTAN BASLA: ESC, DEVAM'dan W x2 (0 -> 7 CIKIS -> 6 BASTAN BASLA), Enter -> acilis karti; Bosluk karti gecer.
     $skipBefore = Count-Log 'Acilis karti tusla gecildi'
-    Tap 0x1B; Start-Sleep -Milliseconds 400
-    for ($i = 0; $i -lt 4; $i++) { Tap 0x53; Start-Sleep -Milliseconds 150 }
+    Tap 0x1B; Start-Sleep -Milliseconds 400; Menu-Home
+    for ($i = 0; $i -lt 2; $i++) { Tap 0x57; Start-Sleep -Milliseconds 150 }
     Tap 0x0D
     Note "BASTAN BASLA acilis kartina dondu" (Wait-Log 'Duraklat: bastan baslandi' 3)
     Start-Sleep -Milliseconds 1200
@@ -446,8 +467,8 @@ try {
     Note "acilis karti klavyeyle (Bosluk) gecildi" (Wait-Log 'Acilis karti tusla gecildi' 3 ($skipBefore + 1))
     Start-Sleep -Milliseconds 1500
 
-    # 9) CIKIS: ESC, W (0 -> 5), Enter -> surec kendiliginden kapanmali.
-    Tap 0x1B; Start-Sleep -Milliseconds 400
+    # 9) CIKIS: ESC, DEVAM'dan W (0 -> 7 CIKIS), Enter -> surec kendiliginden kapanmali.
+    Tap 0x1B; Start-Sleep -Milliseconds 400; Menu-Home
     Tap 0x57; Start-Sleep -Milliseconds 200
     Tap 0x0D
     $quitLog = Wait-Log 'Duraklat: cikis' 3
@@ -461,6 +482,9 @@ catch {
 finally {
     # Oyun mutlaka kapanir.
     Stop-Own
+    # Test ayarlari (fare hizi, goruntu) kalici kaydi bozmasin: once nasilsa oyle birak.
+    if ($savBak -and (Test-Path $savBak)) { Copy-Item $savBak $sav -Force; Remove-Item $savBak -Force }
+    elseif (-not $savHad -and (Test-Path $sav)) { Remove-Item $sav -Force }
     Start-Sleep -Milliseconds 800
     $left = @(Own-Procs).Count
     Write-Output ("Kalan Sofra sureci (bu paket): " + $left)
