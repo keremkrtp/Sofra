@@ -12,6 +12,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "Engine/World.h"
+#include "HAL/PlatformTime.h"
 #include "TextureResource.h"
 
 ASofraGameMode::ASofraGameMode()
@@ -200,6 +201,28 @@ void ASofraHUD::DrawHUD()
 	{
 		DrawPauseMenu(D);
 	}
+
+	// Sag ust kose FPS sayaci (~0.5 sn yumusatilmis, kucuk ve soluk).
+	const double Now = FPlatformTime::Seconds();
+	if (LastFpsTime > 0.0)
+	{
+		const float RawDt = FMath::Clamp(static_cast<float>(Now - LastFpsTime), 0.0005f, 0.5f);
+		const float Alpha = 1.f - FMath::Exp(-RawDt / 0.5f);
+		SmoothedFrameTime = FMath::Lerp(SmoothedFrameTime, RawDt, Alpha);
+	}
+	LastFpsTime = Now;
+	if (D && D->GetShowFps())
+	{
+		const float TextScale = Height / 720.f;
+		const int32 Fps = FMath::Clamp(FMath::RoundToInt(1.f / FMath::Max(SmoothedFrameTime, 0.001f)), 1, 999);
+		DrawMenuText(
+			FString::Printf(TEXT("%d FPS"), Fps),
+			Width - 16.f * TextScale,
+			20.f * TextScale,
+			FMath::RoundToInt32(13.f * TextScale),
+			FLinearColor(0.82f, 0.77f, 0.68f, 0.58f),
+			1, false, true);
+	}
 }
 
 void ASofraHUD::DrawCardLine(const FString& Text, float CenterY, int32 PointSize, const FLinearColor& Color)
@@ -273,39 +296,45 @@ void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.72f), 0.f, 0.f, Width, Height);
 
 	// Baslik ve alt cizgi.
-	DrawMenuText(TEXT("DURAKLATILDI"), CenterX, Height * 0.20f, FMath::RoundToInt32(36.f * TextScale), FLinearColor(0.96f, 0.88f, 0.70f, 1.f), 0, true, true);
-	const float LineW = 460.f * TextScale;
-	DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.45f), CenterX - LineW * 0.5f, Height * 0.255f, LineW, FMath::Max(1.5f * TextScale, 1.f));
+	DrawMenuText(TEXT("DURAKLATILDI"), CenterX, Height * 0.135f, FMath::RoundToInt32(34.f * TextScale), FLinearColor(0.96f, 0.88f, 0.70f, 1.f), 0, true, true);
+	const float LineW = 480.f * TextScale;
+	DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.45f), CenterX - LineW * 0.5f, Height * 0.19f, LineW, FMath::Max(1.5f * TextScale, 1.f));
 
-	const FString Labels[6] = {
+	const int32 Qual = D->GetQualityLevel();
+	const TCHAR* QualLabel = Qual == 0 ? TEXT("< D\u00DC\u015E\u00DCK >") : (Qual == 2 ? TEXT("< Y\u00DCKSEK >") : TEXT("< ORTA >"));
+	const FString Labels[8] = {
 		TEXT("DEVAM"),
 		TEXT("FARE HIZI"),
 		TEXT("SES"),
 		TEXT("Y EKSEN\u0130"),
+		TEXT("G\u00D6R\u00DCNT\u00DC"),
+		TEXT("FPS"),
 		TEXT("BA\u015ETAN BA\u015ELA"),
 		TEXT("\u00C7IKI\u015E")
 	};
-	const FString Values[6] = {
+	const FString Values[8] = {
 		FString(),
 		FString::Printf(TEXT("< %.1f >"), D->GetMouseSpeed()),
 		FString::Printf(TEXT("< %d >"), D->GetVolumePercent()),
 		D->GetInvertY() ? TEXT("< TERS >") : TEXT("< NORMAL >"),
+		QualLabel,
+		D->GetShowFps() ? TEXT("< A\u00C7IK >") : TEXT("< KAPALI >"),
 		FString(),
 		FString()
 	};
 
 	const int32 Selected = D->GetPauseSelection();
-	const float BoxW = 480.f * TextScale;
-	const float BoxH = 42.f * TextScale;
+	const float BoxW = 500.f * TextScale;
+	const float BoxH = 38.f * TextScale;
 	const float BoxLeft = CenterX - BoxW * 0.5f;
 	const float MarkerX = BoxLeft + 18.f * TextScale;
 	const float LabelX = BoxLeft + 42.f * TextScale;
 	const float ValueX = BoxLeft + BoxW - 22.f * TextScale;
-	const int32 RowFontSize = FMath::RoundToInt32(20.f * TextScale);
+	const int32 RowFontSize = FMath::RoundToInt32(19.f * TextScale);
 
-	for (int32 Index = 0; Index < 6; ++Index)
+	for (int32 Index = 0; Index < 8; ++Index)
 	{
-		const float RowY = Height * (0.33f + Index * 0.072f);
+		const float RowY = Height * (0.26f + Index * 0.068f);
 		const bool bSel = (Index == Selected);
 		if (bSel)
 		{
@@ -327,8 +356,8 @@ void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
 
 	// Alt cizgi ve kontroller (yalniz tuslar, kurallar degil).
 	const float FootLineW = 720.f * TextScale;
-	DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.28f), CenterX - FootLineW * 0.5f, Height * 0.79f, FootLineW, 1.f);
+	DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.28f), CenterX - FootLineW * 0.5f, Height * 0.815f, FootLineW, 1.f);
 	DrawMenuText(
 		TEXT("Fare: bak    Sol tu\u015F (bas\u0131l\u0131 tut): sa\u011F el    Sa\u011F tu\u015F (bas\u0131l\u0131 tut): sol el    ESC: duraklat"),
-		CenterX, Height * 0.855f, FMath::RoundToInt32(14.f * TextScale), FLinearColor(0.76f, 0.71f, 0.62f, 0.82f), 0, false, true);
+		CenterX, Height * 0.88f, FMath::RoundToInt32(14.f * TextScale), FLinearColor(0.76f, 0.71f, 0.62f, 0.82f), 0, false, true);
 }

@@ -40,6 +40,10 @@ private:
 	TObjectPtr<class UFont> CardFont;
 
 	TWeakObjectPtr<ASofraDirector> Director;
+
+	/** Sag ust kose FPS sayaci icin ~0.5 sn yumusatilmis kare suresi. */
+	double LastFpsTime = 0.0;
+	float SmoothedFrameTime = 1.f / 60.f;
 };
 
 UCLASS()
@@ -56,6 +60,13 @@ public:
 
 	UPROPERTY()
 	bool bInvertY = false;
+
+	/** 0: dusuk, 1: orta (varsayilan), 2: yuksek. */
+	UPROPERTY()
+	int32 QualityLevel = 1;
+
+	UPROPERTY()
+	bool bShowFps = false;
 };
 
 UCLASS()

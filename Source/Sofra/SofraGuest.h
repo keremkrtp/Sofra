@@ -170,6 +170,8 @@ private:
 	// Gercek el ve kaftan kolu modelleri takildi mi (yoksa kure ve silindir).
 	bool bHandModels = false;
 	bool bSleeveModels = false;
+	float SleeveZMin = 0.f;
+	float SleeveZSpan = 100.f;
 
 	FVector PoseLocation(bool bRight, ESofraHandPose Pose) const;
 	void TickHands(float DeltaSeconds);
