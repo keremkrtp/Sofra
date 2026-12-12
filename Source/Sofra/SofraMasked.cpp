@@ -250,6 +250,7 @@ ASofraMasked::ASofraMasked()
 	CloseLight->SetIntensity(1.1f);
 	CloseLight->SetAttenuationRadius(22.f); // yalniz yuz: yakindaki el/kol aydinlanip patlamasin
 	CloseLight->SetLightColor(FLinearColor(0.82f, 0.85f, 0.92f));
+	CloseLight->SetSpecularScale(0.35f);
 	CloseLight->SetCastShadows(false);
 	for (UPrimitiveComponent* Part : { (UPrimitiveComponent*)CloseMask, (UPrimitiveComponent*)CloseEyeL, (UPrimitiveComponent*)CloseEyeR })
 	{
@@ -257,6 +258,14 @@ ASofraMasked::ASofraMasked()
 		Part->SetCastShadow(false);
 		Part->SetVisibility(false);
 	}
+	// Yakin yuzun gercek baslikli pelerin govdesi (SM_Maskeli_Govde) ve goz deliklerini karartan ic kure.
+	CloseBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CloseBody"));
+	CloseBody->SetupAttachment(CloseRoot);
+	CloseBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CloseBody->SetCastShadow(false);
+	CloseBody->SetVisibility(false);
+	CloseHoodBack = MakeChild(CloseRoot, TEXT("CloseHoodBack"), SphereMesh.Object, FVector(-6.0f, 0.f, 0.5f), FRotator::ZeroRotator, FVector(0.11f, 0.125f, 0.175f));
+	CloseHoodBack->SetVisibility(false);
 	CloseLight->SetVisibility(false);
 }
 
@@ -351,6 +360,41 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 			SofraGraybox::Paint(CloseMask, FLinearColor(0.6f, 0.6f, 0.58f), 0.03f, 0.4f);
 		}
 		CloseMask->SetVisibility(bCloseFace);
+		// Yakin yuz basligi ve ust pelerin: gercek Maskeli_Govde modeli, M_Sofra_Body ile kollar ve etek kirpilir.
+		if (UMaterialInstanceDynamic* OrigCloseBody = SofraModels::Fit(CloseBody, TEXT("Maskeli_Govde"), SofraModels::EFit::Height, 128.f, FRotator::ZeroRotator, FVector(-12.3f, 0.f, -112.5f)))
+		{
+			UMaterialInstanceDynamic* CloseBodyMat = OrigCloseBody;
+			if (UMaterialInterface* BodyMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sofra/Materials/M_Sofra_Body.M_Sofra_Body")))
+			{
+				UTexture* BaseTex = nullptr;
+				UTexture* NormalTex = nullptr;
+				float Metallic = 0.f;
+				OrigCloseBody->GetTextureParameterValue(TEXT("BaseTex"), BaseTex);
+				OrigCloseBody->GetTextureParameterValue(TEXT("NormalTex"), NormalTex);
+				OrigCloseBody->GetScalarParameterValue(TEXT("Metallic"), Metallic);
+				if (UMaterialInstanceDynamic* ClipMat = CloseBody->CreateDynamicMaterialInstance(0, BodyMaster))
+				{
+					if (BaseTex) { ClipMat->SetTextureParameterValue(TEXT("BaseTex"), BaseTex); }
+					if (NormalTex) { ClipMat->SetTextureParameterValue(TEXT("NormalTex"), NormalTex); }
+					ClipMat->SetScalarParameterValue(TEXT("Roughness"), 0.97f);
+					ClipMat->SetScalarParameterValue(TEXT("Metallic"), Metallic);
+					if (const UStaticMesh* CloseMesh = CloseBody->GetStaticMesh())
+					{
+						const FBox Box = CloseMesh->GetBoundingBox();
+						const float ModelHeight = Box.GetSize().Z;
+						ClipMat->SetScalarParameterValue(TEXT("ClipY"), ModelHeight * 0.145f);
+						ClipMat->SetScalarParameterValue(TEXT("ClipZMin"), Box.Min.Z + ModelHeight * 0.44f);
+						ClipMat->SetScalarParameterValue(TEXT("ClipZMax"), Box.Max.Z + 10.f);
+					}
+					CloseBodyMat = ClipMat;
+				}
+			}
+			CloseBodyMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.014f, 0.010f, 0.013f));
+			CloseBodyMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+		}
+		CloseBody->SetVisibility(bCloseFaceHood);
+		SofraGraybox::Paint(CloseHoodBack, FLinearColor(0.001f, 0.001f, 0.001f), 0.f, 1.0f);
+		CloseHoodBack->SetVisibility(bCloseFaceHood);
 		// Goz delikleri: soguk, yakinlastikca parlayan isilti.
 		CloseEyeMat = SofraGraybox::Paint(CloseEyeL, FLinearColor(0.55f, 0.75f, 1.f), 0.f, 0.5f);
 		if (CloseEyeMat) { CloseEyeR->SetMaterial(0, CloseEyeMat); }
@@ -422,6 +466,8 @@ void ASofraMasked::ResetWalk()
 	bAtReach = false;
 	bIntroControl = false;
 	bIntroMoving = false;
+	bEyeBodyPose = false;
+	bSuppressReachHand = false;
 	ReachAlpha = 0.f;
 	SetBodyLean(0.f, 0.f);
 	GrabTarget.Reset();
@@ -459,7 +505,7 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 		HandTarget = Grab->GetActorLocation() + FVector(0.f, 0.f, 112.f) - Grab->GetActorForwardVector() * 8.f
 			+ (GetActorLocation() - Grab->GetActorLocation()).GetSafeNormal2D() * 6.f;
 	}
-	const bool bWant = State == EState::Walking && ((bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f) || Grab);
+	const bool bWant = State == EState::Walking && ((!bSuppressReachHand && bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f) || Grab);
 	ReachAlpha = FMath::FInterpConstantTo(ReachAlpha, bWant ? 1.f : 0.f, DeltaSeconds, Grab ? 1.8f : (bWant ? 0.8f : 1.1f));
 	const bool bShow = ReachAlpha > 0.01f && State == EState::Walking;
 	Hand->SetVisibility(bShow, true);
@@ -545,10 +591,17 @@ void ASofraMasked::SetLit(bool bInLit)
 	RimLight->SetVisibility(bInLit);
 }
 
-void ASofraMasked::ShowCloseFace(bool bShow)
+void ASofraMasked::ShowCloseFace(bool bShow, bool bWithHood)
 {
 	bCloseFace = bShow;
+	bCloseFaceHood = bShow && bWithHood;
 	CloseMask->SetVisibility(bShow);
+	if (CloseBody) { CloseBody->SetVisibility(bCloseFaceHood); }
+	if (CloseHoodBack) { CloseHoodBack->SetVisibility(bCloseFaceHood); }
+	if (Mask)
+	{
+		Mask->SetVisibility(!bCloseFaceHood);
+	}
 	CloseEyeL->SetVisibility(bShow);
 	CloseEyeR->SetVisibility(bShow);
 	CloseLight->SetVisibility(bShow);
@@ -559,11 +612,69 @@ void ASofraMasked::PlaceCloseFace(const FVector& Location, const FRotator& Rotat
 	CloseRoot->SetWorldLocationAndRotation(Location, Rotation);
 	// Karanlik turda yalniz goz delikleri isir.
 	CloseMask->SetVisibility(bCloseFace && bFaceLit);
+	if (CloseBody) { CloseBody->SetVisibility(bCloseFaceHood && bFaceLit); }
+	if (CloseHoodBack) { CloseHoodBack->SetVisibility(bCloseFaceHood && bFaceLit); }
 	CloseLight->SetVisibility(bCloseFace && bFaceLit);
 	if (CloseEyeMat)
 	{
 		CloseEyeMat->SetScalarParameterValue(TEXT("Emissive"), FMath::Lerp(0.6f, 9.f, FMath::Clamp(EyeGlow, 0.f, 1.f)));
 	}
+}
+
+void ASofraMasked::SetEyeBodyPose(bool bActive, const FVector& FeetLocation, float Yaw, float LeanFwd, float LeanSide, bool bSuppressHand)
+{
+	bEyeBodyPose = bActive;
+	bSuppressReachHand = bActive && bSuppressHand;
+	if (bActive)
+	{
+		EyeBodyFeet = FeetLocation;
+		EyeBodyYaw = Yaw;
+		EyeBodyLeanFwd = LeanFwd;
+		EyeBodyLeanSide = LeanSide;
+		SetActorLocation(EyeBodyFeet);
+		SetActorRotation(FRotator(0.f, EyeBodyYaw, 0.f));
+		SetBodyLean(EyeBodyLeanFwd, EyeBodyLeanSide);
+		StageLeanSent = EyeBodyLeanFwd;
+	}
+	else
+	{
+		if (WorldPath.IsValidIndex(ReachAt))
+		{
+			SetActorLocation(WorldPath[ReachAt]);
+		}
+		else
+		{
+			FVector Loc = GetActorLocation();
+			Loc.Z = 0.f;
+			SetActorLocation(Loc);
+		}
+		StageLeanSent = -1.f;
+		SetBodyLean(bAtReach ? ReachLeanDeg : 0.f, 0.f);
+	}
+}
+
+void ASofraMasked::StageAtReachForEyeTest()
+{
+	EnsurePath();
+	if (!WorldPath.IsValidIndex(ReachAt))
+	{
+		return;
+	}
+	State = EState::Walking;
+	Index = FMath::Min(ReachAt + 1, WorldPath.Num() - 1);
+	bAtReach = true;
+	bHalted = false;
+	bHoldFacing = false;
+	bStaged = false;
+	bStageMoving = false;
+	bEyeBodyPose = false;
+	bSuppressReachHand = false;
+	PauseLeft = 30.f;
+	PauseElapsed = 2.f;
+	SetActorLocation(WorldPath[ReachAt]);
+	SetActorRotation(FRotator::ZeroRotator);
+	SetActorHiddenInGame(false);
+	SetLit(true);
 }
 
 void ASofraMasked::SetHalted(bool bInHalted)
@@ -619,7 +730,7 @@ void ASofraMasked::Tick(float DeltaSeconds)
 		TickStage(DeltaSeconds);
 		return;
 	}
-	if (bHasSkeletalBody)
+	if (bHasSkeletalBody && !bEyeBodyPose)
 	{
 		// Oyuncunun yanina varip elini omzuna koyarken omzunun ustunden egilir (yuz govdeyle kadraja girer).
 		const float WantReachLean = (bAtReach && PauseLeft > 0.f) ? ReachLeanDeg : 0.f;
@@ -638,7 +749,14 @@ void ASofraMasked::Tick(float DeltaSeconds)
 	{
 		PauseLeft -= DeltaSeconds;
 		PauseElapsed += DeltaSeconds;
-		FaceCamera(DeltaSeconds);
+		if (bEyeBodyPose)
+		{
+			SetActorRotation(FRotator(0.f, EyeBodyYaw, 0.f));
+		}
+		else
+		{
+			FaceCamera(DeltaSeconds);
+		}
 		return;
 	}
 	bAtReach = false;

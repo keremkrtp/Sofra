@@ -128,12 +128,17 @@ public:
 	void SetLit(bool bInLit);
 
 	/** Goz temasi: omuzdan egilen yakin yuz (ayri, dunyada serbest konumlanan maske). */
-	void ShowCloseFace(bool bShow);
+	void ShowCloseFace(bool bShow, bool bWithHood = false);
 	/** Yakin yuzu yerlestir: konum, kameraya donuk yon, goz isimasi 0-1, yuz isigi acik mi. */
 	void PlaceCloseFace(const FVector& Location, const FRotator& Rotation, float EyeGlow, bool bFaceLit);
 	bool IsCloseFaceShown() const { return bCloseFace; }
 	/** Yakin yuzun olcegi: oyuncunun onunde 1, uzaktaki misafir gosterisinde buyuk (okunsun). */
 	void SetCloseFaceScale(float Scale) { if (CloseRoot) { CloseRoot->SetWorldScale3D(FVector(Scale)); } }
+
+	/** Goz temasi: govdeyi dikey/yatay gecis icin konumlandirir (sandalye arkasi, masa alti) ve kolu gizler. */
+	void SetEyeBodyPose(bool bActive, const FVector& FeetLocation, float Yaw, float LeanFwd, float LeanSide, bool bSuppressHand);
+	/** -SofraEyeShot testi: Maskeli'yi dogrudan ensedeki bekleme noktasina koyar. */
+	void StageAtReachForEyeTest();
 
 	/** Ensedeki bekleyisi uzat (goz temasi oyunu surerken gitmesin). */
 	void ExtendPause(float Seconds) { PauseLeft = FMath::Max(PauseLeft, Seconds); }
@@ -197,8 +202,19 @@ private:
 	UPROPERTY()
 	TObjectPtr<UPointLightComponent> CloseLight;
 	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> CloseBody;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> CloseHoodBack;
+	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> CloseEyeMat;
 	bool bCloseFace = false;
+	bool bCloseFaceHood = false;
+	bool bEyeBodyPose = false;
+	bool bSuppressReachHand = false;
+	FVector EyeBodyFeet = FVector::ZeroVector;
+	float EyeBodyYaw = 0.f;
+	float EyeBodyLeanFwd = 0.f;
+	float EyeBodyLeanSide = 0.f;
 	float SleeveZMin = 0.f;
 	float SleeveZSpan = 100.f;
 	enum class EState : uint8 { Idle, Walking, Finished };

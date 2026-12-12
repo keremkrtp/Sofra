@@ -565,6 +565,10 @@ private:
 	bool bTakeFlinched = false;
 
 	// Goz temasi oyunu durumu.
+	enum class EEyeDir : uint8 { Right = 0, Left = 1, Above = 2, Below = 3 };
+	static const TCHAR* EyeDirName(EEyeDir Dir);
+	EEyeDir PickNextEyeDir(bool bFirstSegment);
+	void BeginEyeSegment(EEyeDir Dir);
 	void StartEyeContact();
 	void TickEyeContact(float DeltaSeconds);
 	void EndEyeContact(bool bViolated);
@@ -582,6 +586,11 @@ private:
 	float EyeContact = 0.f;
 	float EyeContactMax = 0.f;
 	int32 EyeSide = 1;
+	EEyeDir EyeDir = EEyeDir::Right;
+	int32 EyeVerticalCount = 0;
+	bool bEyeFirstEventDone = false;
+	/** -SofraEyeShot icin zorlanan yon sirasi (bossa normal kural isler). */
+	TArray<EEyeDir> EyeForcedDirs;
 	int32 EyeSeg = 0;
 	int32 EyePassDone = 0;
 	int32 EyePassTotal = 0;
@@ -1104,4 +1113,13 @@ private:
 	bool bBreakerShotTest = false;
 	float BreakerTestWait = 0.f;
 	float BreakerTestExitClock = -1.f;
+
+	// -SofraEyeShot: dort yonlu goz temasi goruntu testi (e_sag, e_sol, e_ust_1/2/kacis, e_alt_1/2/kacis).
+	void TickEyeShotTest(float DeltaSeconds);
+	bool bEyeShotTest = false;
+	float EyeShotWait = 0.f;
+	int32 EyeShotMask = 0;
+	float EyeShotEscapeAt = -1.f;
+	int32 EyeShotEscapeSeg = -1;
+	float EyeShotExitClock = -1.f;
 };
