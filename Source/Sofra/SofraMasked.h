@@ -140,4 +140,14 @@ private:
 	/** Yolda bir noktaya donup bekleme (kural bozan misafirin arkasinda). */
 	bool bHoldFacing = false;
 	FVector HoldFacePoint = FVector::ZeroVector;
+
+	/** Pelerin, manset ve uzun soluk el icin yalnizca gorsel alt bilesenler. */
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> CloakParts;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> CloakTrimParts;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> PaleHandParts;
 };
