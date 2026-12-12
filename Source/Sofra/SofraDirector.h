@@ -422,7 +422,7 @@ public:
 	bool GetBalanceArc(FVector& OutAt, float& OutTilt, float& OutProgress, bool& bOutBig) const;
 	bool IsBalanceArcOn() const { return bBalanceArc; }
 	/** Zaman halkasi ya da denge yayi gorunuyor: nisangah gizlenir (ust uste binmesin). */
-	bool IsRingTaskOn() const { return bBalanceArc || bTimingRing; }
+	bool IsRingTaskOn() const { return bBalanceArc || bTimingRing || GobletPhase >= 2; }
 	const TArray<FSofraRingFx>& GetRingFx() const { return RingFx; }
 	float GetRingNow() const;
 	static FVector RingPoint(const AActor* Item);
@@ -472,7 +472,11 @@ public:
 	/** Kontrol satirinin yazisi: ilk ekmekte el tuslari, ilk corbada kasik. */
 	FString GetControlsHintText() const;
 	/** Kasik kalkarken fare kamerayi degil kasigi oynatir. */
-	bool WantsSpoonMouse() const { return bSpoonOn; }
+	bool WantsSpoonMouse() const { return bSpoonOn || GobletPhase >= 2; }
+	/** Kadeh hizalama: dikey fare hareketi (bakis derecesi, yukari arti) kadehi kaldirir/indirir. */
+	void AddGobletMouse(float Degrees) { GobletMouse += Degrees; }
+	/** Kadeh dikey gostergesi: oyuncu kadehi, yaslinin kadehi, bant (0..1 olcekli), ilerleme. */
+	bool GetGobletGauge(FVector& OutAt, float& OutElder, float& OutPlayer, float& OutBand, float& OutProgress, bool& bOutGood, bool& bOutAbove) const;
 	/** Gorsel okuma: kasik dengesi aktif mi, mevcut egim (-1..1), ilerleme (0..1) ve el tarafi. */
 	bool IsSpoonActive() const { return bSpoonOn; }
 	float GetSpoonTilt() const { return SpoonTilt; }
@@ -875,6 +879,41 @@ private:
 	float HeldSince = 0.f;
 	FVector SaltOfferSpot = FVector::ZeroVector;
 	int32 SaltIndex = 0;
+	// Kadeh el isi: 3 kadeh; kaldir (halka) -> yaslinin kadehinin HEMEN ALTINDA tut (dikey gosterge) -> yasli icince birak (halka).
+	int32 GobletPhase = 0; // 0 yok, 1 kaldirma penceresi, 2 hizalama, 3 yasli iciyor, 4 birakma penceresi
+	int32 GobletRound = 0;
+	int32 GobletRounds = 3;
+	float GobletT = 0.f;
+	float GobletPhaseT = 0.f;
+	float GobletH = -10.f;
+	float GobletE = 0.f;
+	float GobletGood = 0.f;
+	float GobletAbove = 0.f;
+	float GobletMouse = 0.f;
+	bool bGobletLeft = true;
+	bool bGobletWrongPrev = false;
+	float GobletRaiseWin = 2.6f;
+	float GobletReleaseWin = 2.5f;
+	/** Yaslinin kadeh hizi (cm/sn), bant (cm, prototip 6 -> 4 kolay x1.3), bantta gereken sure (sn). */
+	float GobletSpeed[3] = { 6.f, 10.f, 14.f };
+	float GobletBand[3] = { 7.f, 6.f, 5.f };
+	float GobletNeed[3] = { 2.5f, 3.f, 3.5f };
+	FVector GobletAt = FVector::ZeroVector;
+	FVector GobletElderBase = FVector::ZeroVector;
+	void TickGoblet(float DeltaSeconds);
+	void GobletStartRound();
+	void GobletEndRound();
+	void GobletFault(FName Rule, const TCHAR* Why);
+	// Tuz el isi: 3 tur; her tur yakala (daralan halka) -> tabaga BIR kez silk (ayni el) -> saga OBUR elle ver.
+	int32 SaltRound = 0;
+	int32 SaltRounds = 3;
+	int32 SaltShakes = 0;
+	/** Uzatilan tuzlugu yakalama penceresi (sn), tur basina (prototip 1.6 -> 1.0, kolay carpan 1.3). */
+	float SaltOfferWin[3] = { 2.1f, 1.7f, 1.3f };
+	/** Elde tutma penceresi (silk + ver, sn), tur basina (prototip 4.0 -> 2.6, x1.3). */
+	float SaltHoldWin[3] = { 5.2f, 4.3f, 3.4f };
+	void SaltFail(FName Rule, const TCHAR* Why);
+	void SaltNextRound(bool bFromLeft);
 	bool bTestWrong = false;
 
 	TSet<FName> Flags;
@@ -980,7 +1019,7 @@ private:
 	void TickBreakerShotTest(float DeltaSeconds);
 	void TickSpoon(float DeltaSeconds, bool bClick, bool bLeft);
 	/** El isi hatasi: serviste ilk hata uyari (komsu durter, dogru ornek), sonrakiler ihlal. */
-	void WorkFault(FName Rule, const TCHAR* Why);
+	void WorkFault(FName Rule, const TCHAR* Why, const FVector* At = nullptr);
 	FVector SpoonAt = FVector::ZeroVector;
 	TArray<TWeakObjectPtr<ASofraGuest>> WaveOrder;
 	int32 WaveK = 0;
