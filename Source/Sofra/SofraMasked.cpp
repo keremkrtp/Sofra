@@ -1,13 +1,18 @@
 #include "SofraMasked.h"
+#include "SofraBodyAnimInstance.h"
 #include "SofraTypes.h"
+#include "Animation/AnimSequence.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -92,6 +97,11 @@ ASofraMasked::ASofraMasked()
 	Body->SetRelativeLocation(FVector(0.f, 0.f, 95.f));
 	Body->SetRelativeScale3D(FVector(0.8f, 0.8f, 1.9f));
 	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	SkeletalBody = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SkeletalBody"));
+	SkeletalBody->SetupAttachment(Root);
+	SkeletalBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SkeletalBody->SetVisibility(false);
 
 	Head = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Head"));
 	Head->SetupAttachment(Root);
@@ -343,6 +353,8 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		// Goz delikleri: soguk, yakinlastikca parlayan isilti.
 		CloseEyeMat = SofraGraybox::Paint(CloseEyeL, FLinearColor(0.55f, 0.75f, 1.f), 0.f, 0.5f);
 		if (CloseEyeMat) { CloseEyeR->SetMaterial(0, CloseEyeMat); }
+
+		SetupSkeletalBody();
 	}
 }
 
@@ -588,6 +600,7 @@ void ASofraMasked::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	TickHand(DeltaSeconds);
+	TickBodyAnimation(DeltaSeconds);
 	if (State != EState::Walking)
 	{
 		return;
@@ -636,4 +649,229 @@ void ASofraMasked::Tick(float DeltaSeconds)
 	SetActorLocation(Location + Direction * Step);
 	const FRotator Want(0.f, Direction.Rotation().Yaw, 0.f);
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Want, DeltaSeconds, 5.f));
+}
+
+namespace
+{
+	static struct FLogCategorySofraMaskedAnim : public FLogCategory<ELogVerbosity::Log, ELogVerbosity::All>
+	{
+		FLogCategorySofraMaskedAnim() : FLogCategory(TEXT("LogSofra")) {}
+	} LogSofraMaskedAnim;
+
+	FName ResolveMaskedBone(const USkeletalMeshComponent* Comp, const TCHAR* Prefixed, const TCHAR* Short)
+	{
+		if (!Comp) { return NAME_None; }
+		if (Comp->GetBoneIndex(FName(Prefixed)) != INDEX_NONE) { return FName(Prefixed); }
+		if (Comp->GetBoneIndex(FName(Short)) != INDEX_NONE) { return FName(Short); }
+		return NAME_None;
+	}
+}
+
+void ASofraMasked::SetupSkeletalBody()
+{
+	if (!SkeletalBody)
+	{
+		return;
+	}
+
+	const TCHAR* MeshPkg = TEXT("/Game/Sofra/Characters/Anim/SK_Maskeli_Govde");
+	const TCHAR* WalkPkg = TEXT("/Game/Sofra/Characters/Anim/A_Masked_Walk");
+	const TCHAR* StandPkg = TEXT("/Game/Sofra/Characters/Anim/A_Masked_Stand");
+
+	USkeletalMesh* SkelMesh = FPackageName::DoesPackageExist(MeshPkg)
+		? LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Sofra/Characters/Anim/SK_Maskeli_Govde.SK_Maskeli_Govde"))
+		: nullptr;
+	AnimWalk = FPackageName::DoesPackageExist(WalkPkg)
+		? LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Sofra/Characters/Anim/A_Masked_Walk.A_Masked_Walk"))
+		: nullptr;
+	AnimStand = FPackageName::DoesPackageExist(StandPkg)
+		? LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Sofra/Characters/Anim/A_Masked_Stand.A_Masked_Stand"))
+		: nullptr;
+
+	if (!SkelMesh || !AnimWalk || !AnimStand)
+	{
+		bHasSkeletalBody = false;
+		SkeletalBody->SetVisibility(false);
+		if (!bLoggedSkeletalBody)
+		{
+			bLoggedSkeletalBody = true;
+			UE_LOG(LogSofraMaskedAnim, Log, TEXT("Maskeli iskelet: yok, statik govde"));
+		}
+		return;
+	}
+
+	bHasSkeletalBody = true;
+	Body->SetVisibility(false);
+	Head->SetVisibility(false);
+
+	SkeletalBody->SetSkeletalMeshAsset(SkelMesh);
+	SkeletalBody->SetVisibility(true);
+	SkeletalBody->SetCastShadow(true);
+	SkeletalBody->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	// Boyu 200 cm'ye olcekle, ayaklari Z=0'a oturt; Mixamo +Y ileri -> -90 yaw ile +X ileri.
+	const FBoxSphereBounds Bounds = SkelMesh->GetImportedBounds();
+	const float RawHeight = FMath::Max(static_cast<float>(Bounds.BoxExtent.Z * 2.f), 1.f);
+	const float Scale = 200.f / RawHeight;
+	const float MinZ = static_cast<float>(Bounds.Origin.Z - Bounds.BoxExtent.Z);
+	SkeletalBody->SetRelativeLocation(FVector(0.f, 0.f, -MinZ * Scale));
+	SkeletalBody->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+	SkeletalBody->SetRelativeScale3D(FVector(Scale));
+
+	// Koyu, neredeyse siyah kaftan tonu (mum isiginda katmanlar ve adimlar secilsin).
+	if (UMaterialInstanceDynamic* SkelMat = SkeletalBody->CreateDynamicMaterialInstance(0))
+	{
+		SkelMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.22f, 0.11f, 0.12f));
+		SkelMat->SetScalarParameterValue(TEXT("Roughness"), 0.92f);
+		SkelMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+	}
+
+	SkeletalBody->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	SkeletalBody->SetAnimInstanceClass(USofraBodyAnimInstance::StaticClass());
+	SkeletalBody->InitAnim(true);
+	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
+	{
+		AnimInst->Configure(AnimStand, AnimWalk, 5.f, 0.f);
+		AnimInst->SetBlendState(0.f, 1.f, 1.f);
+	}
+
+	BoneHead = ResolveMaskedBone(SkeletalBody, TEXT("mixamorig:Head"), TEXT("Head"));
+	BoneNeck = ResolveMaskedBone(SkeletalBody, TEXT("mixamorig:Neck"), TEXT("Neck"));
+	BoneSpine2 = ResolveMaskedBone(SkeletalBody, TEXT("mixamorig:Spine2"), TEXT("Spine2"));
+	BoneHips = ResolveMaskedBone(SkeletalBody, TEXT("mixamorig:Hips"), TEXT("Hips"));
+	BoneShoulderL = ResolveMaskedBone(SkeletalBody, TEXT("mixamorig:LeftShoulder"), TEXT("LeftShoulder"));
+	BoneShoulderR = ResolveMaskedBone(SkeletalBody, TEXT("mixamorig:RightShoulder"), TEXT("RightShoulder"));
+
+	if (Mask)
+	{
+		MaskBaseOffset = Mask->GetRelativeLocation() - FVector(0.f, 0.f, 182.f);
+	}
+
+	// Koddan eklenen pelerin alt parcalari iskelet govdeyi ve adim atan bacaklari ortmeden sirt pelerini gibi durur.
+	for (UStaticMeshComponent* Part : CloakParts)
+	{
+		if (!Part) { continue; }
+		const FString PName = Part->GetName();
+		if (PName == TEXT("CloakBody"))
+		{
+			Part->SetRelativeScale3D(FVector(0.24f, 0.56f, 1.08f));
+		}
+		else if (PName == TEXT("CloakFlankLeft") || PName == TEXT("CloakFlankRight"))
+		{
+			Part->SetRelativeScale3D(FVector(0.16f, 0.22f, 0.96f));
+		}
+		else if (PName == TEXT("CloakShoulderLeft") || PName == TEXT("CloakShoulderRight"))
+		{
+			Part->SetRelativeScale3D(FVector(0.14f, 0.16f, 0.28f));
+		}
+		else if (PName == TEXT("CloakCollar"))
+		{
+			Part->SetRelativeScale3D(FVector(0.22f, 0.34f, 0.14f));
+		}
+	}
+
+	if (!bLoggedSkeletalBody)
+	{
+		bLoggedSkeletalBody = true;
+		UE_LOG(LogSofraMaskedAnim, Log, TEXT("Maskeli iskelet: yuklendi (kemik=%d, head=%s, scale=%.3f)"),
+			SkeletalBody->GetNumBones(), *BoneHead.ToString(), Scale);
+	}
+}
+
+void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
+{
+	if (!bHasSkeletalBody || !SkeletalBody)
+	{
+		return;
+	}
+
+	const bool bMoving = IsMoving();
+	// A_Masked_Walk 200 cm boyda 1.0 hizda ~91.3 cm/sn adim atar: ayak kaymasin diye hiza oranlanir.
+	const float WalkRate = FMath::Clamp(WalkSpeed / 91.3f, 0.6f, 3.0f);
+	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
+	{
+		AnimInst->SetBlendState(bMoving ? 1.f : 0.f, 1.f, WalkRate);
+	}
+
+	const FTransform SkelRel = SkeletalBody->GetRelativeTransform();
+	auto BoneLocal = [&](FName Bone, const FVector& Fallback) -> FVector
+	{
+		if (Bone == NAME_None) { return Fallback; }
+		const FVector CompPos = SkeletalBody->GetBoneLocation(Bone, EBoneSpaces::ComponentSpace);
+		return SkelRel.TransformPosition(CompPos);
+	};
+
+	const FVector HeadPos = BoneLocal(BoneHead, FVector(0.f, 0.f, 176.f));
+	const FVector NeckPos = BoneLocal(BoneNeck, FVector(0.f, 0.f, 162.f));
+	const FVector SpinePos = BoneLocal(BoneSpine2, FVector(0.f, 0.f, 146.f));
+	const FVector HipsPos = BoneLocal(BoneHips, FVector(0.f, 0.f, 108.f));
+	const FVector ShLPos = BoneLocal(BoneShoulderL, FVector(0.f, -14.f, 154.f));
+	const FVector ShRPos = BoneLocal(BoneShoulderR, FVector(0.f, 14.f, 154.f));
+
+	// Kafa/boyun egimine gore maske ve baslik govdeyi izler (yururken boyundan kopmaz).
+	const FVector NeckToHead = HeadPos - NeckPos;
+	const float LeanPitch = FMath::Clamp(-FMath::RadiansToDegrees(FMath::Atan2(NeckToHead.X, FMath::Max(NeckToHead.Z, 1.f))) * 0.65f, -24.f, 12.f);
+	const FRotator HeadTilt(LeanPitch, 0.f, 0.f);
+
+	if (Mask)
+	{
+		Mask->SetRelativeLocation(HeadPos + FVector(0.f, 0.f, 7.f) + HeadTilt.RotateVector(MaskBaseOffset));
+		Mask->SetRelativeRotation(HeadTilt);
+	}
+	if (EyeLeft && EyeLeft->IsVisible())
+	{
+		EyeLeft->SetRelativeLocation(HeadPos + HeadTilt.RotateVector(FVector(17.5f, -7.f, 14.f)));
+	}
+	if (EyeRight && EyeRight->IsVisible())
+	{
+		EyeRight->SetRelativeLocation(HeadPos + HeadTilt.RotateVector(FVector(17.5f, 7.f, 14.f)));
+	}
+
+	for (UStaticMeshComponent* Part : CloakParts)
+	{
+		if (!Part) { continue; }
+		const FString PName = Part->GetName();
+		if (PName == TEXT("CloakHood"))
+		{
+			Part->SetRelativeLocationAndRotation(HeadPos + FVector(-3.5f, 0.f, 8.f), FRotator(LeanPitch + 4.f, 0.f, 0.f));
+		}
+		else if (PName == TEXT("CloakCollar"))
+		{
+			Part->SetRelativeLocation(NeckPos + FVector(-8.5f, 0.f, -3.f));
+		}
+		else if (PName == TEXT("CloakShoulderLeft"))
+		{
+			Part->SetRelativeLocation(ShLPos + FVector(-9.f, -6.f, -8.f));
+		}
+		else if (PName == TEXT("CloakShoulderRight"))
+		{
+			Part->SetRelativeLocation(ShRPos + FVector(-9.f, 6.f, -8.f));
+		}
+		else if (PName == TEXT("CloakBody"))
+		{
+			// Sirt pelerini: omuzlardan diz hizasina iner, adim atan bacaklari ve cizmeleri kapatmaz.
+			Part->SetRelativeLocationAndRotation(
+				FVector(SpinePos.X - 15.f, HipsPos.Y, FMath::Max(HipsPos.Z - 4.f, 78.f)),
+				FRotator(LeanPitch * 0.4f - 4.f, 0.f, 0.f));
+		}
+		else if (PName == TEXT("CloakFlankLeft"))
+		{
+			Part->SetRelativeLocationAndRotation(
+				FVector(SpinePos.X - 13.f, HipsPos.Y - 11.f, FMath::Max(HipsPos.Z - 6.f, 74.f)),
+				FRotator(LeanPitch * 0.4f - 3.f, 0.f, -4.f));
+		}
+		else if (PName == TEXT("CloakFlankRight"))
+		{
+			Part->SetRelativeLocationAndRotation(
+				FVector(SpinePos.X - 13.f, HipsPos.Y + 11.f, FMath::Max(HipsPos.Z - 6.f, 74.f)),
+				FRotator(LeanPitch * 0.4f - 3.f, 0.f, 4.f));
+		}
+	}
+	for (UStaticMeshComponent* Part : CloakTrimParts)
+	{
+		if (Part && Part->GetName() == TEXT("CloakCollarTrim"))
+		{
+			Part->SetRelativeLocation(NeckPos + FVector(-1.5f, 0.f, 0.f));
+		}
+	}
 }

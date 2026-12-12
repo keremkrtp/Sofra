@@ -4,7 +4,9 @@
 #include "GameFramework/Actor.h"
 #include "SofraMasked.generated.h"
 
+class UAnimSequence;
 class UPointLightComponent;
+class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 
@@ -210,4 +212,27 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> PaleHandParts;
+
+	// Iskelet govde ve yuruyus/durus animasyonu (Content/Sofra/Characters/Anim).
+	void SetupSkeletalBody();
+	void TickBodyAnimation(float DeltaSeconds);
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMeshComponent> SkeletalBody;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> AnimWalk;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> AnimStand;
+
+	bool bHasSkeletalBody = false;
+	bool bLoggedSkeletalBody = false;
+	FName BoneHead = NAME_None;
+	FName BoneNeck = NAME_None;
+	FName BoneSpine2 = NAME_None;
+	FName BoneHips = NAME_None;
+	FName BoneShoulderL = NAME_None;
+	FName BoneShoulderR = NAME_None;
+	FVector MaskBaseOffset = FVector(15.f, 0.f, 0.f);
 };
