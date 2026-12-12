@@ -4,6 +4,8 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/SaveGame.h"
+#include "Fonts/CompositeFont.h"
+#include "Fonts/SlateFontInfo.h"
 #include "SofraGameMode.generated.h"
 
 class ASofraDirector;
@@ -52,7 +54,22 @@ private:
 	/** Kart yazisi: ekranin ortasina hizali tek satir. CenterY ekran yuksekligine oran (0-1). */
 	void DrawCardLine(const FString& Text, float CenterY, int32 PointSize, const FLinearColor& Color);
 	/** Hizali Slate yazisi (Align: -1 sol, 0 orta, 1 sag). Duraklatma menusu ve kontrol satiri icin. */
-	void DrawMenuText(const FString& Text, float X, float CenterY, int32 PointSize, const FLinearColor& Color, int32 Align = 0, bool bBold = true, bool bShadow = false);
+	/** Role: -1 eski davranis (bBold -> Lato Bold, degilse Lato Regular); FontSans/FontSansBold/FontSerif/FontSerifBold. */
+	void DrawMenuText(const FString& Text, float X, float CenterY, int32 PointSize, const FLinearColor& Color, int32 Align = 0, bool bBold = true, bool bShadow = false, int32 FontRole = -1, float LetterSpacing = 0.f);
+	/** Yazi tipleri (SofraFonts.cpp): Content/Sofra/Fonts altindaki ham TTF'ler calisma aninda dosya adindan yuklenir. */
+	static constexpr int32 FontSans = 0;
+	static constexpr int32 FontSansBold = 1;
+	static constexpr int32 FontSerif = 2;
+	static constexpr int32 FontSerifBold = 3;
+	void EnsureFonts();
+	FSlateFontInfo MakeFont(int32 FontRole, int32 PointSize);
+	TSharedPtr<const struct FCompositeFont> UiFonts[4];
+	bool bFontsTried = false;
+	/** Final maske: iki yatik badem goz deligi, kenarlari yumusak (SofraFonts.cpp; dusuk cozunurluklu alfa dokusu). */
+	void DrawMaskEyes(float MaskOn);
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> MaskEyesTex;
+	float MaskEyesBuiltFor = -1.f;
 
 	// --- SofraMenuDraw.cpp: Alp'in tasarimi (1920x1080 yerlesim, Yukseklik/1080 olcek, yatayda ortali). ---
 	void UpdateMenuMouseHover(ASofraDirector* D);
