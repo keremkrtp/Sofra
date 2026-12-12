@@ -151,6 +151,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void SetBodyLean(float ForwardDeg, float SideDeg);
 
+	/** Iskelet govde yuklu mu (ayak sesi dongu adim basma anina baglanir). */
+	bool HasSkeletalBody() const { return bHasSkeletalBody; }
+	/** Yuruyus dongusunde sol/sag ayak yere bastiysa bir kez true doner. */
+	bool ConsumeFootPlant();
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -243,4 +248,10 @@ private:
 	FQuat MaskBaseRot = FQuat::Identity;
 	float BodyLeanForward = 0.f;
 	float BodyLeanSide = 0.f;
+	float WalkStrideCm = 120.8f;
+	float WalkCycleSeconds = 1.4667f;
+	float LastWalkPhase = -1.f;
+	float LastLoggedWalkSpeed = -1.f;
+	bool bLoggedWalkStride = false;
+	bool bFootPlantPending = false;
 };

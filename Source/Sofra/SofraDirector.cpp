@@ -1967,10 +1967,22 @@ void ASofraDirector::TickFinalEnd(float DeltaSeconds)
 		if (HeartComponent) { HeartComponent->SetVolumeMultiplier(0.15f + 0.85f * DreadTarget); }
 		if (FootstepSound && Masked && Masked->IsMoving())
 		{
-			StepTime -= DeltaSeconds;
-			if (StepTime <= 0.f)
+			bool bPlayStep = false;
+			if (Masked->HasSkeletalBody())
 			{
-				StepTime = StepInterval * 110.f / FMath::Max(Masked->WalkSpeed, 60.f);
+				bPlayStep = Masked->ConsumeFootPlant();
+			}
+			else
+			{
+				StepTime -= DeltaSeconds;
+				if (StepTime <= 0.f)
+				{
+					StepTime = StepInterval * 110.f / FMath::Max(Masked->WalkSpeed, 60.f);
+					bPlayStep = true;
+				}
+			}
+			if (bPlayStep)
+			{
 				UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, Masked->GetActorLocation(), FRotator::ZeroRotator, 1.f, 1.f, 0.f, StepAttenuation);
 			}
 		}
@@ -2374,13 +2386,25 @@ void ASofraDirector::TickMasked(float DeltaSeconds)
 		HeartComponent->SetPitchMultiplier(1.f + 0.45f * Fear);
 	}
 
-	// Ayak sesi maskelinin oldugu yerden gelir: arkadan/yandan yaklastigi duyulur. Hizlandikca siklasir.
+	// Ayak sesi maskelinin oldugu yerden gelir: iskelet varken iki ayak basma aninda, yoksa zamanlayiciyla calar.
 	if (FootstepSound && Masked->IsMoving())
 	{
-		StepTime -= DeltaSeconds;
-		if (StepTime <= 0.f)
+		bool bPlayStep = false;
+		if (Masked->HasSkeletalBody())
 		{
-			StepTime = StepInterval * 110.f / FMath::Max(Masked->WalkSpeed, 60.f);
+			bPlayStep = Masked->ConsumeFootPlant();
+		}
+		else
+		{
+			StepTime -= DeltaSeconds;
+			if (StepTime <= 0.f)
+			{
+				StepTime = StepInterval * 110.f / FMath::Max(Masked->WalkSpeed, 60.f);
+				bPlayStep = true;
+			}
+		}
+		if (bPlayStep)
+		{
 			UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, MaskedLocation, FRotator::ZeroRotator, 1.f, FMath::FRandRange(0.9f, 1.08f), 0.f, StepAttenuation);
 		}
 	}

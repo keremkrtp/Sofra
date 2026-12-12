@@ -118,6 +118,8 @@ void FSofraBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSe
 		LeanInterpSpeed = Inst->DesiredLeanSpeed;
 		TargetHideLeftArm = Inst->DesiredHideLeftArm;
 		TargetHideRightArm = Inst->DesiredHideRightArm;
+		const float LenB = AnimB ? AnimB->GetPlayLength() : 0.f;
+		Inst->ReportedPhaseB = (LenB > KINDA_SMALL_NUMBER) ? FMath::Frac(TimeB / LenB) : 0.f;
 		if (Inst->bPhasePending)
 		{
 			PendingPhase = Inst->InitialPhaseValue;

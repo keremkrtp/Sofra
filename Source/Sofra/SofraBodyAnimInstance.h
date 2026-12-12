@@ -63,6 +63,7 @@ public:
 	void SetBaseSpinePitch(float InPitchA, float InPitchB);
 	void SetSpineLean(float InForwardDeg, float InSideDeg, float InInterpSpeed = 8.f);
 	void SetArmHide(bool bRightArm, float HideAlpha);
+	float GetCyclePhaseB() const { return ReportedPhaseB; }
 
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override { return &Proxy; }
@@ -90,6 +91,7 @@ private:
 	float DesiredLeanSpeed = 8.f;
 	float DesiredHideLeftArm = 0.f;
 	float DesiredHideRightArm = 0.f;
+	float ReportedPhaseB = 0.f;
 
 	UPROPERTY(Transient)
 	FSofraBodyAnimProxy Proxy{ this };
