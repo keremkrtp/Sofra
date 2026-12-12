@@ -6046,7 +6046,7 @@ void ASofraDirector::TickFlowTest()
 		else if (EyeDir == EEyeDir::Above)
 		{
 			// Ustten gelen yuzden asagi (ve hafif yana) kac.
-			if (RelP < 34.f && FMath::Abs(Rel) < 38.f)
+			if (RelP < 25.f && FMath::Abs(Rel) < 38.f)
 			{
 				WantPitch = MinPitchLim;
 				const float Away = Rel >= 0.f ? -1.f : 1.f;
@@ -6060,7 +6060,7 @@ void ASofraDirector::TickFlowTest()
 		else
 		{
 			// Alttan gelen yuzden yukari (ve hafif yana) kac.
-			if (RelP > -34.f && FMath::Abs(Rel) < 38.f)
+			if (RelP > -25.f && FMath::Abs(Rel) < 38.f)
 			{
 				WantPitch = MaxPitchLim;
 				const float Away = Rel >= 0.f ? -1.f : 1.f;
@@ -6080,8 +6080,8 @@ void ASofraDirector::TickFlowTest()
 		const float RelPNow = EyeFacePitch - NewPitch;
 		if (!(TestEyeShots & 1) && EyeDir == EEyeDir::Left && RelNow < -16.f && RelNow > -40.f) { TestEyeShots |= 1; TestShot(TEXT("f6i_goz_solda.png")); }
 		else if (!(TestEyeShots & 2) && EyeDir == EEyeDir::Right && RelNow > 16.f && RelNow < 40.f) { TestEyeShots |= 2; TestShot(TEXT("f6i_goz_sagda.png")); }
-		else if (!(TestEyeShots & 1024) && EyeDir == EEyeDir::Above && RelPNow > 10.f && RelPNow < 28.f) { TestEyeShots |= 1024; TestShot(TEXT("f6i_goz_ustte.png")); }
-		else if (!(TestEyeShots & 2048) && EyeDir == EEyeDir::Below && RelPNow < -10.f && RelPNow > -28.f) { TestEyeShots |= 2048; TestShot(TEXT("f6i_goz_altta.png")); }
+		else if (!(TestEyeShots & 1024) && EyeDir == EEyeDir::Above && RelPNow > 16.f && RelPNow < 30.f && FMath::Abs(RelNow) < 34.f) { TestEyeShots |= 1024; TestShot(TEXT("f6i_goz_ustte.png")); }
+		else if (!(TestEyeShots & 2048) && EyeDir == EEyeDir::Below && RelPNow < -16.f && RelPNow > -30.f && FMath::Abs(RelNow) < 34.f) { TestEyeShots |= 2048; TestShot(TEXT("f6i_goz_altta.png")); }
 		else if (!(TestEyeShots & 4) && EyeContact > 0.3f) { TestEyeShots |= 4; TestShot(TEXT("f6i_goz_uyari.png")); }
 		return;
 	}
