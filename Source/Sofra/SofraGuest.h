@@ -37,6 +37,10 @@ class SOFRA_API ASofraGuest : public AActor
 	GENERATED_BODY()
 
 public:
+	/** Yonetmen sessizlik gereken anlarda (acilis, ceza, goz temasi, yanma, final, sarsinti isareti) kapatir. */
+	static bool bEatSoundsMuted;
+	/** Bu serviste calan yeme sesi sayisi (log icin; yonetmen sifirlar). */
+	static int32 EatSoundCount;
 	ASofraGuest();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
@@ -212,6 +216,9 @@ private:
 	/** Lokma ya da kasik agza varinca bir yeme sesi calar (yerin kafadan, yakinda duyulur). */
 	void PlayEatSound();
 	bool bEatSoundsLoaded = false;
+	float LastEatSoundAt = -10.f;
+	/** Ses havuzlarini yukler; ilk cagrida 'Yeme sesleri: ...' satirini yazar. */
+	void LoadEatSounds();
 
 	UPROPERTY(Transient)
 	TObjectPtr<USoundAttenuation> EatAttenuation;

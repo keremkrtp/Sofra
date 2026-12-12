@@ -649,7 +649,14 @@ FVector ASofraGuest::GetHandLocation(bool bRight) const
 	return GetActorTransform().TransformPosition(Hands[bRight ? 1 : 0].Local);
 }
 
-void ASofraGuest::PlayEatSound()
+DEFINE_LOG_CATEGORY_STATIC(LogSofraEat, Log, All);
+bool ASofraGuest::bEatSoundsMuted = false;
+int32 ASofraGuest::EatSoundCount = 0;
+// Masa geneli: son calan yeme seslerinin zamanlari (ayni anda en cok 2).
+static TArray<float> GEatSoundTimes;
+static bool bGEatLogged = false;
+
+void ASofraGuest::LoadEatSounds()
 {
 	if (!bEatSoundsLoaded)
 	{
@@ -683,7 +690,22 @@ void ASofraGuest::PlayEatSound()
 		EatAttenuation->Attenuation.AttenuationShape = EAttenuationShape::Sphere;
 		EatAttenuation->Attenuation.AttenuationShapeExtents = FVector(120.f);
 		EatAttenuation->Attenuation.FalloffDistance = 900.f;
+		if (!bGEatLogged)
+		{
+			bGEatLogged = true;
+			UE_LOG(LogSofraEat, Log, TEXT("Yeme sesleri: isirma %d/3, kasik %d/3 yuklendi."), BiteEatSounds.Num(), SpoonEatSounds.Num());
+		}
 	}
+}
+
+void ASofraGuest::PlayEatSound()
+{
+	LoadEatSounds();
+	const float Now = GetWorld()->GetTimeSeconds();
+	// Sessizlik anlari; misafir basina en az 0.9 sn; masada ayni anda en cok 2 ses (~0.8 sn suruyor).
+	if (bEatSoundsMuted || Now - LastEatSoundAt < 0.9f) { return; }
+	GEatSoundTimes.RemoveAll([Now](float T) { return Now - T > 0.8f || T > Now; });
+	if (GEatSoundTimes.Num() >= 2) { return; }
 
 	// Kasikla yerken corba sesi, digerlerinde (ekmek, et) isirma ve cigneme.
 	const TArray<TObjectPtr<USoundBase>>& Pool = EatStyle == ESofraEatStyle::Spoon ? SpoonEatSounds : BiteEatSounds;
@@ -694,6 +716,9 @@ void ASofraGuest::PlayEatSound()
 	USoundBase* Sound = Pool[FMath::RandRange(0, Pool.Num() - 1)];
 	if (Sound)
 	{
+		LastEatSoundAt = Now;
+		GEatSoundTimes.Add(Now);
+		++EatSoundCount;
 		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetHeadLocation(), FRotator::ZeroRotator, EatVolume, FMath::FRandRange(0.92f, 1.08f), 0.f, EatAttenuation);
 	}
 }

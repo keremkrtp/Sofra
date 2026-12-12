@@ -587,6 +587,7 @@ private:
 	float IdleAfterPlate = 0.f;
 	int32 RaidsThisService = 0;
 	bool bRushed = false;
+	float LastBumpAt = -10.f;
 	/** Maskeli baskini suruyor (habercisinden cikisina kadar): servis saati durur. */
 	bool bRaid = false;
 	/** Servisin ozel isi (tuzu gecirmek, kadehi dokmek) yapildi. */

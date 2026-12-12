@@ -5349,6 +5349,12 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 			|| (Service == ESofraService::Salt && HasFlag(Flag_SaltOffered) && (!bDutyDone || GetWorld()->GetTimeSeconds() - DutyDoneAt < 9.f));
 		if (MealClock >= MealLengthNow() && !bRaidPending && !bSwapHolds) { ElderFinished(); }
 	}
+	// Yeme sesleri: sessizlik gereken anlarda ve corbadaki sarsinti isaretinin 0.4 sn cevresinde susar.
+	{
+		bool bBumpNear = GetWorld()->GetTimeSeconds() - LastBumpAt < 0.4f;
+		if (bSpoonOn) { for (const float Bp : SpoonBumps) { if (Bp > SpoonP && (Bp - SpoonP) * SpoonRiseTime < 0.4f) { bBumpNear = true; } } }
+		ASofraGuest::bEatSoundsMuted = bIntro || bInViolation || EyePhase == 1 || bFailed || Service == ESofraService::Done || bBumpNear || bPunishBeatActive || bTakenBeatActive || bIntroScene || bCredits || WaveBreakerState == 2;
+	}
 	if (PlateDoneAt >= 0.f && !bServiceDone && !bFailed && IsMealService())
 	{
 		const bool bDutyOpen = (Service == ESofraService::Salt || Service == ESofraService::Goblet) && !bDutyDone;
@@ -6160,6 +6166,7 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 			if (FMath::Abs(Amt) < 0.15f) { Amt = (SpoonTilt > 0.f ? -1.f : 1.f) * 0.3f; }
 			SpoonImpT += Amt;
 			if (FootstepSound) { UGameplayStatics::PlaySound2D(this, FootstepSound, 0.6f, 0.7f); }
+			LastBumpAt = GetWorld()->GetTimeSeconds();
 			UE_LOG(LogSofra, Log, TEXT("Kasik: biri masaya vurdu, kasik %+.2f itildi."), Amt);
 		}
 		// Itis yumusak uygulanir; fare (yatay) kasigi ayni yone yatirir: kaymanin tersine oynatilir.
@@ -6299,6 +6306,8 @@ void ASofraDirector::CloseMeal()
 	}
 	UE_LOG(LogSofra, Log, TEXT("Servis suresi: %s %.1f sn, oyuncu bitirdikten sonra bekleme: %.1f sn (tabak bittikten kapanisa %.1f sn)."), ServiceName(Service), GetWorld()->GetTimeSeconds() - ServiceStartTime,
 		IdleAfterPlate, PlateDoneAt >= 0.f ? GetWorld()->GetTimeSeconds() - PlateDoneAt : 0.f);
+	UE_LOG(LogSofra, Log, TEXT("Yeme sesi: servis basina %d kez (%s)."), ASofraGuest::EatSoundCount, ServiceName(Service));
+	ASofraGuest::EatSoundCount = 0;
 	CompleteService();
 }
 
