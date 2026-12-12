@@ -102,7 +102,7 @@ public:
 
 	/** Elin bekledigi yer: goz hizasina gore ileri, saga, yukari (cm). Masanin kenari. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Hand")
-	FVector HandRest = FVector(39.f, 29.f, -41.5f);
+	FVector HandRest = FVector(38.0f, 30.5f, -42.2f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Hand")
 	FVector ShoulderOffset = FVector(-6.f, 36.f, -49.f);
