@@ -935,7 +935,8 @@ void ASofraGuest::Tick(float DeltaSeconds)
 		Speed = 4.f;
 	}
 
-	const FRotator Desired = (Target - PivotLocation).Rotation();
+	FRotator Desired = (Target - PivotLocation).Rotation();
+	if (GlanceLeft > 0.f && !bStaring && !bBowing) { ApplyGlanceToHead(Desired, Speed); }
 	const FRotator NewRotation = FMath::RInterpTo(HeadPivot->GetComponentRotation(), Desired, DeltaSeconds, Speed);
 	HeadPivot->SetWorldRotation(NewRotation);
 }
@@ -1059,6 +1060,20 @@ void ASofraGuest::PlayNudge()
 	}
 }
 
+void ASofraGuest::PlayGlance(bool bRightSide)
+{
+	GlanceLeft = 0.5f;
+	GlanceSide = bRightSide ? 1.f : -1.f;
+}
+
+void ASofraGuest::ApplyGlanceToHead(FRotator& Desired, float& Speed) const
+{
+	const float T = 1.f - FMath::Clamp(GlanceLeft / 0.5f, 0.f, 1.f);
+	const float Alpha = FMath::Sin(PI * T);
+	Desired.Yaw += GlanceSide * 32.f * Alpha;
+	Speed = FMath::Max(Speed, 14.f);
+}
+
 void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 {
 	float NudgePush = 0.f;
@@ -1067,6 +1082,14 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 		NudgeLeft = FMath::Max(NudgeLeft - DeltaSeconds, 0.f);
 		const float T = 1.f - FMath::Clamp(NudgeLeft / 0.6f, 0.f, 1.f);
 		NudgePush = FMath::Sin(PI * FMath::Pow(T, 0.7f));
+	}
+
+	float GlanceAlpha = 0.f;
+	if (GlanceLeft > 0.f)
+	{
+		GlanceLeft = FMath::Max(GlanceLeft - DeltaSeconds, 0.f);
+		const float T = 1.f - FMath::Clamp(GlanceLeft / 0.5f, 0.f, 1.f);
+		GlanceAlpha = FMath::Sin(PI * T);
 	}
 
 	if (!bHasSkeletalBody || !SkeletalBody)
@@ -1086,6 +1109,7 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
 	{
 		AnimInst->SetBlendState(bBowing ? 1.f : 0.f, Rate, Rate);
+		AnimInst->SetSpineYaw(GlanceSide * 20.f * GlanceAlpha, 16.f);
 	}
 
 	const FTransform SkelRel = SkeletalBody->GetRelativeTransform();

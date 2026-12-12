@@ -43,6 +43,15 @@ struct FSofraBodyAnimProxy : public FAnimInstanceProxy
 	float CurrentLeanForward = 0.f;
 	float CurrentLeanSide = 0.f;
 	float LeanInterpSpeed = 8.f;
+	float TargetSpineYaw = 0.f;
+	float CurrentSpineYaw = 0.f;
+	float YawInterpSpeed = 14.f;
+
+	// Kodla uzanan kol aktifken ayni taraftaki iskelet kolunu yumusakca gizle (cift kol olmasin).
+	float TargetHideLeftArm = 0.f;
+	float TargetHideRightArm = 0.f;
+	float CurrentHideLeftArm = 0.f;
+	float CurrentHideRightArm = 0.f;
 };
 
 /** Blueprint gerektirmeyen iki durumlu govde animasyon ornegi. */
@@ -56,6 +65,9 @@ public:
 	void SetBlendState(float InTargetAlpha, float InRateA = 1.f, float InRateB = 1.f);
 	void SetBaseSpinePitch(float InPitchA, float InPitchB);
 	void SetSpineLean(float InForwardDeg, float InSideDeg, float InInterpSpeed = 8.f);
+	void SetSpineYaw(float InYawDeg, float InInterpSpeed = 14.f);
+	void SetArmHide(bool bRightArm, float HideAlpha);
+	float GetCyclePhaseB() const { return ReportedPhaseB; }
 
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override { return &Proxy; }
@@ -81,6 +93,11 @@ private:
 	float DesiredLeanForward = 0.f;
 	float DesiredLeanSide = 0.f;
 	float DesiredLeanSpeed = 8.f;
+	float DesiredSpineYaw = 0.f;
+	float DesiredYawSpeed = 14.f;
+	float DesiredHideLeftArm = 0.f;
+	float DesiredHideRightArm = 0.f;
+	float ReportedPhaseB = 0.f;
 
 	UPROPERTY(Transient)
 	FSofraBodyAnimProxy Proxy{ this };

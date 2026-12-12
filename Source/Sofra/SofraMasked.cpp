@@ -771,6 +771,13 @@ void ASofraMasked::SetupSkeletalBody()
 	SkeletalBody->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
 	SkeletalBody->SetRelativeScale3D(FVector(Scale));
 
+	// A_Masked_Walk yer temasindaki ayak kemigi ilerlemesi: 1.0 olcekte 113.74 cm / 44 kare (1.4667 sn).
+	constexpr float UnscaledWalkStrideCm = 113.74f;
+	WalkStrideCm = UnscaledWalkStrideCm * Scale;
+	WalkCycleSeconds = (AnimWalk && AnimWalk->GetPlayLength() > KINDA_SMALL_NUMBER) ? AnimWalk->GetPlayLength() : 1.4667f;
+	LastWalkPhase = -1.f;
+	bFootPlantPending = false;
+
 	// Neredeyse siyah, hafif soguk tonlu pelerin kumasi (maske tek soluk parca kalir).
 	if (UMaterialInstanceDynamic* SkelMat = SkeletalBody->CreateDynamicMaterialInstance(0))
 	{
@@ -788,6 +795,7 @@ void ASofraMasked::SetupSkeletalBody()
 		AnimInst->Configure(AnimStand, AnimWalk, 5.f, 0.f);
 		// Durusta masaya hafif one egik (~10 derece), yuruyuste dik/uzun siluet (fazla kamburlugu al).
 		AnimInst->SetBaseSpinePitch(10.f, -28.f);
+		AnimInst->SetSpineLean(BodyLeanForward, BodyLeanSide, 10.f);
 		AnimInst->SetBlendState(0.f, 1.f, 1.f);
 	}
 
@@ -859,6 +867,30 @@ void ASofraMasked::SetupSkeletalBody()
 	}
 }
 
+void ASofraMasked::SetBodyLean(float ForwardDeg, float SideDeg)
+{
+	BodyLeanForward = FMath::Clamp(ForwardDeg, -30.f, 60.f);
+	BodyLeanSide = FMath::Clamp(SideDeg, -40.f, 40.f);
+	if (bHasSkeletalBody && SkeletalBody)
+	{
+		if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
+		{
+			// ~0.3 sn yumusak gecis (exp interp hizi 10 -> 0.3 sn'de %95).
+			AnimInst->SetSpineLean(BodyLeanForward, BodyLeanSide, 10.f);
+		}
+	}
+}
+
+bool ASofraMasked::ConsumeFootPlant()
+{
+	if (!bFootPlantPending)
+	{
+		return false;
+	}
+	bFootPlantPending = false;
+	return true;
+}
+
 void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 {
 	if (!bHasSkeletalBody || !SkeletalBody)
@@ -867,11 +899,42 @@ void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 	}
 
 	const bool bMoving = IsMoving();
-	// A_Masked_Walk 200 cm boyda 1.0 hizda ~91.3 cm/sn adim atar: ayak kaymasin diye hiza oranlanir.
-	const float WalkRate = FMath::Clamp(WalkSpeed / 91.3f, 0.6f, 3.0f);
+	const float BaseSpeedCmPerSec = (WalkCycleSeconds > KINDA_SMALL_NUMBER) ? (WalkStrideCm / WalkCycleSeconds) : 82.4f;
+	const float WalkRate = (BaseSpeedCmPerSec > KINDA_SMALL_NUMBER) ? FMath::Clamp(WalkSpeed / BaseSpeedCmPerSec, 0.4f, 4.0f) : 1.f;
+	if (bMoving && (!bLoggedWalkStride || FMath::Abs(WalkSpeed - LastLoggedWalkSpeed) > 1.f))
+	{
+		bLoggedWalkStride = true;
+		LastLoggedWalkSpeed = WalkSpeed;
+		UE_LOG(LogSofraMaskedAnim, Log, TEXT("Maskeli adim: adim boyu=%.1f cm, hiz=%.1f cm/sn, oran=%.2f"),
+			WalkStrideCm, WalkSpeed, WalkRate);
+	}
+	const float HideReachArm = (State == EState::Walking && ReachAlpha > 0.01f) ? 1.f : 0.f;
 	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
 	{
 		AnimInst->SetBlendState(bMoving ? 1.f : 0.f, 1.f, WalkRate);
+		AnimInst->SetSpineLean(BodyLeanForward, BodyLeanSide, 10.f);
+		AnimInst->SetArmHide(true, HideReachArm);
+
+		// A_Masked_Walk ayak basma fazlari: sol 0.216 (kare ~10.5/44), sag 0.716 (kare ~32.5/44).
+		if (bMoving)
+		{
+			const float Phase = AnimInst->GetCyclePhaseB();
+			auto Crossed = [](float Prev, float Cur, float Target) -> bool
+			{
+				if (Prev < 0.f) { return false; }
+				return (Cur >= Prev) ? (Prev < Target && Cur >= Target) : ((Prev < Target) || (Cur >= Target));
+			};
+			if (Crossed(LastWalkPhase, Phase, 0.216f) || Crossed(LastWalkPhase, Phase, 0.716f))
+			{
+				bFootPlantPending = true;
+			}
+			LastWalkPhase = Phase;
+		}
+		else
+		{
+			LastWalkPhase = -1.f;
+			bFootPlantPending = false;
+		}
 	}
 
 	const FTransform SkelRel = SkeletalBody->GetRelativeTransform();
@@ -895,6 +958,11 @@ void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 	{
 		Mask->SetRelativeLocation(HeadPos + HeadDeltaQuat.RotateVector(MaskBaseOffset));
 		Mask->SetRelativeRotation((HeadDeltaQuat * MaskBaseRot).Rotator());
+	}
+	// Yuz isigi maskenin onunde sabit mesafede kalir: one egilince maske isigin icine girip beyaza patlamasin.
+	if (Glow)
+	{
+		Glow->SetRelativeLocation(HeadPos + HeadDeltaQuat.RotateVector(FVector(55.f, 0.f, -18.f)));
 	}
 	if (EyeLeft && EyeLeft->IsVisible())
 	{

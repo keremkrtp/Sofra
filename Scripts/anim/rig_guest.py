@@ -28,32 +28,165 @@ def set_active(obj):
     bpy.context.view_layer.objects.active = obj
 
 
+def _extract_boundary_loops(bm):
+    """Return ordered vertex loops for all open boundary edges in bm."""
+    boundary_edges = [e for e in bm.edges if e.is_boundary]
+    adj = {}
+    for e in boundary_edges:
+        v0, v1 = e.verts[0], e.verts[1]
+        adj.setdefault(v0, []).append((e, v1))
+        adj.setdefault(v1, []).append((e, v0))
+
+    visited_edges = set()
+    loops = []
+    for start_e in boundary_edges:
+        if start_e in visited_edges:
+            continue
+        loop = [start_e.verts[0], start_e.verts[1]]
+        visited_edges.add(start_e)
+        cur = start_e.verts[1]
+        while True:
+            nxt = None
+            for e, other in adj.get(cur, ()):
+                if e not in visited_edges:
+                    visited_edges.add(e)
+                    nxt = other
+                    break
+            if nxt is None:
+                break
+            if nxt == loop[0]:
+                break
+            loop.append(nxt)
+            cur = nxt
+        if len(loop) >= 3:
+            loops.append(loop)
+    return loops
+
+
+def _vert_uv(v, uv_layer):
+    """Average UV of existing loops incident to vertex v."""
+    if uv_layer is None:
+        return mathutils.Vector((0.5, 0.5))
+    acc = mathutils.Vector((0.0, 0.0))
+    n = 0
+    for l in v.link_loops:
+        acc += l[uv_layer].uv
+        n += 1
+    return (acc / n) if n > 0 else mathutils.Vector((0.5, 0.5))
+
+
+def _cap_loop_with_uv(bm, loop, uv_layer, center_offset=mathutils.Vector((0.0, 0.0, 0.0))):
+    """Close an open boundary vertex loop with a triangulated fan to its centroid."""
+    n = len(loop)
+    if n < 3:
+        return
+    uvs = [_vert_uv(v, uv_layer) for v in loop]
+    center_co = sum((v.co for v in loop), mathutils.Vector()) / n + center_offset
+    center_uv = sum(uvs, mathutils.Vector((0.0, 0.0))) / n
+    vc = bm.verts.new(center_co)
+    for i in range(n):
+        v0 = loop[i]
+        v1 = loop[(i + 1) % n]
+        try:
+            f = bm.faces.new((v0, v1, vc))
+            f.smooth = True
+            if uv_layer is not None:
+                f.loops[0][uv_layer].uv = uvs[i]
+                f.loops[1][uv_layer].uv = uvs[(i + 1) % n]
+                f.loops[2][uv_layer].uv = center_uv
+        except ValueError:
+            pass
+
+
+def _close_collar_loop(bm, loop, uv_layer):
+    """Extrude a smooth rolled cloth collar ring from the neck cut and cap the interior solidly."""
+    n = len(loop)
+    if n < 3:
+        return
+    uvs = [_vert_uv(v, uv_layer) for v in loop]
+    c = sum((v.co for v in loop), mathutils.Vector()) / n
+
+    # Build 2 inward-rolling rings: subtle rounded collar rim, then tucked down inside throat
+    ring1 = []
+    ring2 = []
+    for v in loop:
+        d = v.co - c
+        p1 = mathutils.Vector((c.x + d.x * 0.86, c.y + d.y * 0.86, v.co.z + 0.004))
+        p2 = mathutils.Vector((c.x + d.x * 0.58, c.y + d.y * 0.58, v.co.z - 0.024))
+        ring1.append(bm.verts.new(p1))
+        ring2.append(bm.verts.new(p2))
+
+    for r_a, r_b in ((loop, ring1), (ring1, ring2)):
+        for i in range(n):
+            inext = (i + 1) % n
+            try:
+                f = bm.faces.new((r_a[i], r_a[inext], r_b[inext], r_b[i]))
+                f.smooth = True
+                if uv_layer is not None:
+                    f.loops[0][uv_layer].uv = uvs[i]
+                    f.loops[1][uv_layer].uv = uvs[inext]
+                    f.loops[2][uv_layer].uv = uvs[inext]
+                    f.loops[3][uv_layer].uv = uvs[i]
+            except ValueError:
+                pass
+
+    # Cap inner throat disk solidly so no light can ever shine through the neck
+    center_uv = sum(uvs, mathutils.Vector((0.0, 0.0))) / n
+    vc = bm.verts.new(mathutils.Vector((c.x, c.y, c.z - 0.028)))
+    for i in range(n):
+        inext = (i + 1) % n
+        try:
+            f = bm.faces.new((ring2[i], ring2[inext], vc))
+            f.smooth = True
+            if uv_layer is not None:
+                f.loops[0][uv_layer].uv = uvs[i]
+                f.loops[1][uv_layer].uv = uvs[inext]
+                f.loops[2][uv_layer].uv = center_uv
+        except ValueError:
+            pass
+
+
 def trim_head_and_arms(mesh_obj):
-    """Remove head above collar and A-pose arms outside shoulder line; keep torso, skirt, and legs."""
+    """Cleanly plane-bisect head and A-pose arms, roll a smooth cloth collar, and cap armhole openings."""
     set_active(mesh_obj)
     bm = bmesh.new()
     bm.from_mesh(mesh_obj.data)
+    uv_layer = bm.loops.layers.uv.active
     bm.verts.ensure_lookup_table()
     bm.faces.ensure_lookup_table()
 
-    # In aligned world coords (height 1.80m, facing -Y):
-    # Neck collar is around Z=1.535; cut head cleanly above collar.
-    # A-pose sleeves angle outward from shoulder (|X|=0.195 at Z=1.40) down to cuff (|X|=0.40 at Z=0.95).
-    # Cut along the slanted armpit plane so sleeves detach completely while torso/waist/kaftan sides stay 100% solid!
-    to_delete = []
-    for v in bm.verts:
-        x, y, z = v.co.x, v.co.y, v.co.z
-        if z > 1.535:
-            to_delete.append(v)
-            continue
-        if z > 0.96 and abs(x) > 0.192:
-            to_delete.append(v)
-            continue
-        if 0.86 < z <= 0.96 and abs(x) > 0.220:
-            to_delete.append(v)
-            continue
+    # 1. Cleanly slice the head off right at the neck collar line (Z=1.532, above shoulders) -> zero jagged spikes!
+    bmesh.ops.bisect_plane(
+        bm,
+        geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+        plane_co=(0.0, 0.0, 1.532),
+        plane_no=(0.0, 0.0, 1.0),
+        clear_outer=True,
+        clear_inner=False,
+    )
 
-    bmesh.ops.delete(bm, geom=to_delete, context='VERTS')
+    # 2. Cleanly slice A-pose sleeves off the upper torso (z > 0.90) along x = +-0.192 without touching the skirt.
+    for side_sign in (1.0, -1.0):
+        upper_faces = [
+            f for f in bm.faces
+            if f.calc_center_median().z > 0.90 and (f.calc_center_median().x * side_sign) > 0.08
+        ]
+        upper_edges = list({e for f in upper_faces for e in f.edges})
+        upper_verts = list({v for f in upper_faces for v in f.verts})
+        if upper_faces:
+            bmesh.ops.bisect_plane(
+                bm,
+                geom=upper_verts + upper_edges + upper_faces,
+                plane_co=(0.190 * side_sign, 0.0, 1.25),
+                plane_no=(side_sign, 0.0, 0.0),
+                clear_outer=True,
+                clear_inner=False,
+            )
+
+    # Remove any detached forearm/hand vertices below z=0.96 that were outside the torso silhouette
+    stray_arm = [v for v in bm.verts if 0.86 < v.co.z <= 0.96 and abs(v.co.x) > 0.220]
+    if stray_arm:
+        bmesh.ops.delete(bm, geom=stray_arm, context='VERTS')
 
     # Keep only the largest connected component so no detached sleeve/hand islands survive!
     visited = set()
@@ -78,6 +211,24 @@ def trim_head_and_arms(mesh_obj):
         stray = [v for c in components[1:] for v in c]
         bmesh.ops.delete(bm, geom=stray, context='VERTS')
         print(f"GUEST_TRIM: removed {len(stray)} stray island verts across {len(components)-1} islands")
+
+    # 3. Inspect and close all upper open boundary loops: smooth rolled collar at neck, watertight caps at armholes!
+    loops = _extract_boundary_loops(bm)
+    print(f"GUEST_TRIM: found {len(loops)} boundary loops")
+    for idx, loop in enumerate(loops):
+        avg = sum((v.co for v in loop), mathutils.Vector()) / len(loop)
+        print(f"  loop[{idx}]: len={len(loop)} avg=({avg.x:.3f}, {avg.y:.3f}, {avg.z:.3f})")
+        if avg.z > 1.44 and abs(avg.x) < 0.09:
+            _close_collar_loop(bm, loop, uv_layer)
+            print(f"  -> closed as rolled cloth collar")
+        elif avg.z > 0.85 and abs(avg.x) > 0.10:
+            # Cap armhole solidly slightly tucked inward so shoulder cap has zero light leak behind it
+            inward = mathutils.Vector((-0.015 if avg.x > 0 else 0.015, 0.0, 0.0))
+            _cap_loop_with_uv(bm, loop, uv_layer, center_offset=inward)
+            print(f"  -> capped armhole solidly")
+
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
     bm.to_mesh(mesh_obj.data)
     bm.free()
