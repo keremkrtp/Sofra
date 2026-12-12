@@ -234,5 +234,7 @@ private:
 	FName BoneHips = NAME_None;
 	FName BoneShoulderL = NAME_None;
 	FName BoneShoulderR = NAME_None;
-	FVector MaskBaseOffset = FVector(15.f, 0.f, 0.f);
+	FVector MaskBaseOffset = FVector(12.5f, 0.f, 8.5f);
+	FQuat RefHeadActorQuat = FQuat::Identity;
+	FQuat MaskBaseRot = FQuat::Identity;
 };

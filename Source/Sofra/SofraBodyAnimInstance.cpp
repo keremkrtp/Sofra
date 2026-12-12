@@ -3,6 +3,60 @@
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimTypes.h"
 #include "AnimationRuntime.h"
+#include "BonePose.h"
+
+namespace
+{
+	FCompactPoseBoneIndex FindBodyBone(const FBoneContainer& Bones, const TCHAR* Prefixed, const TCHAR* Short)
+	{
+		const int32 IdxA = Bones.GetPoseBoneIndexForBoneName(FName(Prefixed));
+		if (IdxA != INDEX_NONE)
+		{
+			return Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(IdxA));
+		}
+		const int32 IdxB = Bones.GetPoseBoneIndexForBoneName(FName(Short));
+		if (IdxB != INDEX_NONE)
+		{
+			return Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(IdxB));
+		}
+		return FCompactPoseBoneIndex(INDEX_NONE);
+	}
+
+	void ApplySpineLeanToPose(FCompactPose& Pose, float ForwardDeg, float SideDeg)
+	{
+		if (FMath::Abs(ForwardDeg) < 0.05f && FMath::Abs(SideDeg) < 0.05f)
+		{
+			return;
+		}
+		const FBoneContainer& Bones = Pose.GetBoneContainer();
+		struct FSpineSpec { const TCHAR* Prefixed; const TCHAR* Short; float FwdW; float SideW; };
+		static const FSpineSpec Specs[] = {
+			{ TEXT("mixamorig:Spine"),  TEXT("Spine"),  0.24f, 0.25f },
+			{ TEXT("mixamorig:Spine1"), TEXT("Spine1"), 0.30f, 0.30f },
+			{ TEXT("mixamorig:Spine2"), TEXT("Spine2"), 0.32f, 0.30f },
+			{ TEXT("mixamorig:Neck"),   TEXT("Neck"),   0.14f, 0.15f },
+		};
+
+		FCSPose<FCompactPose> CSPose;
+		for (const FSpineSpec& Spec : Specs)
+		{
+			const FCompactPoseBoneIndex Idx = FindBodyBone(Bones, Spec.Prefixed, Spec.Short);
+			if (Idx == INDEX_NONE)
+			{
+				continue;
+			}
+			CSPose.InitPose(Pose);
+			const FQuat BoneCSQ = CSPose.GetComponentSpaceTransform(Idx).GetRotation();
+			// Mixamo iskeletinde +Y ileri, +Z yukari, +X sol:
+			// (-1,0,0) etrafinda +aci +Z'yi +Y'ye (one) eger; (0,-1,0) etrafinda +aci +Z'yi -X'e (saga) eger.
+			const FQuat DeltaFwd(FVector(-1.f, 0.f, 0.f), FMath::DegreesToRadians(ForwardDeg * Spec.FwdW));
+			const FQuat DeltaSide(FVector(0.f, -1.f, 0.f), FMath::DegreesToRadians(SideDeg * Spec.SideW));
+			const FQuat CSDelta = DeltaSide * DeltaFwd;
+			const FQuat LocalDelta = BoneCSQ.Inverse() * CSDelta * BoneCSQ;
+			Pose[Idx].SetRotation((Pose[Idx].GetRotation() * LocalDelta).GetNormalized());
+		}
+	}
+}
 
 void USofraBodyAnimInstance::Configure(UAnimSequence* InAnimA, UAnimSequence* InAnimB, float InBlendSpeed, float InitialPhase)
 {
@@ -20,6 +74,19 @@ void USofraBodyAnimInstance::SetBlendState(float InTargetAlpha, float InRateA, f
 	DesiredRateB = FMath::Clamp(InRateB, 0.f, 4.f);
 }
 
+void USofraBodyAnimInstance::SetBaseSpinePitch(float InPitchA, float InPitchB)
+{
+	DesiredBasePitchA = FMath::Clamp(InPitchA, -45.f, 45.f);
+	DesiredBasePitchB = FMath::Clamp(InPitchB, -45.f, 45.f);
+}
+
+void USofraBodyAnimInstance::SetSpineLean(float InForwardDeg, float InSideDeg, float InInterpSpeed)
+{
+	DesiredLeanForward = FMath::Clamp(InForwardDeg, -30.f, 60.f);
+	DesiredLeanSide = FMath::Clamp(InSideDeg, -40.f, 40.f);
+	DesiredLeanSpeed = FMath::Max(InInterpSpeed, 0.5f);
+}
+
 void FSofraBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 {
 	FAnimInstanceProxy::PreUpdate(InAnimInstance, DeltaSeconds);
@@ -31,6 +98,11 @@ void FSofraBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSe
 		RateB = Inst->DesiredRateB;
 		TargetAlpha = Inst->DesiredTargetAlpha;
 		BlendSpeed = Inst->DesiredBlendSpeed;
+		BasePitchA = Inst->DesiredBasePitchA;
+		BasePitchB = Inst->DesiredBasePitchB;
+		TargetLeanForward = Inst->DesiredLeanForward;
+		TargetLeanSide = Inst->DesiredLeanSide;
+		LeanInterpSpeed = Inst->DesiredLeanSpeed;
 		if (Inst->bPhasePending)
 		{
 			PendingPhase = Inst->InitialPhaseValue;
@@ -70,6 +142,8 @@ void FSofraBodyAnimProxy::Update(float DeltaSeconds)
 	Advance(AnimB, TimeB, RateB, DeltaSeconds, bApplyPhase, PendingPhase);
 	bInitializedPhase = true;
 	CurrentAlpha = FMath::FInterpConstantTo(CurrentAlpha, TargetAlpha, DeltaSeconds, BlendSpeed);
+	CurrentLeanForward = FMath::FInterpTo(CurrentLeanForward, TargetLeanForward, DeltaSeconds, LeanInterpSpeed);
+	CurrentLeanSide = FMath::FInterpTo(CurrentLeanSide, TargetLeanSide, DeltaSeconds, LeanInterpSpeed);
 }
 
 bool FSofraBodyAnimProxy::Evaluate(FPoseContext& Output)
@@ -83,20 +157,23 @@ bool FSofraBodyAnimProxy::Evaluate(FPoseContext& Output)
 	if (AnimA && (!AnimB || CurrentAlpha <= 0.001f))
 	{
 		AnimA->GetAnimationPose(OutData, FAnimExtractContext(static_cast<double>(TimeA), false));
-		return true;
 	}
-	if (AnimB && (!AnimA || CurrentAlpha >= 0.999f))
+	else if (AnimB && (!AnimA || CurrentAlpha >= 0.999f))
 	{
 		AnimB->GetAnimationPose(OutData, FAnimExtractContext(static_cast<double>(TimeB), false));
-		return true;
+	}
+	else
+	{
+		FPoseContext CtxA(this);
+		FPoseContext CtxB(this);
+		FAnimationPoseData DataA(CtxA);
+		FAnimationPoseData DataB(CtxB);
+		AnimA->GetAnimationPose(DataA, FAnimExtractContext(static_cast<double>(TimeA), false));
+		AnimB->GetAnimationPose(DataB, FAnimExtractContext(static_cast<double>(TimeB), false));
+		FAnimationRuntime::BlendTwoPosesTogether(DataA, DataB, 1.f - CurrentAlpha, OutData);
 	}
 
-	FPoseContext CtxA(this);
-	FPoseContext CtxB(this);
-	FAnimationPoseData DataA(CtxA);
-	FAnimationPoseData DataB(CtxB);
-	AnimA->GetAnimationPose(DataA, FAnimExtractContext(static_cast<double>(TimeA), false));
-	AnimB->GetAnimationPose(DataB, FAnimExtractContext(static_cast<double>(TimeB), false));
-	FAnimationRuntime::BlendTwoPosesTogether(DataA, DataB, 1.f - CurrentAlpha, OutData);
+	const float TotalPitch = FMath::Lerp(BasePitchA, BasePitchB, CurrentAlpha) + CurrentLeanForward;
+	ApplySpineLeanToPose(Output.Pose, TotalPitch, CurrentLeanSide);
 	return true;
 }

@@ -225,9 +225,9 @@ def main():
         maskeli_mi = get_or_make_skel_mi(
             "MI_Maskeli_Skel",
             "/Game/Sofra/Characters/Maskeli_Govde/MI_Maskeli_Govde",
-            "/Game/Sofra/Characters/Maskeli_Govde/T_Maskeli_Govde_D",
+            "/Engine/EngineResources/WhiteSquareTexture",
             "/Game/Sofra/Characters/Maskeli_Govde/T_Maskeli_Govde_N",
-            roughness=0.95,
+            roughness=0.86,
             metallic=0.0,
         )
         sm = import_skeletal_mesh(os.path.join(SAVED_EXPORT, "SK_Maskeli_Govde.fbx"), "SK_Maskeli_Govde", maskeli_mi)
