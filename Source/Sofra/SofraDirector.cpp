@@ -5352,7 +5352,7 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 	if (PlateDoneAt >= 0.f && !bServiceDone && !bFailed && IsMealService())
 	{
 		const bool bDutyOpen = (Service == ESofraService::Salt || Service == ESofraService::Goblet) && !bDutyDone;
-		const bool bBusy = bRaid || bInViolation || DarkPhase != 0 || EyePhase != 0 || bDutyOpen;
+		const bool bBusy = bRaid || bInViolation || DarkPhase == 1 || DarkPhase == 2 || EyePhase == 1 || bDutyOpen;
 		if (!bBusy) { IdleAfterPlate += DeltaSeconds; }
 		// Baskin henuz gelmediyse (maskeli servisinde ilk baskin, tuzda rastgele baskin) bekletme: hemen gelsin.
 		const bool bRaidOwed = (Service == ESofraService::Masked && RaidsThisService == 0) || bRaidPending;
