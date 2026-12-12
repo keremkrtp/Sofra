@@ -915,8 +915,8 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 					|| (HandGesture == ESofraGesture::RaiseRight && !bLeftSide);
 				if (bRaiseThis)
 				{
-					// El kadrajin kendi yaninda yukari kalkar, avuc ileri (yasliya) bakar; ortayi kapatmaz.
-					const FVector RaiseWorld = Body.TransformPosition(FVector(46.f, SideSign * 23.f, -9.f));
+					// El kadrajin kendi yaninda yukari kalkar, avuc ileri (yasliya) bakar; ortayi ve yan misafirleri kapatmaz.
+					const FVector RaiseWorld = Body.TransformPosition(FVector(52.f, SideSign * 27.5f, -10.5f));
 					SideWant = FMath::Lerp(SideWant, RaiseWorld, HandGestureAlpha);
 					SideSpeed = 28.f;
 					bGestureSuppressSway[Side] = true;
@@ -927,13 +927,13 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 				}
 				else if (HandGesture == ESofraGesture::BothOnTable)
 				{
-					// Iki el tabagin iki yaninda ileri kayar, avuclar masaya duz basar.
-					const FVector FlatWorld = Body.TransformPosition(FVector(69.f, SideSign * 21.5f, -43.5f));
+					// Iki el tabagin iki yaninda ileri kayar, parmaklar duz ve acik masaya basar.
+					const FVector FlatWorld = Body.TransformPosition(FVector(76.f, SideSign * 22.f, -42.5f));
 					SideWant = FMath::Lerp(SideWant, FlatWorld, HandGestureAlpha);
 					SideSpeed = 28.f;
 					bGestureSuppressSway[Side] = true;
 					GestureOrientAlpha[Side] = HandGestureAlpha;
-					GestureFwd[Side] = (BodyFwd * 0.98f - BodyRight * (SideSign * 0.08f) - FVector::UpVector * 0.06f).GetSafeNormal();
+					GestureFwd[Side] = (BodyFwd * 0.98f - BodyRight * (SideSign * 0.08f) - FVector::UpVector * 0.16f).GetSafeNormal();
 					GestureUp[Side] = (FVector::UpVector - GestureFwd[Side] * FVector::DotProduct(FVector::UpVector, GestureFwd[Side])).GetSafeNormal();
 				}
 			}

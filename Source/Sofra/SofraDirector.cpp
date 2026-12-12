@@ -9714,7 +9714,7 @@ void ASofraDirector::TickGestureShotTest(float DeltaSeconds)
 			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->PlayTableTap(true, false); } }
 			GestureShotClock = 0.f;
 		}
-		if (bGestureShotFired && GestureShotClock >= 0.095f)
+		if (bGestureShotFired && GestureShotClock >= 0.100f)
 		{
 			GestureShotMask |= (1 << 9);
 			TestShot(TEXT("r1_zayif.png"));
@@ -9731,7 +9731,7 @@ void ASofraDirector::TickGestureShotTest(float DeltaSeconds)
 			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->PlayTableTap(false, true); } }
 			GestureShotClock = 0.f;
 		}
-		if (bGestureShotFired && GestureShotClock >= 0.145f)
+		if (bGestureShotFired && GestureShotClock >= 0.150f)
 		{
 			GestureShotMask |= (1 << 10);
 			TestShot(TEXT("r2_guclu.png"));
@@ -9752,6 +9752,7 @@ void ASofraDirector::TickGestureShotTest(float DeltaSeconds)
 		{
 			GestureShotMask |= (1 << 11);
 			TestShot(TEXT("r3_sus.png"));
+			if (Elder) { Elder->SetSilenceHand(false); }
 			NextStage(13);
 		}
 		return;
@@ -9759,14 +9760,13 @@ void ASofraDirector::TickGestureShotTest(float DeltaSeconds)
 
 	if (GestureShotStage == 13)
 	{
-		if (!bGestureShotFired && GestureShotClock >= 0.35f)
+		if (!bGestureShotFired && GestureShotClock >= 0.45f)
 		{
 			bGestureShotFired = true;
-			if (Elder) { Elder->SetSilenceHand(false); }
 			if (Pawn) { Pawn->PlayHandTap(false, true); }
 			GestureShotClock = 0.f;
 		}
-		if (bGestureShotFired && GestureShotClock >= 0.135f)
+		if (bGestureShotFired && GestureShotClock >= 0.140f)
 		{
 			GestureShotMask |= (1 << 12);
 			TestShot(TEXT("r4_oyuncu_vurus.png"));

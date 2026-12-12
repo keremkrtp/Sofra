@@ -729,10 +729,10 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 					|| (ActiveGesture == ESofraGesture::RaiseRight && bRight);
 				if (bRaiseThis)
 				{
-					// Yasli uzakta oldugu icin kolu daha yuksek ve acik kaldirir; avuc ileri bakar.
+					// Yasli uzakta oldugu icin kolu daha yuksek ve acik kaldirir; yan misafirlerde dirsek dogal acida bukulur.
 					const FVector RaisePos = bElder
 						? FVector(24.f, 38.f * Side, 154.f)
-						: FVector(34.f, 26.f * Side, 136.f);
+						: FVector(22.f, 30.f * Side, 142.f);
 					Want = FMath::Lerp(Want, RaisePos, GestureAlpha);
 					Speed = 28.f;
 					bSuppressIdleSway = true;
@@ -744,8 +744,8 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 				}
 				else if (ActiveGesture == ESofraGesture::BothOnTable)
 				{
-					// Iki avuc tabagin onunde masaya duz ve acik basar; kucuk one egilme eslik eder.
-					const FVector FlatPos(bElder ? 53.f : 52.f, (bElder ? 22.f : 19.f) * Side, 76.6f);
+					// Iki avuc tabagin iki yaninda/onunde masaya duz basar; tabak ve kadehten acik kalir.
+					const FVector FlatPos(bElder ? 55.f : 49.f, (bElder ? 27.f : 22.f) * Side, bElder ? 77.5f : 76.8f);
 					Want = FMath::Lerp(Want, FlatPos, GestureAlpha);
 					Speed = 28.f;
 					bSuppressIdleSway = true;
@@ -781,29 +781,29 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 					{
 						Lift = FMath::SmoothStep(0.f, 1.f, T / 0.15f);
 						ForwardPitch = FMath::Lerp(-0.08f, 0.42f, Lift);
-						XPos = FMath::Lerp(52.f, 47.f, Lift);
+						XPos = FMath::Lerp(49.f, 46.f, Lift);
 					}
 					else if (T < 0.22f)
 					{
 						const float U = (T - 0.15f) / 0.07f;
 						Lift = 1.f - U * U;
 						ForwardPitch = FMath::Lerp(0.42f, -0.04f, U);
-						XPos = FMath::Lerp(47.f, 55.5f, U);
+						XPos = FMath::Lerp(46.f, 52.f, U);
 					}
 					else if (T < 0.29f)
 					{
 						Lift = 0.f;
 						ForwardPitch = -0.04f;
-						XPos = 55.5f;
+						XPos = 52.f;
 					}
 					else
 					{
 						const float U = FMath::Clamp((T - 0.29f) / 0.07f, 0.f, 1.f);
 						Lift = 0.08f * FMath::Sin(PI * U);
 						ForwardPitch = FMath::Lerp(-0.04f, -0.14f, U);
-						XPos = FMath::Lerp(55.5f, 50.f, U);
+						XPos = FMath::Lerp(52.f, 50.f, U);
 					}
-					Want = FVector(XPos, (bElder ? 20.f : 18.f) * Side, 76.2f + 26.f * Lift);
+					Want = FVector(XPos, (bElder ? 25.f : 19.5f) * Side, 76.2f + 26.f * Lift);
 					PoseOrientAlpha = 1.f;
 					PoseForward = FVector(0.92f, 0.06f * Side, ForwardPitch).GetSafeNormal();
 					PoseUp = (FVector::UpVector - PoseForward * FVector::DotProduct(FVector::UpVector, PoseForward)).GetSafeNormal();
@@ -830,7 +830,7 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 						Lift = 0.22f * FMath::Sin(PI * U);
 						ForwardPitch = FMath::Lerp(-0.32f, -0.20f, U);
 					}
-					Want = FVector(52.5f, 14.5f * Side, 76.8f + 9.5f * Lift);
+					Want = FVector(48.f, (bElder ? 20.f : 17.5f) * Side, 76.8f + 9.5f * Lift);
 					PoseOrientAlpha = 1.f;
 					PoseForward = FVector(0.92f, -0.04f * Side, ForwardPitch).GetSafeNormal();
 					PoseUp = (FVector::UpVector - PoseForward * FVector::DotProduct(FVector::UpVector, PoseForward)).GetSafeNormal();
@@ -1112,14 +1112,16 @@ void ASofraGuest::Tick(float DeltaSeconds)
 	}
 	else if (bFrozenStatue)
 	{
-		// Heykel donusu: bas one egik ve tamamen hareketsiz.
-		Target = PivotLocation + GetActorForwardVector() * 32.f + FVector(0.f, 0.f, -86.f);
+		// Heykel donusu: bas one egik ve tamamen hareketsiz (yaka ustunde dogal aci).
+		Target = PivotLocation + GetActorForwardVector() * 44.f + FVector(0.f, 0.f, -76.f);
 		Speed = 12.f;
 	}
 	else if (ActiveGesture == ESofraGesture::Bow && GestureAlpha > 0.01f)
 	{
-		// Dua bas egmesi: normal egik durustan belirgin sekilde daha derin.
-		const FVector DeepTarget = PivotLocation + GetActorForwardVector() * 18.f + FVector(0.f, 0.f, -108.f);
+		// Dua bas egmesi: normal egik durustan ve heykel donusundan belirgin sekilde daha derin.
+		const FVector DeepTarget = bElder
+			? (PivotLocation + GetActorForwardVector() * 20.f + FVector(0.f, 0.f, -106.f))
+			: (PivotLocation + GetActorForwardVector() * 32.f + FVector(0.f, 0.f, -96.f));
 		Target = FMath::Lerp(Target, DeepTarget, GestureAlpha);
 		Speed = 14.f;
 	}
@@ -1340,15 +1342,15 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 	float GestureSpineLean = 0.f;
 	if (bFrozenStatue)
 	{
-		GestureSpineLean = 10.f;
+		GestureSpineLean = 6.f;
 	}
 	else if (ActiveGesture == ESofraGesture::Bow && GestureAlpha > 0.001f)
 	{
-		GestureSpineLean = 26.f * GestureAlpha;
+		GestureSpineLean = (bElder ? 26.f : 20.f) * GestureAlpha;
 	}
 	else if (ActiveGesture == ESofraGesture::BothOnTable && GestureAlpha > 0.001f)
 	{
-		GestureSpineLean = 11.f * GestureAlpha;
+		GestureSpineLean = (bElder ? 16.f : 13.f) * GestureAlpha;
 	}
 	else if (TapBodyDip > 0.001f)
 	{

@@ -1926,20 +1926,24 @@ void ASofraMasked::TickBehindElder(float DeltaSeconds)
 		FVector TargetHand = RestHand;
 		FVector HandFwd = FVector(0.14f, 0.20f * Side, 0.97f).GetSafeNormal();
 		FVector HandUp = FVector(-0.98f, -0.08f * Side, 0.14f);
-		FVector PoleHint(-0.20f, 0.72f * Side, -0.66f);
+		FVector PoleHint(-0.35f, 0.50f * Side, -0.78f);
+		float UpperLen = 38.f;
+		float ForearmLen = 36.f;
 
 		if (BehindGesture == ESofraGesture::BothOnTable)
 		{
-			// Iki uzun kol yaslinin ustunde ve iki yaninda genis acilir; avuclar asagi masaya bakar.
-			TargetHand = FVector(58.f, 52.f * Side, 160.f);
-			HandFwd = FVector(0.95f, -0.10f * Side, -0.26f).GetSafeNormal();
-			HandUp = FVector(0.26f, 0.f, 0.96f);
-			PoleHint = FVector(-0.15f, 0.80f * Side, 0.45f);
+			// Iki uzun kol yaslinin ustunde ve iki yaninda kemer yaparak iner; soluk parmaklar masaya donuk okunur.
+			TargetHand = FVector(74.f, 44.f * Side, 148.f);
+			HandFwd = FVector(0.58f, -0.16f * Side, -0.80f).GetSafeNormal();
+			HandUp = FVector(0.80f, 0.f, 0.58f);
+			PoleHint = FVector(-0.20f, 0.78f * Side, 0.58f);
+			UpperLen = 42.f;
+			ForearmLen = 42.f;
 		}
 		else
 		{
-			// RaiseLeft / RaiseRight: yaslinin sariginin belirgin sekilde ustunde ve yaninda, avuc ileri acik.
-			TargetHand = FVector(34.f, 54.f * Side, 204.f);
+			// RaiseLeft / RaiseRight: yaslinin sariginin ustunde dogal acili yuksek kol, avuc ileri acik.
+			TargetHand = FVector(38.f, 46.f * Side, 210.f);
 		}
 
 		const FVector Palm = FMath::Lerp(RestHand, TargetHand, ActiveAlpha);
@@ -1959,9 +1963,7 @@ void ASofraMasked::TickBehindElder(float DeltaSeconds)
 		}
 
 		// Uzun kol icin iki kemikli IK (omuz -> dirsek -> bilek).
-		constexpr float UpperLen = 46.f;
-		constexpr float ForearmLen = 44.f;
-		constexpr float MaxLen = UpperLen + ForearmLen;
+		const float MaxLen = UpperLen + ForearmLen;
 		constexpr float MaxStretch = 1.08f;
 
 		const FVector Delta = WristAt - Shoulder;
