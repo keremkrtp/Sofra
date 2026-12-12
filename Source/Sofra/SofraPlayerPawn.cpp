@@ -341,6 +341,12 @@ void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 		return;
 	}
 	const FVector2D Axis = Value.Get<FVector2D>();
+	if (ASofraDirector* D = GetDirector(); D && D->WantsSpoonMouse())
+	{
+		// Corba kasigi kalkarken fare yatay hareketi kasigi dengeler; bakis yerinde kalir.
+		D->AddSpoonMouse(Axis.X * LookSensitivity * MouseSpeedScale);
+		return;
+	}
 	if (FocusLeft > 0.f)
 	{
 		// Mum odagi: kilit acik degilse fare oynar oynamaz donus biter, oyuncu kendi bakar.

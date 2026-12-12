@@ -184,7 +184,7 @@ void ASofraHUD::DrawHUD()
 		const float PillY = Height * 0.955f;
 		DrawRect(FLinearColor(FLinearColor(FColor(0x19, 0x13, 0x14)).R, FLinearColor(FColor(0x19, 0x13, 0x14)).G, FLinearColor(FColor(0x19, 0x13, 0x14)).B, 0.6f * HintAlpha), CenterX - PillW * 0.5f, PillY - PillH * 0.5f, PillW, PillH);
 		DrawMenuText(
-			TEXT("Fare: bak    Sol tu\u015F: sol el    Sa\u011F tu\u015F: sa\u011F el    ESC: duraklat"),
+			*D->GetControlsHintText(),
 			CenterX, PillY, FMath::RoundToInt32(13.f * TextScale), FLinearColor(FColor(0xF3, 0xE6, 0xCF)) * FLinearColor(1.f, 1.f, 1.f, 0.9f * HintAlpha), 0, false, true);
 	}
 
