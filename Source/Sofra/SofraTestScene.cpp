@@ -388,16 +388,71 @@ void SofraTestScene::Build(UWorld* World)
 
 	SofraModels::LogLoaded();
 
-	const FLinearColor Stone(0.06f, 0.055f, 0.05f);
+	const FLinearColor Plaster(0.048f, 0.036f, 0.025f);
+	const FLinearColor CeilingTone(0.028f, 0.019f, 0.013f);
+	const FLinearColor FloorBase(0.020f, 0.011f, 0.006f);
+	const FLinearColor Timber(0.042f, 0.022f, 0.011f);
+	const FLinearColor DarkTimber(0.026f, 0.014f, 0.007f);
 	const FLinearColor Wood(0.11f, 0.06f, 0.03f);
+	TArray<TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, float>> WallGlow;
 
-	// Oda: 14 x 11 m, tavan 3.2 m.
-	Box(World, FVector(0.f, 0.f, -5.f), FVector(14.f, 11.f, 0.1f), Stone);
-	Box(World, FVector(0.f, 0.f, 325.f), FVector(14.f, 11.f, 0.1f), Stone);
-	Box(World, FVector(700.f, 0.f, 160.f), FVector(0.2f, 11.f, 3.3f), Stone);
-	Box(World, FVector(-700.f, 0.f, 160.f), FVector(0.2f, 11.f, 3.3f), Stone);
-	Box(World, FVector(0.f, 550.f, 160.f), FVector(14.f, 0.2f, 3.3f), Stone);
-	Box(World, FVector(0.f, -550.f, 160.f), FVector(14.f, 0.2f, 3.3f), Stone);
+	// Oda elemanlari: carpismasiz, golgesiz; uzaktaki yuzeyler mum oranina bagli cok hafif bir sicak yansima alir.
+	auto RoomPart = [&](const FVector& Location, const FVector& Scale, const FLinearColor& Color, float Roughness, float Glow = 0.f)
+	{
+		AStaticMeshActor* Actor = Shape(World, TEXT("/Engine/BasicShapes/Cube.Cube"), Location, Scale, Color, Roughness);
+		UStaticMeshComponent* Comp = Actor->GetStaticMeshComponent();
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		if (Glow > 0.f)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(0)))
+			{
+				MID->SetScalarParameterValue(TEXT("Emissive"), Glow);
+				WallGlow.Emplace(MID, Glow);
+			}
+		}
+		return Actor;
+	};
+
+	// Oda: 14 x 11 m, tavan 3.2 m. Koyu ahsap zemin, siva duvarlar ve tavan.
+	RoomPart(FVector(0.f, 0.f, -5.4f), FVector(14.f, 11.f, 0.1f), FloorBase, 0.90f);
+	for (int32 Plank = -4; Plank <= 4; ++Plank)
+	{
+		const FLinearColor PlankTone = (Plank & 1) ? FLinearColor(0.036f, 0.020f, 0.011f) : FLinearColor(0.027f, 0.014f, 0.008f);
+		RoomPart(FVector(0.f, Plank * 90.f, -0.5f), FVector(13.6f, 0.86f, 0.01f), PlankTone, 0.86f);
+	}
+	RoomPart(FVector(0.f, 0.f, 325.f), FVector(14.f, 11.f, 0.1f), CeilingTone, 0.96f, 0.28f);
+	RoomPart(FVector(700.f, 0.f, 160.f), FVector(0.2f, 11.f, 3.3f), Plaster, 0.96f, 0.45f);
+	RoomPart(FVector(-700.f, 0.f, 160.f), FVector(0.2f, 11.f, 3.3f), Plaster, 0.96f, 0.28f);
+	RoomPart(FVector(0.f, 550.f, 160.f), FVector(14.f, 0.2f, 3.3f), Plaster, 0.96f, 0.38f);
+	RoomPart(FVector(0.f, -550.f, 160.f), FVector(14.f, 0.2f, 3.3f), Plaster, 0.96f, 0.38f);
+
+	// Tavan ahsap kirisleri (kapi, maskelinin yolu ve oyuncu kamerasinin ustunde).
+	RoomPart(FVector(0.f, 0.f, 312.f), FVector(13.8f, 0.20f, 0.16f), DarkTimber, 0.90f, 0.38f);
+	for (const float BeamX : { -100.f, 120.f, 340.f, 540.f })
+	{
+		RoomPart(FVector(BeamX, 0.f, 304.f), FVector(0.24f, 10.8f, 0.28f), Timber, 0.90f, 0.42f);
+	}
+
+	// Karsi ve yan duvarlarda alt ahsap lambri, pervaz ve dikey dikmeler (kapi alani Y=250..410 acik).
+	RoomPart(FVector(687.f, -145.f, 42.f), FVector(0.06f, 7.9f, 0.84f), DarkTimber, 0.90f, 0.42f);
+	RoomPart(FVector(685.f, -145.f, 85.f), FVector(0.10f, 7.9f, 0.05f), Timber, 0.88f, 0.58f);
+	RoomPart(FVector(687.f, 475.f, 42.f), FVector(0.06f, 1.3f, 0.84f), DarkTimber, 0.90f, 0.42f);
+	RoomPart(FVector(685.f, 475.f, 85.f), FVector(0.10f, 1.3f, 0.05f), Timber, 0.88f, 0.58f);
+	for (const float PostY : { -350.f, -110.f, 130.f })
+	{
+		RoomPart(FVector(684.f, PostY, 160.f), FVector(0.14f, 0.16f, 3.2f), Timber, 0.90f, 0.55f);
+	}
+	for (const float WallY : { -537.f, 537.f })
+	{
+		const float Inward = WallY > 0.f ? -2.f : 2.f;
+		RoomPart(FVector(0.f, WallY, 42.f), FVector(13.8f, 0.06f, 0.84f), DarkTimber, 0.90f, 0.38f);
+		RoomPart(FVector(0.f, WallY + Inward, 85.f), FVector(13.8f, 0.10f, 0.05f), Timber, 0.88f, 0.52f);
+		for (const float PostX : { -320.f, 0.f, 320.f })
+		{
+			RoomPart(FVector(PostX, WallY + Inward, 160.f), FVector(0.16f, 0.14f, 3.2f), Timber, 0.90f, 0.48f);
+		}
+	}
 
 	// Masa: X boyunca uzun. Oyuncu -X ucunda, yasli +X ucunda.
 	// Model Y boyunca uzun gelir: 90 derece dondurulur ve graybox masanin olcusune (370 x 130 x 75) esnetilir.
@@ -558,15 +613,16 @@ void SofraTestScene::Build(UWorld* World)
 	const FRotator FaceRoom(0.f, 180.f, 0.f);
 	// Duvar mumlardan uzak (5 m): golge atan isik eklemek yerine modeller hafifce kendinden isir.
 	AStaticMeshActor* Door = Model(World, TEXT("Kapi"), FVector(681.f, 330.f, 0.f), EFit::Height, 230.f, FaceRoom);
-	TArray<TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, float>> WallGlow;
 	WallGlow.Emplace(Tune(Door, FLinearColor::White, 0.8f), 0.8f);
 	if (!Door)
 	{
 		Box(World, FVector(688.f, 330.f, 110.f), FVector(0.1f, 1.1f, 2.2f), FLinearColor(0.05f, 0.025f, 0.012f));
 	}
-	// Duvar susleri: yaslinin arkasinda kilim, yaninda sini.
+	// Duvar susleri: yaslinin arkasinda kilim ve sini, yan duvarlarda ikinci kilim ve sini.
 	WallGlow.Emplace(Tune(Model(World, TEXT("Kilim"), FVector(686.f, 0.f, 172.f), EFit::Height, 170.f, FaceRoom, false, true), FLinearColor::White, 0.9f), 0.9f);
 	WallGlow.Emplace(Tune(Model(World, TEXT("Sini"), FVector(684.f, -175.f, 180.f), EFit::Longest, 60.f, FaceRoom, false, true), FLinearColor::White, 1.f), 1.f);
+	WallGlow.Emplace(Tune(Model(World, TEXT("Kilim"), FVector(180.f, -534.f, 168.f), EFit::Height, 165.f, FRotator(0.f, 90.f, 0.f), false, true), FLinearColor::White, 0.8f), 0.8f);
+	WallGlow.Emplace(Tune(Model(World, TEXT("Sini"), FVector(220.f, 532.f, 172.f), EFit::Longest, 62.f, FRotator(0.f, -90.f, 0.f), false, true), FLinearColor::White, 0.9f), 0.9f);
 	StartWallGlow(World, WallGlow);
 	// Oyuncunun sandalyesi (goz hizasi -225'te; arkalik gozun altinda ve gerisinde kalir).
 	PlaceChair(World, FVector2D(-228.f, 0.f), 0.f);
