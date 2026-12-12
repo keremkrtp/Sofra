@@ -1318,7 +1318,7 @@ void SofraTestScene::Build(UWorld* World)
 	// Golgeyi sadece iki yuksek samdan atar: alti golgeli isik laptopta pahaliydi.
 	// Orta cizgi bos: oyuncunun gozunden yaslinin yuzune, ellerine, tabagina ve kadehine giden koridor acik kalsin.
 	// Samdanlar capraz, misafir tabak/kadehleri arasindaki bosluklarda.
-	PlaceCandle(World, FVector2D(-40.f, 38.f), false, 16.f, 22.f, true);
+	PlaceCandle(World, FVector2D(-48.f, 38.f), false, 16.f, 22.f, true);
 	PlaceCandle(World, FVector2D(60.f, -38.f), false, 16.f, 22.f, true);
 	PlaceCandle(World, FVector2D(138.f, -46.f), false, 12.f, 14.f);
 
