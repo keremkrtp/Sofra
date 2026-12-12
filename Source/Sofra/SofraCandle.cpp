@@ -87,6 +87,10 @@ void ASofraCandle::Tick(float DeltaSeconds)
 	// Kisilan alev cirpinir.
 	Flicker += (1.f - Dim) * 0.35f * FMath::Sin(T * 41.f) * FMath::Sin(T * 7.3f);
 	Light->SetIntensity(BaseIntensity * Dim * FMath::Max(Flicker, 0.1f));
+	// Kisilan mumun alevi de kuculur ve soluklasir (karanlik tur, Maskeli yakinken): isiksiz parlak alev kalmasin.
+	const float FlameLevel = FMath::Clamp(Dim * 1.6f, 0.f, 1.f);
+	if (FlameMaterial) { FlameMaterial->SetScalarParameterValue(TEXT("Emissive"), FMath::Lerp(3.f, 40.f, FlameLevel)); }
+	Flame->SetRelativeScale3D(FVector(0.022f, 0.022f, 0.04f) * FMath::Lerp(0.45f, 1.f, FlameLevel));
 }
 
 void ASofraCandle::Extinguish()

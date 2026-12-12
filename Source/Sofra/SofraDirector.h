@@ -525,6 +525,20 @@ private:
 	void StartFinal();
 	void TickFinal(float DeltaSeconds);
 	void TickFinalEnd(float DeltaSeconds);
+	/**
+	 * Karanlik tur (servis 5, kadeh dokuldukten sonra, ikinci cift candan once; bir kez).
+	 * 1: haberci (alevler 1,5 sn titrer). 2: karanlik (mumlar ~%6), 3 sn sonra Maskeli baskini. 3: mumlar yeniden yaniyor.
+	 */
+	int32 DarkPhase = 0;
+	float DarkClock = 0.f;
+	float DarkLevel = 1.f;
+	bool bDarkDone = false;
+	bool bDarkRaid = false;
+	float DarkMin = 12.f;
+	float DarkLight = 0.06f;
+	float DarkRaidAfter = 3.2f;
+	float DutyDoneAt = 0.f;
+	void TickDark(float DeltaSeconds);
 	void FinalSet(int32 Phase);
 	void ToastBell();
 	void EndRaid();
@@ -682,6 +696,10 @@ private:
 	/** Final testi: -SofraService=5 kosusunda maske once bilerek alinmaz (reddetme yolu), sonra alinir. */
 	bool bTestRefuse = false;
 	int32 TestFinalSeen = 0;
+	/** Karanlik tur testi: 1 kamera kaldirildi, 2 karanlik goruntulendi, 3 baskin goruntulendi, 4 bitti. */
+	int32 TestDark = 0;
+	float TestDarkTime = 0.f;
+	int32 TestDarkGuests = 0;
 	float HandDemoCaughtAt = 0.f;
 	float TestStepTime = 0.f;
 };

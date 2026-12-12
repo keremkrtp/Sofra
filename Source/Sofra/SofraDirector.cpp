@@ -345,6 +345,8 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	{
 		TickMasked(DeltaSeconds);
 	}
+	// Baskinin mum kismasindan sonra: karanlik turda butun mumlar kisik kalir.
+	TickDark(DeltaSeconds);
 }
 
 int32 ASofraDirector::GetCandlesLeft() const
@@ -415,6 +417,13 @@ void ASofraDirector::StartService(bool bRelight)
 	Liar.Reset();
 	LiarPhase = 0;
 	LiarCaughtAt = 0.f;
+	// Karanlik tur: her servis basinda sifirlanir (yanip bastan baslayan servis 5'te yeniden gelir).
+	if (DarkPhase != 0) { ResetCandleDim(); }
+	DarkPhase = 0;
+	DarkClock = 0.f;
+	DarkLevel = 1.f;
+	bDarkDone = false;
+	bDarkRaid = false;
 	// Final durumu: maske gizli, muzik eski sesinde.
 	FinalPhase = 0;
 	MaskOn = 0.f;
@@ -903,8 +912,8 @@ bool ASofraDirector::CanSwapNow() const
 		return false;
 	}
 	const bool bSecondOfGoblet = Service == ESofraService::Goblet && SwapsLeft == 1;
-	// Servis 5'in ikincisi kadeh dokuldukten sonra gelir.
-	if (bSecondOfGoblet && !bDutyDone)
+	// Servis 5'in ikincisi kadeh dokuldukten ve karanlik tur bittikten sonra gelir.
+	if (bSecondOfGoblet && (!bDutyDone || !bDarkDone))
 	{
 		return false;
 	}
@@ -1107,6 +1116,66 @@ void ASofraDirector::TickFinal(float DeltaSeconds)
 		return;
 	}
 	TickFinalEnd(DeltaSeconds);
+}
+
+// Karanlik tur: mumlar neredeyse soner, sofra siluet kalir. Kurallar gecerli. Karanlikta bir baskin olur:
+// oyuncu onu ayak sesinden, kalp atisindan ve egilen misafirlerin siluetinden anlar. Isik donunce bir sandalye daha bos.
+void ASofraDirector::TickDark(float DeltaSeconds)
+{
+	if (DarkPhase == 0) { return; }
+	DarkClock += DeltaSeconds;
+	const float Now = GetWorld()->GetTimeSeconds();
+	float TableDim = 1.f;
+	if (DarkPhase == 1)
+	{
+		// Haberci: ruzgar girmis gibi alevler 1,5 sn titrer.
+		TableDim = 0.62f + 0.3f * FMath::Sin(Now * 23.f) * FMath::Sin(Now * 9.1f);
+		if (DarkClock >= 1.5f)
+		{
+			DarkPhase = 2;
+			DarkClock = 0.f;
+			bDarkRaid = false;
+			if (SnuffSound) { UGameplayStatics::PlaySound2D(this, SnuffSound, 1.f, 0.8f); }
+			UE_LOG(LogSofra, Log, TEXT("Karanlik tur basladi: mumlar kisildi (isik %%%.0f), en az %.0f sn."), DarkLight * 100.f, DarkMin);
+		}
+	}
+	else if (DarkPhase == 2)
+	{
+		DarkLevel = FMath::FInterpConstantTo(DarkLevel, DarkLight, DeltaSeconds, 2.4f);
+		TableDim = DarkLevel;
+		if (!bDarkRaid && DarkClock >= DarkRaidAfter && !bRaid && !bInViolation && !bFailed && !bServiceDone)
+		{
+			// Bu baskinda da bir misafir goturulur (servisin ilk baskinindan ayri).
+			bDarkRaid = true;
+			TakenInService.Remove(static_cast<int32>(Service));
+			UE_LOG(LogSofra, Log, TEXT("Karanlik tur: baskin (karanlik basladiktan %.1f sn sonra)."), DarkClock);
+			RaidOmen();
+		}
+		if (bDarkRaid && !bRaid && !GetWorldTimerManager().IsTimerActive(MaskedTimer) && DarkClock >= DarkMin)
+		{
+			DarkPhase = 3;
+			DarkClock = 0.f;
+			UE_LOG(LogSofra, Log, TEXT("Karanlik tur bitti: mumlar yeniden yaniyor, sofrada %d misafir."), Guests.Num());
+		}
+	}
+	else
+	{
+		DarkLevel = FMath::FInterpConstantTo(DarkLevel, 1.f, DeltaSeconds, 1.1f);
+		TableDim = DarkLevel;
+		if (DarkLevel >= 0.999f)
+		{
+			DarkPhase = 0;
+			DarkLevel = 1.f;
+			bDarkDone = true;
+			ResetCandleDim();
+			return;
+		}
+	}
+	// Can mumlari yanik kalir ama onlar da kisik.
+	for (ASofraCandle* Candle : Candles)
+	{
+		if (Candle) { Candle->SetDim(Candle->bLifeCandle ? FMath::Min(1.f, TableDim * 2.2f) : TableDim); }
+	}
 }
 
 void ASofraDirector::TickFinalEnd(float DeltaSeconds)
@@ -2666,6 +2735,7 @@ void ASofraDirector::DutyDone()
 {
 	// Servisin ozel isi dogru yapildi: onay; yemek surer, servis yasli bitirince kapanir.
 	bDutyDone = true;
+	DutyDoneAt = GetWorld()->GetTimeSeconds();
 	GetWorldTimerManager().ClearTimer(DutyTimer);
 	if (RightSound)
 	{
@@ -2997,11 +3067,23 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 		// Oyuncunun tabaginda iki lokma kalmadiysa cift can artik gelmez (adil degil).
 		if (SwapsLeft > 0 && HasFlag(Flag_ElderDrank) && BitesLeft < 2) { SwapsLeft = 0; }
 		// Yasli, bekleyen cift can calmadan ve son cift candan 11 sn gecmeden tabagini bitirmez.
-		const bool bSwapHolds = SwapsLeft > 0 || GetWorld()->GetTimeSeconds() - SwapAt < 11.f;
+		// Servis 5'te karanlik tur da bitmis olmali.
+		const bool bDarkHolds = Service == ESofraService::Goblet && !bDarkDone && Masked != nullptr;
+		const bool bSwapHolds = bDarkHolds || SwapsLeft > 0 || GetWorld()->GetTimeSeconds() - SwapAt < 11.f;
 		if (MealClock >= MealLengthNow() && !bRaidPending && !bSwapHolds) { ElderFinished(); }
 	}
-	// Servis 5'in ikinci cift cani: kadeh dokuldukten 2-5 sn sonra.
-	if (Service == ESofraService::Goblet && SwapsLeft == 1 && bDutyDone && NextSwapClock > 1.e8f)
+	// Karanlik tur: kadeh dokuldukten 2 sn sonra, ilk baskin bittiyse ve sofra sakinse baslar.
+	const float WorldNow = GetWorld()->GetTimeSeconds();
+	if (Service == ESofraService::Goblet && bDutyDone && !bDarkDone && DarkPhase == 0 && Masked && !bRaid && !bRaidPending && !bInViolation
+		&& !bFailed && !bServiceDone && LiarPhase == 0 && !Held.IsValid() && WorldNow - DutyDoneAt > 2.f && WorldNow - SwapAt > SwapGrace + 2.f)
+	{
+		DarkPhase = 1;
+		DarkClock = 0.f;
+		if (SnuffSound) { UGameplayStatics::PlaySound2D(this, SnuffSound, 0.9f, 0.55f); }
+		UE_LOG(LogSofra, Log, TEXT("Karanlik tur habercisi: alevler titriyor."));
+	}
+	// Servis 5'in ikinci cift cani: karanlik turdan 2-5 sn sonra.
+	if (Service == ESofraService::Goblet && SwapsLeft == 1 && bDutyDone && bDarkDone && NextSwapClock > 1.e8f)
 	{
 		NextSwapClock = MealClock + Rng.FRandRange(2.f, 5.f) * MealScale;
 	}
@@ -3380,6 +3462,44 @@ void ASofraDirector::TickFlowTest()
 		}
 		return;
 	}
+	// Karanlik tur: karanlik coktugunde sofraya bakilir (siluet), baskinda bas egik goruntu, sonunda sayim.
+	if (DarkPhase == 2 && !bRaid && TestDark == 0 && DarkClock > 1.3f && PC)
+	{
+		SetHoldInput(false, false); SetHoldInput(false, true);
+		PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f));
+		TestDark = 1; TestDarkTime = Now; TestDarkGuests = Guests.Num();
+		return;
+	}
+	if (TestDark == 1)
+	{
+		if (Now - TestDarkTime > 0.35f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST karanlik: isik=%.2f (0.06 olmali), baskin basladi=%d (0 olmali), sofrada %d misafir"), DarkLevel, bRaid ? 1 : 0, Guests.Num());
+			TestShot(TEXT("f11d_karanlik_siluet.png"));
+			TestDark = 2;
+		}
+		return;
+	}
+	if (TestDark == 2 && bRaid && DarkPhase == 2 && Masked && Masked->IsWalking() && TakePhase >= 1 && PC)
+	{
+		// Bas egikken ne goruluyor: kamera baskin blogunda egik kalir.
+		UE_LOG(LogSofra, Log, TEXT("TEST karanlik baskin: isik=%.2f, bas egik, ihlal=%d (0 olmali)"), DarkLevel, bInViolation ? 1 : 0);
+		TestShot(TEXT("f11e_karanlik_baskin.png"));
+		TestDark = 3;
+	}
+	if (TestDark == 3 && bDarkDone)
+	{
+		UE_LOG(LogSofra, Log, TEXT("TEST karanlik bitti: sofrada %d misafir (karanliktan once %d, bir eksik olmali), kalan can %d"), Guests.Num(), TestDarkGuests, GetCandlesLeft());
+		SetHoldInput(false, false); SetHoldInput(false, true);
+		if (PC) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); }
+		TestDark = 4; TestDarkTime = Now;
+		return;
+	}
+	if (TestDark == 4)
+	{
+		if (Now - TestDarkTime > 0.35f) { TestShot(TEXT("f11f_karanlik_sonrasi.png")); TestDark = 5; }
+		return;
+	}
 	// Rastgele baskin (servis 4-5): elleri birak, basini eg, bekle.
 	if (bRaid && Service != ESofraService::Masked)
 	{
@@ -3719,7 +3839,8 @@ void ASofraDirector::TickFlowTest()
 		if (Service == ESofraService::Goblet)
 		{
 			// Kadeh dokuldu: kalan lokmalari bitir.
-			if (bDutyDone && !bServiceDone && InStep > 2.5f) { EatAll(TEXT("f11b_son_lokma.png"), false); }
+			// Son iki lokma karanlik turdan ve ikinci cift candan sonraya saklanir (yeni elle yenir).
+			if (bDutyDone && !bServiceDone && InStep > 2.5f && SwapsLeft == 0) { EatAll(TEXT("f11b_son_lokma.png"), false); }
 			break;
 		}
 		if (Service == ESofraService::Done && PC) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); Next(); }
