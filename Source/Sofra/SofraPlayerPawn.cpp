@@ -13,11 +13,28 @@
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Misc/CommandLine.h"
+#include "UnrealClient.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
 	const float ReachDuration = 0.42f;
+
+	// Yonetmenle ayni ada ("LogSofra") yazar; ayri kimlik, unity derlemede cakismasin diye.
+	static struct FLogCategorySofraInput : public FLogCategory<ELogVerbosity::Log, ELogVerbosity::All>
+	{
+		FLogCategorySofraInput() : FLogCategory(TEXT("LogSofra")) {}
+	} LogSofraInput;
+
+	// -SofraInputLog: gercek girdi testi icin tus/odak olaylari loga yazilir.
+	bool InputLogOn()
+	{
+		static const bool bOn = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
+		return bOn;
+	}
 }
 
 ASofraPlayerPawn::ASofraPlayerPawn()
@@ -217,6 +234,7 @@ void ASofraPlayerPawn::OnInteract(const FInputActionValue& Value)
 			D->SkipIntro();
 			return;
 		}
+		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sol tus basildi (sag el), odak=%s"), Focus.IsValid() ? *Focus->ItemId.ToString() : TEXT("yok")); }
 		// Yemek basili tutarak yenir (yonetmen her karede bakar); diger nesneler tek tikla.
 		D->SetHoldInput(true, false);
 		D->PlayerInteract(Focus.Get());
@@ -227,6 +245,7 @@ void ASofraPlayerPawn::OnInteractReleased(const FInputActionValue& Value)
 {
 	if (ASofraDirector* D = GetDirector())
 	{
+		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sol tus birakildi")); }
 		D->SetHoldInput(false, false);
 	}
 }
@@ -241,6 +260,7 @@ void ASofraPlayerPawn::OnInteractLeft(const FInputActionValue& Value)
 			D->SkipIntro();
 			return;
 		}
+		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sag tus basildi (sol el), odak=%s"), Focus.IsValid() ? *Focus->ItemId.ToString() : TEXT("yok")); }
 		D->SetHoldInput(true, true);
 		D->PlayerInteract(Focus.Get());
 	}
@@ -250,6 +270,7 @@ void ASofraPlayerPawn::OnInteractLeftReleased(const FInputActionValue& Value)
 {
 	if (ASofraDirector* D = GetDirector())
 	{
+		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI sag tus birakildi")); }
 		D->SetHoldInput(false, true);
 	}
 }
@@ -516,6 +537,7 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 		{
 			if (PC->WasInputKeyJustPressed(Jump.Key))
 			{
+				if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI klavye tusu: %s"), *Jump.Key.ToString()); }
 				if (ASofraDirector* D = GetDirector())
 				{
 					if (Jump.bJump) { D->JumpToService(Jump.Value); }
@@ -525,6 +547,26 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 		}
 	}
 
+	if (InputLogOn() && GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	{
+		// Pencere odagi ve fare yakalama durumu degistikce loga yazilir (alt-tab sonrasi girdi geri geliyor mu).
+		static int32 LastState = -1;
+		const FViewport* View = GEngine->GameViewport->Viewport;
+		const int32 State = (View->HasFocus() ? 1 : 0) | (View->HasMouseCapture() ? 2 : 0);
+		if (State != LastState)
+		{
+			LastState = State;
+			UE_LOG(LogSofraInput, Log, TEXT("GIRDI pencere: odak=%d fare yakalandi=%d"), State & 1, (State >> 1) & 1);
+		}
+		// Bakis degistikce (en cok saniyede iki kez) yazilir: fare hareketi oyuna ulasiyor mu.
+		static float LastYaw = 0.f, LastPitch = 0.f, LastLookLog = -10.f;
+		const float Now = GetWorld()->GetRealTimeSeconds();
+		if (Now - LastLookLog > 0.5f && (FMath::Abs(LookYaw - LastYaw) > 0.5f || FMath::Abs(LookPitch - LastPitch) > 0.5f))
+		{
+			LastYaw = LookYaw; LastPitch = LookPitch; LastLookLog = Now;
+			UE_LOG(LogSofraInput, Log, TEXT("GIRDI bakis: yaw %.1f pitch %.1f"), LookYaw, LookPitch);
+		}
+	}
 	TickLook(DeltaSeconds);
 	TickHand(DeltaSeconds);
 
@@ -548,6 +590,7 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 			NewFocus->SetHighlighted(true);
 		}
 		Focus = NewFocus;
+		if (InputLogOn()) { UE_LOG(LogSofraInput, Log, TEXT("GIRDI odak: %s (bakis yaw %.1f pitch %.1f)"), NewFocus ? *NewFocus->ItemId.ToString() : TEXT("yok"), LookYaw, LookPitch); }
 		if (ASofraDirector* D = GetDirector())
 		{
 			D->ReportFocus(NewFocus);

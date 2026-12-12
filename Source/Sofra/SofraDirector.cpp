@@ -233,6 +233,7 @@ void ASofraDirector::BeginPlay()
 
 	const bool bShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraShot"));
 	const bool bFlowTest = FParse::Param(FCommandLine::Get(), TEXT("SofraFlow"));
+	bInputLog = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
 	if (bShotTest)
 	{
 		// Test boyunca can calmasin ki ihlal ve yanma denenebilsin.
@@ -2534,6 +2535,7 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 			bBiteLeft = bHoldInput[1] && !bHoldInput[0];
 			BitePhase = 1;
 			BiteTime = 0.f;
+			if (bInputLog) { UE_LOG(LogSofra, Log, TEXT("GIRDI lokma basladi (%s el uzaniyor), tabakta %d/%d"), bBiteLeft ? TEXT("sol") : TEXT("sag"), BitesLeft, BitesTotal); }
 		}
 	}
 	else if (BitePhase == 3)

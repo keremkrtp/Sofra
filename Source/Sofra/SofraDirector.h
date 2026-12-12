@@ -611,6 +611,8 @@ private:
 	int32 TestTake = 0;
 	float TestTakeTime = 0.f;
 	int32 TestRaidShot = -1;
+	/** -SofraInputLog: gercek girdi testi icin lokma/girdi olaylari loga yazilir. */
+	bool bInputLog = false;
 	float HandDemoCaughtAt = 0.f;
 	float TestStepTime = 0.f;
 };
