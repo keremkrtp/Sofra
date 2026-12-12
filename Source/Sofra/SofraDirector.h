@@ -158,14 +158,14 @@ public:
 	int32 WaveCount = 6;
 	/** Dalgada bir misafirden digerine gecen sure: ilk / son dalga (sn). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
-	float WaveStepFirst = 0.55f;
+	float WaveStepFirst = 0.7f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
-	float WaveStepLast = 0.32f;
+	float WaveStepLast = 0.45f;
 	/** Oyuncunun sirasindaki pencere (+/- sn): ilk / son dalga. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
-	float WaveWindowFirst = 0.30f;
+	float WaveWindowFirst = 2.5f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
-	float WaveWindowLast = 0.20f;
+	float WaveWindowLast = 1.0f;
 	/** Bu dalgadan (0'dan) itibaren dalga yari olasilikla ters yonden gelir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
 	int32 WaveReverseFrom = 3;
@@ -720,6 +720,18 @@ private:
 	// Otomatik testler (-SofraShot, -SofraFlow, -SofraPauseShot, -SofraTitleShot).
 	void RunShotTest();
 	void TickFlowTest();
+	/** -SofraHuman=<mod>: insan olcutu test oyunculari (acemi, pasif, spam; corbada acemi_corba, durgun). */
+	void TickHumanTest();
+	int32 HumanMode = 0;
+	bool bHumanHeld = false;
+	bool bHumanEarlyDone = false;
+	bool bHumanBurned = false;
+	int32 HumanClicks = 0;
+	int32 HumanFaults = 0;
+	float HumanReactAt = -1.f;
+	float HumanNextTap = 0.f;
+	/** Son erken-tik cezasinin dalgasi (ardindan bir dalga yalniz itilir). */
+	int32 WaveEarlyFaultK = -10;
 	void TickPauseShotTest();
 	void TickTitleShotTest();
 	void TestShot(const TCHAR* Name);
@@ -936,6 +948,24 @@ private:
 	bool bWaveTaken = false;
 	/** Ust uste kacirilan sira (tiklamadan izleyen oyuncu hemen cezalanmaz). */
 	int32 WaveMisses = 0;
+	/** Dalga saati (sira oyuncuda iken durur: dalga oyuncuyu bekler). */
+	float WaveTime = 0.f;
+	bool bWaveWait = false;
+	float WaveWaitT = 0.f;
+	/** Bu dalga 'once izle' turu mu (yalniz oyunun ilk dalgasi). */
+	bool bWaveDemoNow = false;
+	/** Oyuncu bu oyunda ilk lokmasini aldi mi (oncesinde erken tik can goturmez). */
+	bool bWaveFirstBite = false;
+	/** Ekmegi oyuncuya uzatan komsu. */
+	TWeakObjectPtr<ASofraGuest> WaveOfferer;
+	bool bWaveOfferRight = false;
+	/** Erken tikta el aninda uzanir, komsu iter: bu zamana kadar el uzanik. */
+	float HandPokeUntil = -1.f;
+	bool bHandPokeLeft = false;
+	void WaveOffer(bool bOn);
+	void WavePoke(bool bLeft);
+	/** Ekmek: sira oyuncuda mi (halka/parlama yalniz o zaman). */
+	bool IsWaveTurn() const { return bWaveOn && (bWaveWait || WaveLastJ == WavePlayerJ - 1) && !bWaveTaken; }
 	double HandSuccessTime = -100.0;
 	/** El isi saati (kare basina en cok 0.05 sn ilerler). */
 	float WorkClock = 0.f;
