@@ -357,6 +357,7 @@ public:
 	float GetControlsHintAlpha() const { return ControlsHintAlpha; }
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -570,6 +571,7 @@ private:
 	void LoadSettings();
 	void SaveSettings() const;
 	void ApplySettings();
+	void OnAppActivationChanged(const bool bIsActive);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ASofraGuest>> Guests;
@@ -737,4 +739,5 @@ private:
 	bool bControlsHintActive = false;
 	float ControlsHintElapsed = 0.f;
 	float ControlsHintAlpha = 0.f;
+	FDelegateHandle AppActivationHandle;
 };

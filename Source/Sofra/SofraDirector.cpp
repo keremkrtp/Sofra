@@ -12,9 +12,11 @@
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -241,6 +243,15 @@ void ASofraDirector::BeginPlay()
 	const bool bShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraShot"));
 	const bool bFlowTest = FParse::Param(FCommandLine::Get(), TEXT("SofraFlow"));
 	bInputLog = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
+	const bool bNoAutoPause = FApp::IsUnattended()
+		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
+		|| bShotTest || bFlowTest
+		|| FParse::Param(FCommandLine::Get(), TEXT("SofraPauseShot"));
+	if (!bNoAutoPause && FSlateApplication::IsInitialized())
+	{
+		AppActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ASofraDirector::OnAppActivationChanged);
+	}
 	if (bShotTest)
 	{
 		// Test boyunca can calmasin ki ihlal ve yanma denenebilsin.
@@ -838,6 +849,26 @@ void ASofraDirector::RestartFromOpening()
 	ShowCard(TEXT("acilis"), TEXT("SOFRA"), TEXT("Davetlisin. Kimse sana kurallar\u0131 s\u00F6ylemeyecek. Onlara bak."), IntroTime);
 	GetWorldTimerManager().SetTimer(IntroTimer, this, &ASofraDirector::EndIntro, IntroTime, false);
 	UE_LOG(LogSofra, Log, TEXT("Duraklat: bastan baslandi"));
+}
+
+void ASofraDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (AppActivationHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(AppActivationHandle);
+		AppActivationHandle.Reset();
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void ASofraDirector::OnAppActivationChanged(const bool bIsActive)
+{
+	// Alt-tab ile pencere odagi gidince otomatik duraklat; odak donunce oyuncu DEVAM diyene kadar duraklatilmis kalir.
+	if (!bIsActive && !bPaused)
+	{
+		UE_LOG(LogSofra, Log, TEXT("Duraklat: pencere odagi kaybedildi"));
+		SetPaused(true);
+	}
 }
 
 void ASofraDirector::JumpToService(ESofraService NewService)
