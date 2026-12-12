@@ -25,6 +25,10 @@ private:
 
 	/** Kart yazisi: ekranin ortasina hizali tek satir. CenterY ekran yuksekligine oran (0-1). */
 	void DrawCardLine(const FString& Text, float CenterY, int32 PointSize, const FLinearColor& Color);
+	/** Hizali Slate yazisi (Align: -1 sol, 0 orta, 1 sag). Duraklatma menusu ve kontrol satiri icin. */
+	void DrawMenuText(const FString& Text, float X, float CenterY, int32 PointSize, const FLinearColor& Color, int32 Align = 0, bool bBold = true, bool bShadow = false);
+	/** Duraklatma ekrani: karartma, ayar satirlari ve kontrol satiri. */
+	void DrawPauseMenu(const ASofraDirector* D);
 
 	/** Kenarlara dogru opaklasan beyaz doku; renklendirilip ekrana gerilir. */
 	UPROPERTY(Transient)

@@ -4,6 +4,7 @@
 #include "SofraInteractable.h"
 #include "SofraMasked.h"
 #include "SofraPlayerPawn.h"
+#include "AudioDevice.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "EngineUtils.h"
@@ -12,6 +13,7 @@
 #include "Components/PointLightComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -101,6 +103,7 @@ namespace
 ASofraDirector::ASofraDirector()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bTickEvenWhenPaused = true;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 
 	SeatTransform = FTransform(FRotator::ZeroRotator, FVector(-225.f, 0.f, 118.f));
@@ -223,6 +226,7 @@ void ASofraDirector::BeginPlay()
 	{
 		Pawn->SitAt(PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform);
 	}
+	ApplySettings();
 	if (Masked)
 	{
 		// Maskelinin eli oyuncunun tabaginin soluna konar.
@@ -293,6 +297,10 @@ void ASofraDirector::BeginPlay()
 void ASofraDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bPaused || UGameplayStatics::IsGamePaused(this))
+	{
+		return;
+	}
 	TickMoves(DeltaSeconds);
 	TickHands();
 	TickMeal(DeltaSeconds);
@@ -600,12 +608,158 @@ void ASofraDirector::EndIntro()
 
 void ASofraDirector::SkipIntro()
 {
+	// Duraklatma acikken ya da yeni kapandiginda ayni tus karti gecirmesin.
+	if (bPaused || GetWorld()->GetRealTimeSeconds() - UnpausedRealTime < 0.2f)
+	{
+		return;
+	}
 	// Acilista basili kalan tus ya da odak tiklamasi karti hemen gecirmesin.
 	if (bIntro && GetWorld()->GetTimeSeconds() - IntroStart > 0.5f)
 	{
 		UE_LOG(LogSofra, Log, TEXT("Acilis karti tusla gecildi."));
 		EndIntro();
 	}
+}
+
+void ASofraDirector::ApplySettings()
+{
+	if (ASofraPlayerPawn* Pawn = GetPawn())
+	{
+		Pawn->SetMouseSpeedScale(GetMouseSpeed());
+		Pawn->bInvertY = bInvertYSetting;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		if (FAudioDeviceHandle AudioDevice = World->GetAudioDevice())
+		{
+			AudioDevice->SetTransientPrimaryVolume(VolumePercent / 100.f);
+		}
+	}
+}
+
+void ASofraDirector::SetPaused(bool bNewPaused)
+{
+	if (bPaused == bNewPaused)
+	{
+		return;
+	}
+	bPaused = bNewPaused;
+	if (bPaused)
+	{
+		PauseSelection = 0;
+		bHoldInput[0] = bHoldInput[1] = false;
+		bPausedMusic = MusicComponent && MusicComponent->IsPlaying();
+		if (bPausedMusic) { MusicComponent->SetPaused(true); }
+		bPausedHeart = HeartComponent && HeartComponent->IsPlaying();
+		if (bPausedHeart) { HeartComponent->SetPaused(true); }
+		UGameplayStatics::SetGamePaused(this, true);
+		UE_LOG(LogSofra, Log, TEXT("Duraklat: acildi"));
+	}
+	else
+	{
+		UnpausedRealTime = GetWorld()->GetRealTimeSeconds();
+		UGameplayStatics::SetGamePaused(this, false);
+		if (bPausedMusic && MusicComponent) { MusicComponent->SetPaused(false); }
+		if (bPausedHeart && HeartComponent) { HeartComponent->SetPaused(false); }
+		bPausedMusic = false;
+		bPausedHeart = false;
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			PC->SetInputMode(FInputModeGameOnly());
+			PC->bShowMouseCursor = false;
+		}
+		UE_LOG(LogSofra, Log, TEXT("Duraklat: kapandi"));
+	}
+}
+
+void ASofraDirector::TogglePause()
+{
+	SetPaused(!bPaused);
+}
+
+void ASofraDirector::PauseMenuMove(int32 Delta)
+{
+	if (!bPaused || Delta == 0)
+	{
+		return;
+	}
+	constexpr int32 RowCount = 6;
+	PauseSelection = (PauseSelection + (Delta % RowCount) + RowCount) % RowCount;
+}
+
+void ASofraDirector::PauseMenuAdjust(int32 Delta)
+{
+	if (!bPaused || Delta == 0)
+	{
+		return;
+	}
+	if (PauseSelection == 1)
+	{
+		MouseSpeedTenths = FMath::Clamp(MouseSpeedTenths + (Delta > 0 ? 1 : -1), 3, 25);
+		ApplySettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: fare hizi=%.1f"), GetMouseSpeed());
+	}
+	else if (PauseSelection == 2)
+	{
+		VolumePercent = FMath::Clamp(VolumePercent + (Delta > 0 ? 10 : -10), 0, 100);
+		ApplySettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: ses=%d"), VolumePercent);
+	}
+	else if (PauseSelection == 3)
+	{
+		bInvertYSetting = !bInvertYSetting;
+		ApplySettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: y ekseni=%s"), bInvertYSetting ? TEXT("ters") : TEXT("normal"));
+	}
+}
+
+void ASofraDirector::PauseMenuSelect()
+{
+	if (!bPaused)
+	{
+		return;
+	}
+	switch (PauseSelection)
+	{
+	case 0:
+		SetPaused(false);
+		break;
+	case 3:
+		PauseMenuAdjust(1);
+		break;
+	case 4:
+		RestartFromOpening();
+		break;
+	case 5:
+		UE_LOG(LogSofra, Log, TEXT("Duraklat: cikis"));
+		UKismetSystemLibrary::QuitGame(this, UGameplayStatics::GetPlayerController(this, 0), EQuitPreference::Quit, false);
+		break;
+	default:
+		break;
+	}
+}
+
+void ASofraDirector::RestartFromOpening()
+{
+	SetPaused(false);
+	bIntro = false;
+	GetWorldTimerManager().ClearTimer(IntroTimer);
+	FinishTake();
+	RestoreTaken();
+	Marked.Reset();
+	LiarInService.Reset();
+	bSwapTaught = false;
+	Service = ESofraService::Bread;
+	if (ASofraPlayerPawn* Pawn = GetPawn())
+	{
+		Pawn->SitAt(PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform);
+	}
+	StartService(true);
+	bIntro = true;
+	IntroStart = GetWorld()->GetTimeSeconds();
+	ShowCard(TEXT("acilis"), TEXT("SOFRA"), TEXT("Davetlisin. Kimse sana kurallar\u0131 s\u00F6ylemeyecek. Onlara bak."), IntroTime);
+	GetWorldTimerManager().SetTimer(IntroTimer, this, &ASofraDirector::EndIntro, IntroTime, false);
+	UE_LOG(LogSofra, Log, TEXT("Duraklat: bastan baslandi"));
 }
 
 void ASofraDirector::JumpToService(ESofraService NewService)

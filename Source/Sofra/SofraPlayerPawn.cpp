@@ -17,6 +17,7 @@
 #include "InputMappingContext.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "UnrealClient.h"
 #include "UObject/ConstructorHelpers.h"
@@ -236,9 +237,29 @@ void ASofraPlayerPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		Input->BindAction(InteractLeftAction, ETriggerEvent::Completed, this, &ASofraPlayerPawn::OnInteractLeftReleased);
 		Input->BindAction(InteractLeftAction, ETriggerEvent::Canceled, this, &ASofraPlayerPawn::OnInteractLeftReleased);
 	}
-	// Herhangi bir tus: acilis kartini gecer. Tusu tuketmez ki diger baglamalar calissin.
+	// Duraklatma ve menu tuslari: oyun duraklatilinca da okunur (bExecuteWhenPaused).
 	if (PlayerInputComponent)
 	{
+		auto BindMenu = [this, PlayerInputComponent](FKey Key, void (ASofraPlayerPawn::*Func)(), bool bConsume)
+		{
+			FInputKeyBinding& Binding = PlayerInputComponent->BindKey(Key, IE_Pressed, this, Func);
+			Binding.bExecuteWhenPaused = true;
+			Binding.bConsumeInput = bConsume;
+		};
+		BindMenu(EKeys::Escape, &ASofraPlayerPawn::OnPauseToggle, true);
+		BindMenu(EKeys::P, &ASofraPlayerPawn::OnPauseToggle, true);
+		BindMenu(EKeys::W, &ASofraPlayerPawn::OnMenuUp, false);
+		BindMenu(EKeys::Up, &ASofraPlayerPawn::OnMenuUp, false);
+		BindMenu(EKeys::S, &ASofraPlayerPawn::OnMenuDown, false);
+		BindMenu(EKeys::Down, &ASofraPlayerPawn::OnMenuDown, false);
+		BindMenu(EKeys::A, &ASofraPlayerPawn::OnMenuLeft, false);
+		BindMenu(EKeys::Left, &ASofraPlayerPawn::OnMenuLeft, false);
+		BindMenu(EKeys::D, &ASofraPlayerPawn::OnMenuRight, false);
+		BindMenu(EKeys::Right, &ASofraPlayerPawn::OnMenuRight, false);
+		BindMenu(EKeys::Enter, &ASofraPlayerPawn::OnMenuSelect, false);
+		BindMenu(EKeys::SpaceBar, &ASofraPlayerPawn::OnMenuSelect, false);
+
+		// Herhangi bir tus: acilis kartini gecer. Tusu tuketmez ki diger baglamalar calissin.
 		FInputKeyBinding& AnyKeyBinding = PlayerInputComponent->BindKey(EKeys::AnyKey, IE_Pressed, this, &ASofraPlayerPawn::OnAnyKey);
 		AnyKeyBinding.bConsumeInput = false;
 	}
@@ -301,6 +322,10 @@ void ASofraPlayerPawn::SyncLook()
 
 void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 {
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		return;
+	}
 	const FVector2D Axis = Value.Get<FVector2D>();
 	if (FocusLeft > 0.f)
 	{
@@ -317,13 +342,18 @@ void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 		}
 	}
 	// Fare hedefi cevirir; yumusatma kapaliysa (LookSmoothing 0) kamera ayni karede oraya gecer.
-	TargetYaw = FMath::Clamp(TargetYaw + Axis.X * LookSensitivity, -MaxYaw, MaxYaw);
-	const float PitchDelta = Axis.Y * LookSensitivity * (bInvertY ? -1.f : 1.f);
+	const float Sens = LookSensitivity * MouseSpeedScale;
+	TargetYaw = FMath::Clamp(TargetYaw + Axis.X * Sens, -MaxYaw, MaxYaw);
+	const float PitchDelta = Axis.Y * Sens * (bInvertY ? -1.f : 1.f);
 	TargetPitch = FMath::Clamp(TargetPitch + PitchDelta, MinPitch, MaxPitch);
 }
 
 void ASofraPlayerPawn::OnInteract(const FInputActionValue& Value)
 {
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		return;
+	}
 	// Odak bos olsa da bildirilir: elde tutulan nesne (tuzluk, kadeh) bakis yonune gore kullanilir.
 	if (ASofraDirector* D = GetDirector())
 	{
@@ -351,6 +381,10 @@ void ASofraPlayerPawn::OnInteractReleased(const FInputActionValue& Value)
 
 void ASofraPlayerPawn::OnInteractLeft(const FInputActionValue& Value)
 {
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		return;
+	}
 	// Sag fare tusu: sol el. Ayni yol, el bilgisi yonetmene gider.
 	if (ASofraDirector* D = GetDirector())
 	{
@@ -395,10 +429,69 @@ void ASofraPlayerPawn::SetMorselColor(const FLinearColor& Color)
 
 void ASofraPlayerPawn::OnAnyKey()
 {
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		return;
+	}
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::P))
+		{
+			return;
+		}
+	}
 	// Herhangi bir tus ya da fare tusu acilis kartini gecer.
 	if (ASofraDirector* D = GetDirector())
 	{
 		D->SkipIntro();
+	}
+}
+
+void ASofraPlayerPawn::OnPauseToggle()
+{
+	if (ASofraDirector* D = GetDirector())
+	{
+		D->TogglePause();
+	}
+}
+
+void ASofraPlayerPawn::OnMenuUp()
+{
+	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	{
+		D->PauseMenuMove(-1);
+	}
+}
+
+void ASofraPlayerPawn::OnMenuDown()
+{
+	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	{
+		D->PauseMenuMove(1);
+	}
+}
+
+void ASofraPlayerPawn::OnMenuLeft()
+{
+	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	{
+		D->PauseMenuAdjust(-1);
+	}
+}
+
+void ASofraPlayerPawn::OnMenuRight()
+{
+	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	{
+		D->PauseMenuAdjust(1);
+	}
+}
+
+void ASofraPlayerPawn::OnMenuSelect()
+{
+	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	{
+		D->PauseMenuSelect();
 	}
 }
 

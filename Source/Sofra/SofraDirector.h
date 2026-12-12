@@ -341,6 +341,19 @@ public:
 	/** Su an tiklamak bir sey yapar mi (nisangah halka olur). */
 	bool WantsRing(const ASofraInteractable* Focus) const;
 
+	// Duraklatma menusu ve ayarlar.
+	bool IsPaused() const { return bPaused; }
+	void SetPaused(bool bNewPaused);
+	void TogglePause();
+	int32 GetPauseSelection() const { return PauseSelection; }
+	void PauseMenuMove(int32 Delta);
+	void PauseMenuAdjust(int32 Delta);
+	void PauseMenuSelect();
+	float GetMouseSpeed() const { return MouseSpeedTenths * 0.1f; }
+	int32 GetVolumePercent() const { return VolumePercent; }
+	bool GetInvertY() const { return bInvertYSetting; }
+	void RestartFromOpening();
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -551,6 +564,7 @@ private:
 	void RunShotTest();
 	void TickFlowTest();
 	void TestShot(const TCHAR* Name);
+	void ApplySettings();
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ASofraGuest>> Guests;
@@ -702,4 +716,14 @@ private:
 	int32 TestDarkGuests = 0;
 	float HandDemoCaughtAt = 0.f;
 	float TestStepTime = 0.f;
+
+	// Duraklatma menusu ve ayar durumu.
+	bool bPaused = false;
+	bool bPausedMusic = false;
+	bool bPausedHeart = false;
+	int32 PauseSelection = 0;
+	int32 MouseSpeedTenths = 10;
+	int32 VolumePercent = 100;
+	bool bInvertYSetting = false;
+	float UnpausedRealTime = -10.f;
 };

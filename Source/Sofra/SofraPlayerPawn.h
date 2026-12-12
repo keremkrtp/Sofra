@@ -55,6 +55,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	bool bInvertY = false;
 
+	/** Duraklatma menusundeki fare hizi carpani (0.3 - 2.5). */
+	void SetMouseSpeedScale(float InScale) { MouseSpeedScale = FMath::Clamp(InScale, 0.3f, 2.5f); }
+	float GetMouseSpeedScale() const { return MouseSpeedScale; }
+
 	/** Oturus yonune gore saga sola en fazla kac derece bakilabilir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	float MaxYaw = 105.f;
@@ -172,6 +176,12 @@ private:
 	void OnInteractLeft(const FInputActionValue& Value);
 	void OnInteractLeftReleased(const FInputActionValue& Value);
 	void OnAnyKey();
+	void OnPauseToggle();
+	void OnMenuUp();
+	void OnMenuDown();
+	void OnMenuLeft();
+	void OnMenuRight();
+	void OnMenuSelect();
 	ASofraDirector* GetDirector();
 
 	UPROPERTY(Transient)
@@ -194,6 +204,7 @@ private:
 	float BaseYaw = 0.f;
 	float LookYaw = 0.f;
 	float LookPitch = -8.f;
+	float MouseSpeedScale = 1.f;
 
 	FVector HandLocation = FVector::ZeroVector;
 	FVector LeftHandLocation = FVector::ZeroVector;
