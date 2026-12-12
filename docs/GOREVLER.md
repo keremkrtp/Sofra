@@ -106,14 +106,18 @@ Dosyalar orada: hepsi 48 kHz, 16 bit WAV, tepe seviyesi -1 dB. Kaynak: ElevenLab
 | `S_Snuff.wav` | Mumu üfleyen ürkütücü nefes | `SnuffSound` |
 | `S_Footstep.wav` | Tek adım, topuk ve tahta gıcırtısı. Mono | `FootstepSound` |
 | `S_Wrong.wav` | Kaşığın yere düşmesi | `WrongSound` |
-| `S_Room_Ambience_Loop.wav` | Rüzgâr ve saat tıkırtısı. 5 sn döngü, stereo | yok, bağlanacak |
+| `S_Room_Ambience_Loop.wav` | Rüzgâr ve saat tıkırtısı. 5 sn döngü, stereo | `AmbienceLoop` |
 | `S_Cough.wav` | Derin, ihtar gibi öksürük | yok, bağlanacak |
 | `S_Cutlery_Eat.wav` | Herkes birden yemek yiyor (çorba servisi) | yok, bağlanacak |
 | `S_Glass_Set.wav` | Kadehi masaya bırakma | yok, bağlanacak |
 | `S_Wine_Pour_Floor.wav` | Şarabın damla damla yere dökülmesi | yok, bağlanacak |
-| `S_Door_Open.wav` | Kapıya 3 vuruş, sonra açılma (final) | yok, bağlanacak |
+| `S_Door_Open.wav` | Kapıya 3 vuruş, sonra açılma (final) | `DoorSound` |
 | `S_Burn.wav` | Sinematik boom ("yemek sensin") | yok, bağlanacak |
 | `S_Music_Final.wav` | Bozulan müzik kutusu. 75 sn, sonu kararır | yok, bağlanacak |
+| `S_Guest_Bite_1..3.wav` | Misafir ekmek/et ısırıp çiğniyor. Mono, 3 çeşit | `ASofraGuest::BiteEatSounds` |
+| `S_Guest_Spoon_1..3.wav` | Misafir kaşıkla çorba içiyor. Mono, 3 çeşit | `ASofraGuest::SpoonEatSounds` |
+
+Misafir yeme sesleri: her lokmada el ağza varınca (yeme döngüsünün 0.6'sı) misafirin kafasından bir ses çalar. Kaşıkla yerken çorba sesi, diğer durumlarda çiğneme sesi; perde her seferinde biraz değişir. Ses kısık (`EatVolume` 0.35) ve sadece yakından duyulur.
 
 İçeri almak için `Scripts\run_assets.bat` çalıştırın:
 - Kodda yeri olan beş ses, `Placeholder` klasöründeki geçici seslerin yerine geçer. Kod değişmez.
