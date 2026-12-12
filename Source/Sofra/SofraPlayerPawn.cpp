@@ -387,6 +387,7 @@ void ASofraPlayerPawn::PawnClientRestart()
 
 void ASofraPlayerPawn::SitAt(const FTransform& Seat)
 {
+	SetEyeContactPitchLimits(false);
 	SetActorLocation(Seat.GetLocation());
 	BaseYaw = Seat.Rotator().Yaw;
 	LookYaw = 0.f;
@@ -397,6 +398,31 @@ void ASofraPlayerPawn::SitAt(const FTransform& Seat)
 	SetActorRotation(FRotator(0.f, BaseYaw, 0.f));
 	ApplyLook();
 	bHandPlaced = false;
+}
+
+void ASofraPlayerPawn::SetEyeContactPitchLimits(bool bWide)
+{
+	if (bWide)
+	{
+		if (!bEyePitchWide)
+		{
+			SavedMinPitch = MinPitch;
+			SavedMaxPitch = MaxPitch;
+			bEyePitchWide = true;
+		}
+		// Dikey goz temasi gecislerinde yukari ve asagi rahat kacis payi.
+		MinPitch = FMath::Min(SavedMinPitch, -78.f);
+		MaxPitch = FMath::Max(SavedMaxPitch, 65.f);
+	}
+	else if (bEyePitchWide)
+	{
+		MinPitch = SavedMinPitch;
+		MaxPitch = SavedMaxPitch;
+		bEyePitchWide = false;
+		TargetPitch = FMath::Clamp(TargetPitch, MinPitch, MaxPitch);
+		LookPitch = FMath::Clamp(LookPitch, MinPitch, MaxPitch);
+		ApplyLook();
+	}
 }
 
 void ASofraPlayerPawn::ApplyLook()

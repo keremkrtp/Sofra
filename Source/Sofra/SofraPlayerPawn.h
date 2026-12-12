@@ -104,6 +104,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	float MaxPitch = 40.f;
 
+	/** Goz temasi sirasinda dikey bakis sinirlarini genisletir, bitince eski haline dondurur. */
+	void SetEyeContactPitchLimits(bool bWide);
+
 	/** Kol mesafesi (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	float Reach = 135.f;
@@ -381,4 +384,9 @@ private:
 	float IntroOffsetYaw = 0.f;
 	float IntroOffsetPitch = 0.f;
 	float IntroOffsetDecay = 0.f;
+
+	// Goz temasi sirasinda gecici genisletilen dikey bakis sinirlari.
+	bool bEyePitchWide = false;
+	float SavedMinPitch = -65.f;
+	float SavedMaxPitch = 40.f;
 };
