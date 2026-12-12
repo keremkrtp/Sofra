@@ -74,6 +74,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> HandProp;
 
+	/** Corba ve yahni servisinde sag eldeki gercek kasik modeli (SM_Kasik). */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> HandSpoon;
+
 	/** Kadehten yere dokulen sarap. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> PourStream;
@@ -174,9 +178,22 @@ private:
 	float EatPeriod = 2.6f;
 	float NodLeft = 0.f;
 	ESofraEatStyle EatStyle = ESofraEatStyle::None;
+	bool bHasSpoonModel = false;
 	FHandState Hands[2];
 
 	/** Kaftan kollari ve eller icin yalnizca gorsel alt bilesenler. */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ForearmLeft;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ForearmRight;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ElbowLeft;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ElbowRight;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SleeveParts;
 

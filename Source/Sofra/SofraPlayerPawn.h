@@ -102,10 +102,10 @@ public:
 
 	/** Elin bekledigi yer: goz hizasina gore ileri, saga, yukari (cm). Masanin kenari. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Hand")
-	FVector HandRest = FVector(47.f, 26.f, -40.f);
+	FVector HandRest = FVector(39.f, 29.f, -41.5f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Hand")
-	FVector ShoulderOffset = FVector(-10.f, 27.f, -38.f);
+	FVector ShoulderOffset = FVector(-6.f, 36.f, -49.f);
 
 	/** Oyuncuyu verilen noktaya oturtur. Konum goz hizasidir. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
@@ -230,4 +230,32 @@ private:
 	bool bBiteLeft = false;
 	bool bBiteMorsel = false;
 	FVector BitePoint = FVector::ZeroVector;
+
+	/** Birinci sahis kaftan yenleri, manset ve parmakli eller icin yalnizca gorsel alt bilesenler. */
+	UPROPERTY()
+	TObjectPtr<USceneComponent> WristRight;
+
+	UPROPERTY()
+	TObjectPtr<USceneComponent> WristLeft;
+
+	/** Corba ve yahni servisinde elde tutulan kasik modeli (SM_Kasik). */
+	UPROPERTY()
+	TObjectPtr<USceneComponent> SpoonPivot;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SpoonMesh;
+
+	bool bHasSpoonModel = false;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SleeveParts;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> CuffTrimParts;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> CuffInnerParts;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SkinParts;
 };

@@ -43,6 +43,7 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
@@ -66,13 +67,68 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 		Part->SetCastShadow(false);
 		return Part;
 	};
-	HandMesh = MakePart(TEXT("HandMesh"), SphereMesh.Object, FVector(0.14f, 0.11f, 0.07f));
-	ArmMesh = MakePart(TEXT("ArmMesh"), CylinderMesh.Object, FVector(0.075f, 0.075f, 0.5f));
-	LeftHandMesh = MakePart(TEXT("LeftHandMesh"), SphereMesh.Object, FVector(0.14f, 0.11f, 0.07f));
-	LeftArmMesh = MakePart(TEXT("LeftArmMesh"), CylinderMesh.Object, FVector(0.075f, 0.075f, 0.5f));
+	HandMesh = MakePart(TEXT("HandMesh"), SphereMesh.Object, FVector::OneVector);
+	ArmMesh = MakePart(TEXT("ArmMesh"), CylinderMesh.Object, FVector(0.052f, 0.052f, 0.4f));
+	LeftHandMesh = MakePart(TEXT("LeftHandMesh"), SphereMesh.Object, FVector::OneVector);
+	LeftArmMesh = MakePart(TEXT("LeftArmMesh"), CylinderMesh.Object, FVector(0.052f, 0.052f, 0.4f));
+	HandMesh->SetVisibility(false, false);
+	LeftHandMesh->SetVisibility(false, false);
+
+	// Bilek pivotlari: manset olcegi kol uzasa da bozulmasin diye ayri sabit olcekli bilesen.
+	auto MakeWrist = [this](const TCHAR* Name)
+	{
+		USceneComponent* Wrist = CreateDefaultSubobject<USceneComponent>(FName(Name));
+		Wrist->SetupAttachment(Root);
+		Wrist->SetUsingAbsoluteLocation(true);
+		Wrist->SetUsingAbsoluteRotation(true);
+		Wrist->SetUsingAbsoluteScale(true);
+		return Wrist;
+	};
+	WristRight = MakeWrist(TEXT("WristRight"));
+	WristLeft = MakeWrist(TEXT("WristLeft"));
+	SpoonPivot = MakeWrist(TEXT("SpoonPivot"));
+	SpoonMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SpoonMesh"));
+	SpoonMesh->SetupAttachment(SpoonPivot);
+	SpoonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SpoonMesh->SetCastShadow(false);
+	SpoonMesh->SetVisibility(false);
+
+	auto MakeChild = [this](USceneComponent* Parent, const FString& Name, UStaticMesh* MeshAsset, const FVector& Loc, const FRotator& Rot, const FVector& Scale)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(FName(*Name));
+		Part->SetupAttachment(Parent);
+		Part->SetStaticMesh(MeshAsset);
+		Part->SetRelativeLocationAndRotation(Loc, Rot);
+		Part->SetRelativeScale3D(Scale);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		return Part;
+	};
+
+	// Iki el ve kaftan yeni: misafirlerin kaftan rengi ve parmakli/basparmakli el bicimiyle uyumlu.
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const bool bLeft = Index == 1;
+		const float Side = bLeft ? -1.f : 1.f;
+		const TCHAR* Tag = bLeft ? TEXT("Left") : TEXT("Right");
+		USceneComponent* Hand = bLeft ? LeftHandMesh.Get() : HandMesh.Get();
+		USceneComponent* Wrist = bLeft ? WristLeft.Get() : WristRight.Get();
+
+		// Kaftan yeni manseti (Wrist yerel +Z ele dogru, -Z omuza dogru; avuctan geride temiz bilek acikligi).
+		SleeveParts.Add(MakeChild(Wrist, FString::Printf(TEXT("CuffFlare_%s"), Tag), ConeMesh.Object, FVector(0.f, 0.f, -9.0f), FRotator(180.f, 0.f, 0.f), FVector(0.058f, 0.058f, 0.14f)));
+		SleeveParts.Add(MakeChild(Wrist, FString::Printf(TEXT("CuffBand_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, -3.5f), FRotator::ZeroRotator, FVector(0.058f, 0.058f, 0.050f)));
+		CuffTrimParts.Add(MakeChild(Wrist, FString::Printf(TEXT("CuffTrim_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, -1.2f), FRotator::ZeroRotator, FVector(0.061f, 0.061f, 0.013f)));
+		CuffInnerParts.Add(MakeChild(Wrist, FString::Printf(TEXT("CuffInner_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, -0.6f), FRotator::ZeroRotator, FVector(0.049f, 0.049f, 0.006f)));
+		SkinParts.Add(MakeChild(Wrist, FString::Printf(TEXT("WristSkin_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 2.0f), FRotator::ZeroRotator, FVector(0.032f, 0.032f, 0.062f)));
+
+		// Misafir eliyle ayni yapi: yassi avuc, bitisik kivrik parmak kutlesi ve ic tarafta basparmak.
+		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandPalm_%s"), Tag), SphereMesh.Object, FVector(-0.7f, 0.f, 0.f), FRotator(-4.f, 0.f, 0.f), FVector(0.082f, 0.068f, 0.023f)));
+		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandFingers_%s"), Tag), SphereMesh.Object, FVector(2.7f, 0.2f * Side, -0.42f), FRotator(-11.f, -4.f * Side, 0.f), FVector(0.076f, 0.062f, 0.019f)));
+		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandThumb_%s"), Tag), SphereMesh.Object, FVector(1.0f, -2.9f * Side, -0.32f), FRotator(-9.f, -30.f * Side, 0.f), FVector(0.052f, 0.022f, 0.019f)));
+	}
 	PourStream = MakePart(TEXT("PourStream"), CylinderMesh.Object, FVector(0.022f, 0.022f, 0.8f));
 	PourStream->SetVisibility(false);
-	MorselMesh = MakePart(TEXT("MorselMesh"), SphereMesh.Object, FVector(0.07f, 0.06f, 0.05f));
+	MorselMesh = MakePart(TEXT("MorselMesh"), SphereMesh.Object, FVector(0.055f, 0.048f, 0.04f));
 	MorselMesh->SetVisibility(false);
 
 	bUseControllerRotationPitch = false;
@@ -107,12 +163,24 @@ void ASofraPlayerPawn::EnsureInputAssets()
 void ASofraPlayerPawn::BeginPlay()
 {
 	Super::BeginPlay();
-	// El: ten rengi, kol: koyu kumas.
-	SofraGraybox::Paint(HandMesh, FLinearColor(0.78f, 0.6f, 0.46f), 0.05f, 0.6f);
-	SofraGraybox::Paint(ArmMesh, FLinearColor(0.1f, 0.08f, 0.12f));
-	SofraGraybox::Paint(LeftHandMesh, FLinearColor(0.78f, 0.6f, 0.46f), 0.05f, 0.6f);
-	SofraGraybox::Paint(LeftArmMesh, FLinearColor(0.1f, 0.08f, 0.12f));
+	// Misafir kaftan kumas ailesi: koyu bordo-kahve kumas, sicak manset seridi ve dogal ten rengi.
+	const FLinearColor Cloth(0.052f, 0.015f, 0.016f);
+	const FLinearColor CuffTrim(0.11f, 0.072f, 0.048f);
+	const FLinearColor CuffInner(0.008f, 0.004f, 0.004f);
+	const FLinearColor HandSkin(0.25f, 0.135f, 0.09f);
+	SofraGraybox::Paint(HandMesh, HandSkin, 0.f, 0.78f);
+	SofraGraybox::Paint(ArmMesh, Cloth, 0.f, 0.94f);
+	SofraGraybox::Paint(LeftHandMesh, HandSkin, 0.f, 0.78f);
+	SofraGraybox::Paint(LeftArmMesh, Cloth, 0.f, 0.94f);
+	for (UStaticMeshComponent* Part : SleeveParts) { SofraGraybox::Paint(Part, Cloth, 0.f, 0.94f); }
+	for (UStaticMeshComponent* Part : CuffTrimParts) { SofraGraybox::Paint(Part, CuffTrim, 0.f, 0.92f); }
+	for (UStaticMeshComponent* Part : CuffInnerParts) { SofraGraybox::Paint(Part, CuffInner, 0.f, 1.f); }
+	for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, HandSkin, 0.f, 0.78f); }
 	SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
+
+	// Corba ve yahni servisinde eldeki kasik: SM_Kasik modeli (+Y cukur -> -90 yaw ile +X ileri).
+	bHasSpoonModel = SofraModels::Fit(SpoonMesh, TEXT("Kasik"), SofraModels::EFit::Longest, 20.f, FRotator(0.f, -90.f, 0.f), FVector::ZeroVector, true) != nullptr;
+	SpoonMesh->SetVisibility(false);
 
 	// Muma odakta alan derinligi: ayarlar hazir, agirligi odakla birlikte acilir.
 	Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
@@ -285,9 +353,8 @@ void ASofraPlayerPawn::SetBiteHand(bool bLeft, bool bActive, const FVector& Worl
 
 FVector ASofraPlayerPawn::GetMouthPoint() const
 {
-	// Ekranin alt ortasi: lokma gozun onunden gecip kaybolur.
-	// Uzanan elin tarafina kayik: hangi elin yedigi okunur, ekranin ortasi kapanmaz.
-	return Camera->GetComponentLocation() + Camera->GetForwardVector() * 30.f - Camera->GetUpVector() * 17.f + Camera->GetRightVector() * (bBiteLeft ? -9.f : 9.f);
+	// Ekranin alt kenarina yakin ve uzanan elin tarafinda: ortadaki tabak ve nisangah kapanmaz.
+	return Camera->GetComponentLocation() + Camera->GetForwardVector() * 32.f - Camera->GetUpVector() * 21.f + Camera->GetRightVector() * (bBiteLeft ? -13.f : 13.f);
 }
 
 void ASofraPlayerPawn::SetMorselColor(const FLinearColor& Color)
@@ -447,8 +514,11 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	}
 	else if (bBiteHand)
 	{
-		// Lokma: yonetmenin verdigi noktayi yakindan izler.
-		Want = BitePoint;
+		// Lokma: yemege ve agza kendi yanindan yaklasir ki tabak, yemek ve ortadaki nisangah acik kalsin.
+		const float SideSign = bUseLeft ? -1.f : 1.f;
+		const FVector BodyRight = Body.GetUnitAxis(EAxis::Y);
+		const FVector BodyForward = Body.GetUnitAxis(EAxis::X);
+		Want = BitePoint + BodyRight * (SideSign * 10.5f) - BodyForward * 3.5f - Camera->GetUpVector() * 5.0f;
 		Speed = 22.f;
 	}
 	else if (ReachLeft > 0.f)
@@ -456,7 +526,8 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 		ReachLeft -= DeltaSeconds;
 		if (ReachLeft > ReachDuration * 0.4f)
 		{
-			Want = ReachPoint + FVector(0.f, bUseLeft ? -3.f : 3.f, 3.f);
+			const float SideSign = bUseLeft ? -1.f : 1.f;
+			Want = ReachPoint + Body.GetUnitAxis(EAxis::Y) * (SideSign * 8.f) + FVector(0.f, 0.f, 1.5f);
 			Speed = 24.f;
 		}
 	}
@@ -471,25 +542,76 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	LeftHandLocation = FMath::VInterpTo(LeftHandLocation, bUseLeft ? Want : RestLeft, DeltaSeconds, bUseLeft ? Speed : 9.f);
 	const FVector ActiveHand = bUseLeft ? LeftHandLocation : HandLocation;
 
-	// Iki el, iki kol: sag el sag omuzdan, sol el sol omuzdan cikar.
+	// Iki el, iki ince kaftan kolu: sag el sagda, sol el solda; beklerken yalniz el ve manset gorunur.
+	FRotator ActiveHandRot(0.f, BaseYaw, 0.f);
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		const bool bLeftSide = Side == 1;
+		const float SideSign = bLeftSide ? -1.f : 1.f;
+		const bool bMoving = (HeldActor.IsValid() || bBiteHand || ReachLeft > 0.f) && (bUseLeft == bLeftSide);
 		const FVector At = bLeftSide ? LeftHandLocation : HandLocation;
 		UStaticMeshComponent* SideHand = bLeftSide ? LeftHandMesh.Get() : HandMesh.Get();
 		UStaticMeshComponent* SideArm = bLeftSide ? LeftArmMesh.Get() : ArmMesh.Get();
-		SideHand->SetWorldLocationAndRotation(At, FRotator(0.f, BaseYaw, 0.f));
-		const FVector Shoulder = Body.TransformPosition(FVector(ShoulderOffset.X, bLeftSide ? -ShoulderOffset.Y : ShoulderOffset.Y, ShoulderOffset.Z));
+		USceneComponent* SideWrist = bLeftSide ? WristLeft.Get() : WristRight.Get();
+
+		const FVector Shoulder = Body.TransformPosition(FVector(ShoulderOffset.X, ShoulderOffset.Y * SideSign, ShoulderOffset.Z));
 		const FVector Delta = At - Shoulder;
-		SideArm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
-		SideArm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+		const float Dist = FMath::Max(Delta.Size(), 1.f);
+		const FVector ArmDir = Delta / Dist;
+		const FRotator ArmAlign = FRotationMatrix::MakeFromZ(ArmDir).Rotator();
+
+		// El donusu: beklerken masada duz, uzanirken kol yonune ve hafif ice donuk.
+		const FRotator ArmDirRot = ArmDir.Rotation();
+		const float YawDelta = FMath::Clamp(FMath::FindDeltaAngleDegrees(BaseYaw, ArmDirRot.Yaw), -42.f, 42.f);
+		const float HandYaw = bMoving ? (BaseYaw + YawDelta) : (BaseYaw - 12.f * SideSign);
+		const float HandPitch = bMoving ? FMath::Clamp(ArmDirRot.Pitch * 0.45f, -18.f, 18.f) : -4.f;
+		const float HandRoll = bMoving ? (-22.f * SideSign) : (-4.f * SideSign);
+		const FRotator HandRot(HandPitch, HandYaw, HandRoll);
+		SideHand->SetWorldLocationAndRotation(At, HandRot);
+		if (bUseLeft == bLeftSide)
+		{
+			ActiveHandRot = HandRot;
+		}
+
+		// Manset bilekte sabit olcekli ve avucun gerisinde; ince kol yeni omuzdan manset tabanina uzanir.
+		const FVector WristAt = At - ArmDir * 6.8f;
+		SideWrist->SetWorldLocationAndRotation(WristAt, ArmAlign);
+		const FVector SleeveEnd = At - ArmDir * 13.5f;
+		const FVector SleeveDelta = SleeveEnd - Shoulder;
+		const float SleeveLen = FMath::Max(SleeveDelta.Size(), 1.f);
+		SideArm->SetWorldLocationAndRotation(Shoulder + SleeveDelta * 0.5f, FRotationMatrix::MakeFromZ(SleeveDelta).Rotator());
+		SideArm->SetWorldScale3D(FVector(0.045f, 0.045f, SleeveLen / 100.f));
 	}
 
-	// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.
-	MorselMesh->SetVisibility(bBiteMorsel);
-	if (bBiteMorsel)
+	// Corba ve yahni servisinde elde SM_Kasik gorunur; agza giderken kasik cukurunda corba/yahni damlasi durur.
+	const ASofraDirector* ActiveDirector = GetDirector();
+	const ESofraService ActiveService = ActiveDirector ? ActiveDirector->GetService() : ESofraService::Bread;
+	const bool bUseSpoon = bBiteHand && bHasSpoonModel && (ActiveService == ESofraService::Soup || ActiveService == ESofraService::Salt);
+	SpoonMesh->SetVisibility(bUseSpoon);
+	if (bUseSpoon)
 	{
-		MorselMesh->SetWorldLocationAndRotation(ActiveHand + FVector(0.f, 0.f, 5.f) + Camera->GetForwardVector() * 4.f, FRotator(0.f, BaseYaw, 0.f));
+		const float ActiveSide = bUseLeft ? -1.f : 1.f;
+		const FRotator SpoonRot(-4.f, ActiveHandRot.Yaw - 24.f * ActiveSide, 0.f);
+		const FVector SpoonAt = ActiveHand + ActiveHandRot.RotateVector(FVector(5.2f, -2.0f * ActiveSide, 1.0f));
+		SpoonPivot->SetWorldLocationAndRotation(SpoonAt, SpoonRot);
+
+		MorselMesh->SetVisibility(bBiteMorsel);
+		if (bBiteMorsel)
+		{
+			MorselMesh->SetWorldScale3D(FVector(0.040f, 0.030f, 0.010f));
+			MorselMesh->SetWorldLocationAndRotation(SpoonAt + SpoonRot.RotateVector(FVector(7.2f, 0.f, 0.3f)), SpoonRot);
+		}
+	}
+	else
+	{
+		// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.
+		MorselMesh->SetVisibility(bBiteMorsel);
+		if (bBiteMorsel)
+		{
+			MorselMesh->SetWorldScale3D(FVector(0.055f, 0.048f, 0.04f));
+			const FVector FingerTip = ActiveHand + ActiveHandRot.RotateVector(FVector(4.6f, bUseLeft ? 0.6f : -0.6f, 1.2f));
+			MorselMesh->SetWorldLocationAndRotation(FingerTip, ActiveHandRot);
+		}
 	}
 
 	// Sarap: kadeh egildikten biraz sonra akmaya baslar.
