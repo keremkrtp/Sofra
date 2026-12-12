@@ -64,6 +64,9 @@ private:
 	void DrawEndScreen(const ASofraDirector* D);
 	/** Dokulu nisangah; dokular yoksa false (DrawHUD duz cizime duser). */
 	bool DrawUiAim(const ASofraDirector* D, bool bRing);
+	/** SofraRingDraw.cpp: el isi geri bildirim halkalari (zaman halkasi, sonuc, pop, corba denge yayi). */
+	void DrawTaskRings(const ASofraDirector* D, float Scale);
+	void DrawRingArc(float X, float Y, float Radius, const FLinearColor& Color, float Thick, float StartDeg, float EndDeg, float Scale);
 	void EnsureUiTextures();
 	void DrawUiTex(int32 Index, float X, float Y, float W, float H, float Alpha = 1.f, float V0 = 0.f, float V1 = 1.f);
 	void DrawUiBackground(int32 Index, float Alpha);

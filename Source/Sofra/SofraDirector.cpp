@@ -442,8 +442,8 @@ void ASofraDirector::BeginPlay()
 		FString HumanArg;
 		if (FParse::Value(FCommandLine::Get(), TEXT("SofraHuman="), HumanArg))
 		{
-			const TCHAR* Modes[] = { TEXT("acemi"), TEXT("pasif"), TEXT("spam"), TEXT("acemi_corba"), TEXT("durgun") };
-			for (int32 M = 0; M < 5; ++M) { if (HumanArg == Modes[M]) { HumanMode = M + 1; } }
+			const TCHAR* Modes[] = { TEXT("acemi"), TEXT("pasif"), TEXT("spam"), TEXT("acemi_corba"), TEXT("durgun"), TEXT("halka_ekmek"), TEXT("halka_corba") };
+			for (int32 M = 0; M < 7; ++M) { if (HumanArg == Modes[M]) { HumanMode = M + 1; } }
 			UE_LOG(LogSofra, Log, TEXT("INSAN TESTI basladi: %s (mod %d)"), *HumanArg, HumanMode);
 		}
 		// -SofraService ile baslatilan test, 1-5 tuslarinin cagirdigi atlama yolunu kullanir (baslik karti cikar).
@@ -454,6 +454,15 @@ void ASofraDirector::BeginPlay()
 
 void ASofraDirector::Tick(float DeltaSeconds)
 {
+	// FPS: bu servisin ortalamasi ve en dusuk 0.5 sn'lik dilimi ('FPS: <servis> ort=.. min=..' servis sonunda).
+	{
+		const double Dt = FApp::GetDeltaTime();
+		if (Dt > 0.0 && Dt < 1.0)
+		{
+			FpsTime += Dt; ++FpsFrames; FpsBucketT += Dt; ++FpsBucketN;
+			if (FpsBucketT >= 0.5) { const float F = FpsBucketN / FpsBucketT; FpsMin = FpsMin <= 0.f ? F : FMath::Min(FpsMin, F); FpsBucketT = 0.0; FpsBucketN = 0; }
+		}
+	}
 	Super::Tick(DeltaSeconds);
 	if (PauseShotStep > 0)
 	{
@@ -828,6 +837,8 @@ void ASofraDirector::StartService(bool bRelight)
 	}
 
 	UE_LOG(LogSofra, Log, TEXT("Servis basladi: %s (kalan can: %d)"), ServiceName(Service), GetCandlesLeft());
+	// FPS olcumu bu servisin (son denemenin) basindan baslar; menu/acilis suresi karismaz.
+	FpsTime = FpsBucketT = 0.0; FpsFrames = FpsBucketN = 0; FpsMin = 0.f;
 }
 
 void ASofraDirector::RestartAfterFail()
@@ -1622,6 +1633,8 @@ void ASofraDirector::CompleteService()
 		if (Guest && !bQuietClose) { Guest->Nod(); }
 	}
 	UE_LOG(LogSofra, Log, TEXT("Servis tamam: %s (onay)"), ServiceName(Service));
+	if (FpsTime > 0.0) { UE_LOG(LogSofra, Log, TEXT("FPS: %s ort=%.1f min=%.1f (%.0f sn)"), ServiceName(Service), FpsFrames / FpsTime, FpsMin, FpsTime); }
+	FpsTime = FpsBucketT = 0.0; FpsFrames = FpsBucketN = 0; FpsMin = 0.f;
 	GetWorldTimerManager().SetTimer(AdvanceTimer, this, &ASofraDirector::AdvanceService, AdvanceDelay, false);
 }
 
@@ -3525,6 +3538,7 @@ bool ASofraDirector::WarnWrongHand(const FVector& HandAt, bool bWrongLeft)
 	}
 	bHandWarned = true;
 	NudgeShots(TEXT("yanlis_el"), 1);
+	ResolveRing(3, &HandAt);
 	bHoldInput[0] = bHoldInput[1] = false;
 	BitePhase = 0;
 	EndHint();
@@ -3576,6 +3590,8 @@ bool ASofraDirector::WarnWrongHand(const FVector& HandAt, bool bWrongLeft)
 void ASofraDirector::TriggerViolation(FName RuleId)
 {
 	++HumanFaults;
+	ResolveRing(2);
+	ShowBalanceArc(false);
 	bInViolation = true;
 	LastRule = RuleId;
 	// Basili tus ihlalden sonra yeniden basilmali: tutmaya devam etmek ikinci ihlali getirmesin.
@@ -4209,6 +4225,7 @@ void ASofraDirector::PickUp(ASofraInteractable* Item)
 		bSaltOffering = false;
 		// Elde bekletmek de reddetmek sayilir.
 		GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, SaltPatience, false);
+		ResolveRing(1);
 	}
 	UE_LOG(LogSofra, Log, TEXT("Ele alindi: %s (%s el)"), *Item->ItemId.ToString(), bHeldLeft ? TEXT("sol") : TEXT("sag"));
 }
@@ -4360,6 +4377,7 @@ void ASofraDirector::SaltHop()
 	}
 	SetFlag(Flag_SaltOffered);
 	GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, SaltPatience, false);
+	ShowTimingRing(SaltOfferSpot + FVector(0.f, 0.f, 8.f), SaltPatience);
 	UE_LOG(LogSofra, Log, TEXT("Tuzluk oyuncuya uzatildi."));
 }
 
@@ -4388,6 +4406,7 @@ void ASofraDirector::DutyDone()
 {
 	// Servisin ozel isi dogru yapildi: onay; yemek surer, servis yasli bitirince kapanir.
 	bDutyDone = true;
+	ResolveRing(1);
 	DutyDoneAt = GetWorld()->GetTimeSeconds();
 	GetWorldTimerManager().ClearTimer(DutyTimer);
 	if (RightSound)
@@ -4520,6 +4539,7 @@ void ASofraDirector::ToastWait()
 	if (!bServiceDone && !bDutyDone)
 	{
 		GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, ToastPatience, false);
+		if (const ASofraInteractable* Goblet = FindItem(Item_Goblet)) { ShowTimingRing(RingPoint(Goblet), ToastPatience); }
 	}
 }
 
@@ -4772,6 +4792,13 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 	WorkClock += WorkDelta;
 	const bool bWork = IsHandWork();
 	if (bWork) { TickHandWork(WorkDelta); }
+	// Basari vurusu: 0.18 sn'lik FOV daralmasi (acilis kamerasi etkinken dokunulmaz).
+	if (ASofraPlayerPawn* KP = GetPawn(); KP && KP->Camera && !KP->IsIntroCameraActive())
+	{
+		const float KA = (GetRingNow() - RingKickAt) / 0.18f;
+		if (KA >= 0.f && KA < 1.f) { KP->Camera->SetFieldOfView(85.f * (1.f - 0.015f * FMath::Sin(PI * KA))); bRingKickOn = true; }
+		else if (bRingKickOn) { KP->Camera->SetFieldOfView(85.f); bRingKickOn = false; }
+	}
 	if (bInViolation || bServiceDone || BitesLeft <= 0)
 	{
 		BitePhase = 0;
@@ -4945,6 +4972,7 @@ void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 			WaveWaitT = 0.f;
 			bWaveDemo = false;
 			WaveOffer(true);
+			if (Food.IsValid()) { ShowTimingRing(RingPoint(Food.Get()), WaveWin); }
 			UE_LOG(LogSofra, Log, TEXT("Ekmek dalgasi: sira sende (komsu uzatti, %.1f sn bekler)."), WaveWin);
 		}
 		else if (ASofraGuest* Guest = WaveOrder[J].Get())
@@ -4952,11 +4980,14 @@ void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 			// Her misafir sirayla belirgin uzanip alir (gozle takip edilebilsin).
 			Guest->SetEating(true);
 			Guest->RestartEat(FMath::Max(WaveStep * 1.6f, 0.8f));
+			// Dalga gozle izlensin: sirasi gelenin ekmeginde kucuk sonuk halka yanip soner.
+			PopRing(Guest->GetActorLocation() + Guest->GetActorForwardVector() * 66.f + FVector(0.f, 0.f, 84.f), true);
 			if (BiteSound) { UGameplayStatics::PlaySound2D(this, BiteSound, 0.14f, 1.2f + 0.03f * J); }
 		}
 		if (J >= 2 && WaveOrder[J - 2].IsValid()) { WaveOrder[J - 2]->SetEating(false); }
 	}
 	if (bWaveWait) { WaveWaitT += DeltaSeconds; }
+	if (bClick && (bWaveTaken || WaveTime <= -0.5f) && Food.IsValid()) { PopRing(RingPoint(Food.Get()), false); }
 	if (bClick && !bWaveTaken && WaveTime > -0.5f)
 	{
 		// Sira sende ya da sana bir adim kala: alinir. Daha erken: el uzanir, komsu iter.
@@ -4970,6 +5001,7 @@ void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 			WaveTime = (WavePlayerJ + 1) * WaveStep;
 			WaveLastJ = WavePlayerJ;
 			WaveOffer(false);
+			ResolveRing(1);
 			bAutoBite = true;
 			bBiteLeft = bLeft;
 			BiteStartedAt = Now;
@@ -5001,6 +5033,10 @@ void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 		++WaveMisses;
 		bWaveWait = false;
 		WaveOffer(false);
+		// Kacirma: halka kirmizi kirilir (can gitmez), hafif kizarma.
+		ResolveRing(2);
+		Hurt = FMath::Max(Hurt, 0.25f);
+		if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.3f, 1.2f); }
 		const int32 Back = FMath::Min(WavePlayerJ, 2 + (Rng.FRand() < 0.5f ? 1 : 0));
 		WaveTime = (WavePlayerJ - Back) * WaveStep - 0.8f;
 		WaveLastJ = WavePlayerJ - Back - 1;
@@ -5044,6 +5080,7 @@ void ASofraDirector::WavePoke(bool bLeft)
 {
 	// Erken tik: el aninda tabaga uzanir, komsu bilegi geri iter.
 	HandPokeUntil = WorkClock + 0.45f;
+	if (Food.IsValid()) { PopRing(RingPoint(Food.Get()), false); }
 	NudgeShots(TEXT("itis"), 8);
 	bHandPokeLeft = bLeft;
 	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.25f, 1.5f); }
@@ -5160,10 +5197,21 @@ void ASofraDirector::TickWaveBreaker(float DeltaSeconds)
 	const FVector BreakerLift = Breaker->GetActorLocation() + Breaker->GetActorForwardVector() * 60.f - Breaker->GetActorRightVector() * 2.f + FVector(0.f, 0.f, 102.f);
 
 	// 2a. Uzanma (0.80 sn): kurali bozanin sag kolu hizla ve belirgin bicimde ekmegine firlar.
+	if (WaveBreakerPhase < 3)
+	{
+		if (ASofraGuest* H = WaveBreakerHolder.Get(); H && GetRingNow() >= HolderPopAt)
+		{
+			HolderPopAt = GetRingNow() + 0.4f;
+			PopRing(H->GetActorLocation() + H->GetActorForwardVector() * 66.f + FVector(0.f, 0.f, 84.f), true);
+		}
+	}
 	if (WaveBreakerPhase < 1 && Elapsed >= 0.80f)
 	{
 		WaveBreakerPhase = 1;
 		Breaker->SetHandWorld(true, BreakerReach, 24.f);
+		// Halka dili: halka kimdeyse o alir; halkasiz alan yanar (bozanin ekmeginde kirmizi kirilma + hata sesi).
+		ResolveRing(2, &BreakerReach);
+		if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.45f, 1.1f); }
 	}
 
 	// 2b. Lokmayi kaldirma (1.18 sn): koparilmis ekmek parcasi agza dogru yukari kalkar.
@@ -5337,6 +5385,9 @@ void ASofraDirector::FinishWaveBreaker()
 void ASofraDirector::WorkFault(FName Rule, const TCHAR* Why)
 {
 	const float Now = WorkClock;
+	const FVector RingAt = (Rule == Rule_Spill && Food.IsValid()) ? Food->GetActorLocation() + FVector(0.f, 0.f, 4.f) : (Food.IsValid() ? RingPoint(Food.Get()) : SpoonAt);
+	ResolveRing(bWorkWarned ? 2 : 3, &RingAt);
+	ShowBalanceArc(false);
 	if (bWaveOn) { WaveEnd(false); }
 	bSpoonOn = false;
 	WorkPauseUntil = Now + 1.4f;
@@ -5416,6 +5467,7 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 		if (bClick && (BitesLeft <= 0 || Now < WorkPauseUntil || BitePhase != 0))
 		{
 			UE_LOG(LogSofra, Log, TEXT("Kasik: tik yok sayildi (lokma %d, bekleme %.1f sn, evre %d)."), BitesLeft, WorkPauseUntil - Now, BitePhase);
+			PopRing(RingPoint(FoodItem), false);
 		}
 		if (!bClick || BitesLeft <= 0 || Now < WorkPauseUntil || BitePhase != 0) { return; }
 		if (bLeft != bEatLeftNow)
@@ -5487,12 +5539,15 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 		{
 			bSpoonOn = false;
 			UE_LOG(LogSofra, Log, TEXT("Kasik agza vardi: en cok egim %.2f, fare toplam %.0f derece."), SpoonMaxTilt, SpoonMouseAbs);
+			{ const FVector BowlTop = FoodItem->GetActorLocation() + FVector(0.f, 0.f, 4.f); ResolveRing(1, &BowlTop); }
 			BiteEaten();
 		}
 	}
 	// Gorunus: el kasigi kaseden agza goturur; kasik egimle yana yatar.
 	const float A = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(SpoonP, 0.f, 1.f));
 	SpoonAt = FMath::Lerp(FoodItem->GetActorLocation() + FVector(0.f, 0.f, 6.f), Pawn->GetMouthPoint(), A) + FVector(0.f, 0.f, 8.f * FMath::Sin(PI * A));
+	// Denge yayi kasenin ustunde sabit durur: gorunen kasik agza (ekran disina) gittigi icin ona baglanmaz.
+	ShowBalanceArc(bSpoonOn, FoodItem->GetActorLocation() + FVector(0.f, 0.f, 4.f), SpoonTilt, SpoonP, K == 0);
 	if (!SpoonMesh)
 	{
 		SpoonMesh = NewObject<UStaticMeshComponent>(this, TEXT("HandWorkSpoon"));
@@ -5593,6 +5648,81 @@ void ASofraDirector::TestShot(const TCHAR* Name)
 	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Name, false, false);
 }
 
+FVector ASofraDirector::RingPoint(const AActor* Item)
+{
+	// Halka nesnenin gorunen merkezine oturur (actor kokune degil).
+	if (!Item) { return FVector::ZeroVector; }
+	const FBox Box = Item->GetComponentsBoundingBox(true);
+	return Box.IsValid ? Box.GetCenter() : Item->GetActorLocation();
+}
+
+float ASofraDirector::GetRingNow() const
+{
+	return GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+}
+
+void ASofraDirector::ShowTimingRing(const FVector& WorldPos, float Duration)
+{
+	bTimingRing = true;
+	TimingAt = WorldPos;
+	TimingT0 = GetRingNow();
+	TimingDur = FMath::Max(Duration, 0.2f);
+	UE_LOG(LogSofra, Log, TEXT("Halka: acildi (%.1f sn)."), TimingDur);
+}
+
+void ASofraDirector::ResolveRing(int32 Result, const FVector* At)
+{
+	if (!At && !bTimingRing) { return; }
+	const float Left = bTimingRing ? TimingDur - (GetRingNow() - TimingT0) : 0.f;
+	FSofraRingFx Fx;
+	Fx.At = At ? *At : TimingAt;
+	Fx.T0 = GetRingNow();
+	Fx.Kind = FMath::Clamp(Result, 1, 3);
+	RingFx.Add(Fx);
+	if (Result == 1) { RingKickAt = GetRingNow(); }
+	if (bTimingRing) { UE_LOG(LogSofra, Log, TEXT("Halka: %s (kalan %.2f sn)."), Result == 1 ? TEXT("basari") : (Result == 2 ? TEXT("hata") : TEXT("uyari")), Left); }
+	bTimingRing = false;
+}
+
+void ASofraDirector::PopRing(const FVector& WorldPos, bool bWave)
+{
+	const float Now = GetRingNow();
+	RingFx.RemoveAll([Now](const FSofraRingFx& F) { return Now - F.T0 > 1.f; });
+	FSofraRingFx Fx;
+	Fx.At = WorldPos;
+	Fx.T0 = GetRingNow();
+	Fx.Kind = bWave ? 5 : 4;
+	RingFx.Add(Fx);
+}
+
+void ASofraDirector::ShowBalanceArc(bool bOn, const FVector& WorldPos, float Tilt, float Progress, bool bBig)
+{
+	bBalanceArc = bOn;
+	if (!bOn) { return; }
+	BalanceAt = WorldPos;
+	BalanceTilt = Tilt;
+	BalanceProgress = Progress;
+	bBalanceBig = bBig;
+}
+
+bool ASofraDirector::GetTimingRing(FVector& OutAt, float& OutFrac) const
+{
+	if (!bTimingRing) { return false; }
+	OutAt = TimingAt;
+	OutFrac = FMath::Clamp((GetRingNow() - TimingT0) / TimingDur, 0.f, 1.f);
+	return true;
+}
+
+bool ASofraDirector::GetBalanceArc(FVector& OutAt, float& OutTilt, float& OutProgress, bool& bOutBig) const
+{
+	if (!bBalanceArc) { return false; }
+	OutAt = BalanceAt;
+	OutTilt = BalanceTilt;
+	OutProgress = BalanceProgress;
+	bOutBig = bBalanceBig;
+	return true;
+}
+
 void ASofraDirector::NudgeShots(const TCHAR* Kind, uint8 Bit)
 {
 	// Akis testinde her jest turunun ilk seferinde uc kare (TickFlowTest alir).
@@ -5613,7 +5743,8 @@ void ASofraDirector::TickHumanTest()
 	if (bFailed && !bHumanBurned) { bHumanBurned = true; UE_LOG(LogSofra, Log, TEXT("INSAN TESTI: YANDI (%.1f sn)."), T); }
 	const bool bL = bEatLeftNow;
 	auto Press = [this, bL]() { SetHoldInput(true, bL); bHumanHeld = true; ++HumanClicks; };
-	if (HumanMode <= 3 && bHumanHeld) { SetHoldInput(false, true); SetHoldInput(false, false); bHumanHeld = false; }
+	auto Shot = [this](int32 Bit, const TCHAR* Name) { if (!(HumanShots & Bit)) { HumanShots |= Bit; TestShot(Name); UE_LOG(LogSofra, Log, TEXT("TEST halka karesi: %s"), Name); } };
+	if ((HumanMode <= 3 || HumanMode == 6) && bHumanHeld) { SetHoldInput(false, true); SetHoldInput(false, false); bHumanHeld = false; }
 	else if (HumanMode == 1 && Service == ESofraService::Bread)
 	{
 		// Acemi: sira gelince 0.4-1.2 sn sonra tiklar; ikinci dalgada bir kez erken tiklar.
@@ -5622,19 +5753,42 @@ void ASofraDirector::TickHumanTest()
 			bHumanEarlyDone = true; Press();
 			UE_LOG(LogSofra, Log, TEXT("INSAN TESTI acemi: bilerek erken tik (dalga %d)."), WaveK + 1);
 		}
-		else if (IsWaveTurn() && bWaveWait)
+		else if (IsWaveTurn() && bTimingRing)
 		{
+			// Halkaya gore oynar: halka acildiktan 0.4-1.2 sn sonra tiklar.
 			if (HumanReactAt < 0.f) { HumanReactAt = T + Rng.FRandRange(0.4f, 1.2f); }
 			else if (T >= HumanReactAt) { HumanReactAt = -1.f; Press(); }
 		}
 		else { HumanReactAt = -1.f; }
 	}
 	else if (HumanMode == 3 && T >= HumanNextTap) { HumanNextTap = T + 0.333f; Press(); }
-	else if (HumanMode >= 4 && Service == ESofraService::Soup && IsHandWork() && !bInViolation)
+	else if (HumanMode == 6 && Service == ESofraService::Bread)
+	{
+		// Halka kareleri (ekmek): ilk halka kacirilir (acildi, yari, son an, hata); ikincide yarisinda tiklanir (basari).
+		FVector RA; float RF = 0.f;
+		const bool bRingOn = GetTimingRing(RA, RF);
+		if (!(HumanShots & 8))
+		{
+			if (bRingOn && RF >= 0.04f) { Shot(1, TEXT("halka_ekmek_1_acildi.png")); }
+			if (bRingOn && RF >= 0.5f) { Shot(2, TEXT("halka_ekmek_2_yari.png")); }
+			if (bRingOn && RF >= 0.86f) { Shot(4, TEXT("halka_ekmek_3_son_an.png")); }
+			if ((HumanShots & 4) && !bRingOn) { if (HumanShotAt < 0.f) { HumanShotAt = T + 0.2f; } else if (T >= HumanShotAt) { Shot(8, TEXT("halka_ekmek_4_hata.png")); HumanShotAt = -1.f; } }
+		}
+		else if (!(HumanShots & 16) && bRingOn && RF >= 0.4f) { HumanShots |= 16; Press(); HumanShotAt = T + 0.05f; }
+		else if ((HumanShots & 16) && T >= HumanShotAt) { Shot(32, TEXT("halka_ekmek_5_basari.png")); }
+	}
+	else if ((HumanMode == 4 || HumanMode == 5 || HumanMode == 7) && Service == ESofraService::Soup && IsHandWork() && !bInViolation)
 	{
 		// Corba: kasik bitince tus birakilir, sonra yeniden basilir. Acemi yatisi 0.3-0.6 sn gec gorur,
 		// duzeltmelerinin %30'u asiri (iki kat); durgun fareyi hic oynatmaz.
 		HumanTilts.Add(FVector2D(T, SpoonTilt));
+		if (HumanMode == 7)
+		{
+			if (bSpoonOn && SpoonP > 0.3f && BitesTotal - BitesLeft == 0) { Shot(1, TEXT("halka_corba_1_yay.png")); }
+			if (bSpoonOn && FMath::Abs(SpoonTilt) > 0.8f) { Shot(2, TEXT("halka_corba_2_kenar.png")); }
+			if (HumanPrevBites >= 0 && BitesLeft < HumanPrevBites && !(HumanShots & 4)) { Shot(4, TEXT("halka_corba_3_basari.png")); }
+			HumanPrevBites = BitesLeft;
+		}
 		if (!bSpoonOn)
 		{
 			if (bHumanHeld) { SetHoldInput(false, true); SetHoldInput(false, false); bHumanHeld = false; HumanTilts.Reset(); }
@@ -5657,10 +5811,18 @@ void ASofraDirector::TickHumanTest()
 	else if (HumanMode == 2) { bDone = T >= 30.f; bPass = !bHumanBurned; }
 	else if (HumanMode == 3) { bDone = T >= 15.f; bPass = Lost <= 1 && !bHumanBurned; }
 	else if (HumanMode == 4) { bDone = (Service == ESofraService::Soup && BitesLeft <= 0) || bHumanBurned || T > 150.f; bPass = BitesLeft <= 0 && HumanSpills <= 1 && !bHumanBurned; }
+	else if (HumanMode == 6) { bDone = (HumanShots & 32) || T > 120.f; bPass = HumanShots == 63; }
+	else if (HumanMode == 7)
+	{
+		// Dokulme kareleri: ilk dokulme (uyari, kehribar) ve ikinci (hata, kirmizi) 0.15 sn sonra.
+		if (HumanSpills >= 1 && !(HumanShots & 8)) { if (HumanShotAt < 0.f) { HumanShotAt = T + 0.1f; } else if (T >= HumanShotAt) { Shot(8, TEXT("halka_corba_4_uyari.png")); HumanShotAt = -1.f; } }
+		if (HumanSpills >= 2 && !(HumanShots & 16)) { if (HumanShotAt < 0.f) { HumanShotAt = T + 0.1f; } else if (T >= HumanShotAt) { Shot(16, TEXT("halka_corba_5_hata.png")); HumanShotAt = -1.f; } }
+		bDone = (HumanShots & 16) || T > 120.f; bPass = HumanShots == 31;
+	}
 	else if (HumanMode == 5) { bDone = HumanSpills >= 2 || bHumanBurned || T > 120.f || (Service == ESofraService::Soup && BitesLeft <= 0); bPass = HumanSpills >= 2 && !bHumanFirstSpill; }
 	if (bDone)
 	{
-		const TCHAR* ModeNames[] = { TEXT(""), TEXT("acemi"), TEXT("pasif"), TEXT("spam"), TEXT("acemi_corba"), TEXT("durgun") };
+		const TCHAR* ModeNames[] = { TEXT(""), TEXT("acemi"), TEXT("pasif"), TEXT("spam"), TEXT("acemi_corba"), TEXT("durgun"), TEXT("halka_ekmek"), TEXT("halka_corba") };
 		UE_LOG(LogSofra, Log, TEXT("INSAN TESTI %s: sure=%.1f sn tik=%d mum_kaybi=%d yandi=%d dalga=%d lokma_kalan=%d dokulme=%d ilk_kasikta=%d servis=%s -> %s"),
 			ModeNames[HumanMode], T, HumanClicks, Lost, bHumanBurned ? 1 : 0, WaveK, BitesLeft, HumanSpills, bHumanFirstSpill ? 1 : 0, ServiceName(Service), bPass ? TEXT("GECTI") : TEXT("KALDI"));
 		UE_LOG(LogSofra, Log, TEXT("TEST BITTI: kalan can %d"), GetCandlesLeft());
