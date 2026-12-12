@@ -136,6 +136,11 @@ ASofraGuest::ASofraGuest()
 	}
 	HandProp = MakePart(TEXT("HandProp"), CubeMesh.Object, FVector(0.07f, 0.055f, 0.04f));
 	HandProp->SetVisibility(false);
+	HandSpoon = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HandSpoon"));
+	HandSpoon->SetupAttachment(HandRight);
+	HandSpoon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HandSpoon->SetCastShadow(false);
+	HandSpoon->SetVisibility(false);
 	PourStream = MakePart(TEXT("PourStream"), CylinderMesh.Object, FVector(0.022f, 0.022f, 1.f));
 	PourStream->SetVisibility(false);
 
@@ -234,6 +239,10 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 			EyeLeft->SetVisibility(false);
 			EyeRight->SetVisibility(false);
 		}
+
+		// Corba/yahni kasigi: duz beyaz cubuk yerine iceri aktarilan SM_Kasik modeli (+Y cukur -> -96 yaw ile ileri ve hafif ice).
+		bHasSpoonModel = SofraModels::Fit(HandSpoon, TEXT("Kasik"), SofraModels::EFit::Longest, 20.f, FRotator(0.f, -96.f, 0.f), FVector(5.8f, -0.8f, 1.3f), true) != nullptr;
+		HandSpoon->SetVisibility(false);
 	}
 	SetEatStyle(EatStyle);
 }
@@ -444,8 +453,10 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	{
 		bShowProp = EatStyle == ESofraEatStyle::Spoon || (EatStyle == ESofraEatStyle::Bread && EatPhase > 0.3f && EatPhase < 0.85f);
 	}
-	HandProp->SetVisibility(bShowProp);
-	if (bShowProp)
+	const bool bShowSpoon = bShowProp && EatStyle == ESofraEatStyle::Spoon && bHasSpoonModel;
+	HandSpoon->SetVisibility(bShowSpoon);
+	HandProp->SetVisibility(bShowProp && !bShowSpoon);
+	if (bShowProp && !bShowSpoon)
 	{
 		HandProp->SetRelativeLocation(Hands[1].Local + (EatStyle == ESofraEatStyle::Spoon ? FVector(8.f, 0.f, 2.f) : FVector(4.f, 0.f, 4.f)));
 	}

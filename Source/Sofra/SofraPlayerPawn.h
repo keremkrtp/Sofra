@@ -238,6 +238,15 @@ private:
 	UPROPERTY()
 	TObjectPtr<USceneComponent> WristLeft;
 
+	/** Corba ve yahni servisinde elde tutulan kasik modeli (SM_Kasik). */
+	UPROPERTY()
+	TObjectPtr<USceneComponent> SpoonPivot;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SpoonMesh;
+
+	bool bHasSpoonModel = false;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SleeveParts;
 

@@ -86,6 +86,12 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 	};
 	WristRight = MakeWrist(TEXT("WristRight"));
 	WristLeft = MakeWrist(TEXT("WristLeft"));
+	SpoonPivot = MakeWrist(TEXT("SpoonPivot"));
+	SpoonMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SpoonMesh"));
+	SpoonMesh->SetupAttachment(SpoonPivot);
+	SpoonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SpoonMesh->SetCastShadow(false);
+	SpoonMesh->SetVisibility(false);
 
 	auto MakeChild = [this](USceneComponent* Parent, const FString& Name, UStaticMesh* MeshAsset, const FVector& Loc, const FRotator& Rot, const FVector& Scale)
 	{
@@ -171,6 +177,10 @@ void ASofraPlayerPawn::BeginPlay()
 	for (UStaticMeshComponent* Part : CuffInnerParts) { SofraGraybox::Paint(Part, CuffInner, 0.f, 1.f); }
 	for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, HandSkin, 0.f, 0.78f); }
 	SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
+
+	// Corba ve yahni servisinde eldeki kasik: SM_Kasik modeli (+Y cukur -> -90 yaw ile +X ileri).
+	bHasSpoonModel = SofraModels::Fit(SpoonMesh, TEXT("Kasik"), SofraModels::EFit::Longest, 20.f, FRotator(0.f, -90.f, 0.f), FVector::ZeroVector, true) != nullptr;
+	SpoonMesh->SetVisibility(false);
 
 	// Muma odakta alan derinligi: ayarlar hazir, agirligi odakla birlikte acilir.
 	Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
@@ -573,12 +583,35 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 		SideArm->SetWorldScale3D(FVector(0.045f, 0.045f, SleeveLen / 100.f));
 	}
 
-	// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.
-	MorselMesh->SetVisibility(bBiteMorsel);
-	if (bBiteMorsel)
+	// Corba ve yahni servisinde elde SM_Kasik gorunur; agza giderken kasik cukurunda corba/yahni damlasi durur.
+	const ASofraDirector* ActiveDirector = GetDirector();
+	const ESofraService ActiveService = ActiveDirector ? ActiveDirector->GetService() : ESofraService::Bread;
+	const bool bUseSpoon = bBiteHand && bHasSpoonModel && (ActiveService == ESofraService::Soup || ActiveService == ESofraService::Salt);
+	SpoonMesh->SetVisibility(bUseSpoon);
+	if (bUseSpoon)
 	{
-		const FVector FingerTip = ActiveHand + ActiveHandRot.RotateVector(FVector(4.6f, bUseLeft ? 0.6f : -0.6f, 1.2f));
-		MorselMesh->SetWorldLocationAndRotation(FingerTip, ActiveHandRot);
+		const float ActiveSide = bUseLeft ? -1.f : 1.f;
+		const FRotator SpoonRot(-4.f, ActiveHandRot.Yaw - 24.f * ActiveSide, 0.f);
+		const FVector SpoonAt = ActiveHand + ActiveHandRot.RotateVector(FVector(5.2f, -2.0f * ActiveSide, 1.0f));
+		SpoonPivot->SetWorldLocationAndRotation(SpoonAt, SpoonRot);
+
+		MorselMesh->SetVisibility(bBiteMorsel);
+		if (bBiteMorsel)
+		{
+			MorselMesh->SetWorldScale3D(FVector(0.040f, 0.030f, 0.010f));
+			MorselMesh->SetWorldLocationAndRotation(SpoonAt + SpoonRot.RotateVector(FVector(7.2f, 0.f, 0.3f)), SpoonRot);
+		}
+	}
+	else
+	{
+		// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.
+		MorselMesh->SetVisibility(bBiteMorsel);
+		if (bBiteMorsel)
+		{
+			MorselMesh->SetWorldScale3D(FVector(0.055f, 0.048f, 0.04f));
+			const FVector FingerTip = ActiveHand + ActiveHandRot.RotateVector(FVector(4.6f, bUseLeft ? 0.6f : -0.6f, 1.2f));
+			MorselMesh->SetWorldLocationAndRotation(FingerTip, ActiveHandRot);
+		}
 	}
 
 	// Sarap: kadeh egildikten biraz sonra akmaya baslar.
