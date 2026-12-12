@@ -12,6 +12,8 @@
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
 #include "TextureResource.h"
 
 ASofraGameMode::ASofraGameMode()
@@ -81,6 +83,17 @@ void ASofraHUD::DrawHUD()
 		Director = ASofraDirector::Get(this);
 	}
 	const ASofraDirector* D = Director.Get();
+	const bool bPaused = D && D->IsPaused();
+	const bool bTitle = D && D->IsTitleScreen();
+	if (D && D->IsMenuOpen())
+	{
+		UpdateMenuMouseHover(Director.Get());
+	}
+	else
+	{
+		MenuHitRows.Reset();
+		bHasMenuMouse = false;
+	}
 	const ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(GetOwningPawn());
 	const float Width = Canvas->ClipX;
 	const float Height = Canvas->ClipY;
@@ -103,32 +116,35 @@ void ASofraHUD::DrawHUD()
 		}
 	}
 
-	// Nisangah: nokta; tiklaninca bir sey olacaksa halka.
+	// Nisangah: nokta; tiklaninca bir sey olacaksa halka. Duraklatma acikken gizlenir.
 	const ASofraInteractable* Focus = Pawn ? Pawn->GetFocus() : nullptr;
 	const bool bRing = D ? D->WantsRing(Focus) : Focus != nullptr;
 	const float CenterX = Width * 0.5f;
 	const float CenterY = Height * 0.5f;
 	// Parlak mum isiginda kaybolmasin: once koyu kalin cizgi, ustune ince acik renk.
-	if (bRing)
+	if (!bPaused && !bTitle && !DrawUiAim(D, bRing))
 	{
-		const float Radius = 17.f * Scale;
-		const int32 Segments = 32;
-		for (int32 Pass = 0; Pass < 2; ++Pass)
+		if (bRing)
 		{
-			const FLinearColor Color = Pass == 0 ? FLinearColor(0.f, 0.f, 0.f, 0.9f) : FLinearColor(1.f, 0.93f, 0.7f, 1.f);
-			const float Thick = (Pass == 0 ? 6.f : 2.5f) * Scale;
-			for (int32 Index = 0; Index < Segments; ++Index)
+			const float Radius = 17.f * Scale;
+			const int32 Segments = 32;
+			for (int32 Pass = 0; Pass < 2; ++Pass)
 			{
-				const float A = 2.f * PI * Index / Segments;
-				const float B = 2.f * PI * (Index + 1) / Segments;
-				DrawLine(CenterX + Radius * FMath::Cos(A), CenterY + Radius * FMath::Sin(A), CenterX + Radius * FMath::Cos(B), CenterY + Radius * FMath::Sin(B), Color, Thick);
+				const FLinearColor Color = Pass == 0 ? FLinearColor(0.f, 0.f, 0.f, 0.9f) : FLinearColor(1.f, 0.93f, 0.7f, 1.f);
+				const float Thick = (Pass == 0 ? 6.f : 2.5f) * Scale;
+				for (int32 Index = 0; Index < Segments; ++Index)
+				{
+					const float A = 2.f * PI * Index / Segments;
+					const float B = 2.f * PI * (Index + 1) / Segments;
+					DrawLine(CenterX + Radius * FMath::Cos(A), CenterY + Radius * FMath::Sin(A), CenterX + Radius * FMath::Cos(B), CenterY + Radius * FMath::Sin(B), Color, Thick);
+				}
 			}
 		}
+		const float Dot = (bRing ? 5.f : 4.f) * Scale;
+		const float DotOut = Dot + 4.f * Scale;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), CenterX - DotOut * 0.5f, CenterY - DotOut * 0.5f, DotOut, DotOut);
+		DrawRect(FLinearColor(1.f, 0.96f, 0.82f, 1.f), CenterX - Dot * 0.5f, CenterY - Dot * 0.5f, Dot, Dot);
 	}
-	const float Dot = (bRing ? 5.f : 4.f) * Scale;
-	const float DotOut = Dot + 4.f * Scale;
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), CenterX - DotOut * 0.5f, CenterY - DotOut * 0.5f, DotOut, DotOut);
-	DrawRect(FLinearColor(1.f, 0.96f, 0.82f, 1.f), CenterX - Dot * 0.5f, CenterY - Dot * 0.5f, Dot, Dot);
 
 	// Final: maske yuze gelir. Ekran kararir, iki goz deligi kalir (kareli izgara: delik disi siyah).
 	const float MaskOn = D ? D->GetMaskOn() : 0.f;
@@ -158,24 +174,86 @@ void ASofraHUD::DrawHUD()
 		}
 	}
 
-	// Servis arasi: ekran kararir, yeni servisle acilir.
+	// Ilk servis kontrol satiri: sahne ustunde, kararmanin altinda; duraklatma ve acilis ekraninda gizli.
+	const float HintAlpha = (!bPaused && !bTitle && D) ? D->GetControlsHintAlpha() : 0.f;
+	if (HintAlpha > 0.01f)
+	{
+		const float TextScale = Height / 720.f;
+		const float PillW = 760.f * TextScale;
+		const float PillH = 30.f * TextScale;
+		const float PillY = Height * 0.955f;
+		DrawRect(FLinearColor(FLinearColor(FColor(0x19, 0x13, 0x14)).R, FLinearColor(FColor(0x19, 0x13, 0x14)).G, FLinearColor(FColor(0x19, 0x13, 0x14)).B, 0.6f * HintAlpha), CenterX - PillW * 0.5f, PillY - PillH * 0.5f, PillW, PillH);
+		DrawMenuText(
+			*D->GetControlsHintText(),
+			CenterX, PillY, FMath::RoundToInt32(13.f * TextScale), FLinearColor(FColor(0xF3, 0xE6, 0xCF)) * FLinearColor(1.f, 1.f, 1.f, 0.9f * HintAlpha), 0, false, true);
+	}
+
+	if (bTitle)
+	{
+		DrawTitleMenu(D);
+	}
+
+	// Servis arasi ve acilis gecisi: ekran kararir, yeni servisle acilir.
 	const float Fade = D ? D->GetFade() : 0.f;
 	if (Fade > 0.004f)
 	{
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, FMath::Min(Fade, 1.f)), 0.f, 0.f, Width, Height);
 	}
 
-	// Yazili kartlar (acilis, servis basligi, yanma, kapanis): siyah zemin ustune acik renk, ortali.
-	const float CardAlpha = D ? D->GetCardAlpha() : 0.f;
+	// Yazili kartlar (acilis, servis basligi, yanma, kapanis, jenerik): siyah zemin ustune acik renk, ortali.
+	// Oyun sonu ekrani jenerik kartinin yerini alir (ekip adlari orada, dugmenin altinda).
+	const float CardAlpha = (D && !D->IsCreditsScreen()) ? D->GetCardAlpha() : 0.f;
 	if (CardAlpha > 0.01f)
 	{
 		const float TextScale = Height / 720.f;
-		const bool bSub = !D->GetCardSub().IsEmpty();
-		DrawCardLine(D->GetCardTitle(), bSub ? 0.43f : 0.48f, FMath::RoundToInt32(46.f * TextScale), FLinearColor(0.96f, 0.88f, 0.7f, CardAlpha));
+		const FString& Sub = D->GetCardSub();
+		const bool bSub = !Sub.IsEmpty();
+		TArray<FString> SubLines;
 		if (bSub)
 		{
-			DrawCardLine(D->GetCardSub(), 0.59f, FMath::RoundToInt32(19.f * TextScale), FLinearColor(0.8f, 0.76f, 0.68f, CardAlpha));
+			Sub.ParseIntoArrayLines(SubLines, true);
 		}
+		const bool bMulti = SubLines.Num() > 1;
+		DrawCardLine(D->GetCardTitle(), bSub ? (bMulti ? 0.39f : 0.43f) : 0.48f, FMath::RoundToInt32(46.f * TextScale), FLinearColor(FColor(0xF3, 0xE6, 0xCF)) * FLinearColor(1.f, 1.f, 1.f, CardAlpha));
+		for (int32 LineIdx = 0; LineIdx < SubLines.Num(); ++LineIdx)
+		{
+			const float LineY = bMulti ? (0.54f + LineIdx * 0.072f) : 0.59f;
+			const int32 SubSize = FMath::RoundToInt32((bMulti ? 18.f : 19.f) * TextScale);
+			DrawCardLine(SubLines[LineIdx], LineY, SubSize, FLinearColor(FColor(0xF3, 0xE6, 0xCF)) * FLinearColor(0.85f, 0.85f, 0.85f, CardAlpha));
+		}
+	}
+
+	// Oyun sonu ekrani (finalden sonra): jenerik kartinin ustune.
+	if (D && D->IsCreditsScreen() && !bTitle)
+	{
+		DrawEndScreen(D);
+	}
+
+	if (bPaused)
+	{
+		DrawPauseMenu(D);
+	}
+
+	// Sag ust kose FPS sayaci (~0.5 sn yumusatilmis, kucuk ve soluk).
+	const double Now = FPlatformTime::Seconds();
+	if (LastFpsTime > 0.0)
+	{
+		const float RawDt = FMath::Clamp(static_cast<float>(Now - LastFpsTime), 0.0005f, 0.5f);
+		const float Alpha = 1.f - FMath::Exp(-RawDt / 0.5f);
+		SmoothedFrameTime = FMath::Lerp(SmoothedFrameTime, RawDt, Alpha);
+	}
+	LastFpsTime = Now;
+	if (D && D->GetShowFps())
+	{
+		const float TextScale = Height / 720.f;
+		const int32 Fps = FMath::Clamp(FMath::RoundToInt(1.f / FMath::Max(SmoothedFrameTime, 0.001f)), 1, 999);
+		DrawMenuText(
+			FString::Printf(TEXT("%d FPS"), Fps),
+			Width - 16.f * TextScale,
+			20.f * TextScale,
+			FMath::RoundToInt32(13.f * TextScale),
+			FLinearColor(0.82f, 0.77f, 0.68f, 0.58f),
+			1, false, true);
 	}
 }
 
@@ -185,13 +263,24 @@ void ASofraHUD::DrawCardLine(const FString& Text, float CenterY, int32 PointSize
 	{
 		return;
 	}
-	const FVector2D Center(Canvas->ClipX * 0.5f, Canvas->ClipY * CenterY);
+	DrawMenuText(Text, Canvas->ClipX * 0.5f, Canvas->ClipY * CenterY, PointSize, Color, 0, true, false);
+}
+
+void ASofraHUD::DrawMenuText(const FString& Text, float X, float CenterY, int32 PointSize, const FLinearColor& Color, int32 Align, bool bBold, bool bShadow)
+{
+	if (!Canvas || Text.IsEmpty())
+	{
+		return;
+	}
 	if (FSlateApplication::IsInitialized())
 	{
 		// Slate fontu (Roboto): buyuk boyda net ve Turkce karakterleri cizer.
-		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(PointSize, 8));
+		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", FMath::Max(PointSize, 8));
 		const FVector2D Size(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font));
-		FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(Center.X - Size.X * 0.5f), FMath::RoundToFloat(Center.Y - Size.Y * 0.5f)), FText::FromString(Text), Font, Color);
+		float DrawX = X - Size.X * 0.5f;
+		if (Align < 0) { DrawX = X; }
+		else if (Align > 0) { DrawX = X - Size.X; }
+		const float DrawY = CenterY - Size.Y * 0.5f;
 		// Motor, UFont'u olmayan yazi ogesini cizmez: calisma ani onbellekli bos bir font verilir,
 		// harfler yukaridaki Slate fontundan gelir.
 		if (!CardFont)
@@ -199,6 +288,14 @@ void ASofraHUD::DrawCardLine(const FString& Text, float CenterY, int32 PointSize
 			CardFont = NewObject<UFont>(this);
 			CardFont->FontCacheType = EFontCacheType::Runtime;
 		}
+		if (bShadow)
+		{
+			FCanvasTextItem ShadowItem(FVector2D(FMath::RoundToFloat(DrawX + 1.5f), FMath::RoundToFloat(DrawY + 1.5f)), FText::FromString(Text), Font, FLinearColor(0.f, 0.f, 0.f, Color.A * 0.75f));
+			ShadowItem.Font = CardFont;
+			ShadowItem.BlendMode = SE_BLEND_Translucent;
+			Canvas->DrawItem(ShadowItem);
+		}
+		FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(DrawX), FMath::RoundToFloat(DrawY)), FText::FromString(Text), Font, Color);
 		Item.Font = CardFont;
 		Item.BlendMode = SE_BLEND_Translucent;
 		Canvas->DrawItem(Item);
@@ -210,5 +307,10 @@ void ASofraHUD::DrawCardLine(const FString& Text, float CenterY, int32 PointSize
 	float TextWidth = 0.f;
 	float TextHeight = 0.f;
 	GetTextSize(Text, TextWidth, TextHeight, Legacy, LegacyScale);
-	DrawText(Text, Color, Center.X - TextWidth * 0.5f, Center.Y - TextHeight * 0.5f, Legacy, LegacyScale);
+	float DrawX = X - TextWidth * 0.5f;
+	if (Align < 0) { DrawX = X; }
+	else if (Align > 0) { DrawX = X - TextWidth; }
+	DrawText(Text, Color, DrawX, CenterY - TextHeight * 0.5f, Legacy, LegacyScale);
 }
+
+// Menu, ayarlar, oyun sonu ve nisangah cizimi: SofraMenuDraw.cpp.

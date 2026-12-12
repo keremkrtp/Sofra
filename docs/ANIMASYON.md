@@ -2,34 +2,6 @@
 
 `docs/GOREVLER.md` içindeki 3. maddenin uygulama planı. Kodda (`SofraGuest`, `SofraMasked`, `SofraDirector`) şu an ne olduğuna bakılarak yazıldı; gerçek el ve kaftan kolu modellerinin koda bağlandığı commit'ten ("origin/main birlestirildi: ekibin gercek el ve kol modelleri...") sonra güncellendi.
 
-## Güncel durum: iskeletli misafir (dal `animasyon/iskeletli-misafir`)
-
-Aşağıdaki plan aşıldı: misafirin kendi gövdesi iskelete bağlandı ve kemikler doğrudan koddan sürülüyor.
-Anim Blueprint ve Mixamo klipleri gerekmedi.
-
-- **Rig:** `Scripts/rig/rig_guest.py` (Blender 5.0) `Misafir_Govde` modelini 175 cm'ye ölçekler, ~12k üçgene indirir,
-  Mixamo adlı 20 kemiğe (kalça, 3 omurga, boyun, kafa, köprücük, kol, ön kol, el, bacaklar) bağlar ve
-  `Content/Sofra/Characters/Guest/SK_Misafir/SK_Misafir.fbx` çıkarır. Kaynak: `Art/Rig/Misafir_Rig.blend`.
-- **Unreal'a alma:** `Scripts\run_import_guest_rig.bat` → `SK_Misafir`, `SK_Misafir_Skeleton`, `MI_SK_Misafir`,
-  `M_Sofra_Skin` (M_Sofra_Prop'un skeletal mesh kullanımı açık kopyası).
-- **Kod (`SofraGuest`):** `SK_Misafir` varsa `UPoseableMeshComponent` ile çizilir, eski gövde/kol/el parçaları gizlenir:
-  - Oturuş (uyluk öne, baldır aşağı), nefes.
-  - Uzak hedefe (tabak, kadeh) gövde kalçadan öne eğilir; kollar modelde kısa (omuz–avuç ~49 cm).
-  - Kollar iki kemikli IK: dirsek dışa ve aşağı bükülür, köprücük el kalkınca kalkar.
-  - Lokma ağza giderken bilek bükülür, avuç yüze döner.
-  - Bakış: kafa tamamını, boyun yarısını, omurga bir kısmını alır; maske kafa eklemine bağlı.
-  - Mesh yoksa eski hal aynen çalışır.
-- **Test:** `Scripts\run_shot_test.bat -SofraShotEat` yeme anını da görüntüler (`Saved/Shots/0_yeme_*.png`).
-- **Maskeli (`SofraMasked`):** aynı rig betiği `Maskeli_Govde`'yi 200 cm'ye ölçekleyip `SK_Maskeli` çıkarır
-  (`set SOFRA_RIG_HEIGHT=2.0`, `set SOFRA_RIG_NAME=SK_Maskeli`; kaynak `Art/Rig/Maskeli_Rig.blend`).
-  Kemik sürme ortak yardımcıda: `FSofraSkeleton` (`SofraSkeleton.h/.cpp`).
-  - Yürürken adım atar: uyluk ±24°, öne salınan bacakta diz bükülür, kalça her adımda iner, kalça ve omuzlar ters döner.
-  - Kollar yanda asılı, adımların tersine sallanır; gövde hafif kambur, nefes alır.
-  - Kafa oyuncuyu yavaşça izler (boyun yarısını alır); maske kafa kemiğine bağlı.
-  - Uzun soluk el masaya uzanırken kol dirsekten kırılır: iskeletin sağ üst kolu omuzdan dışa ve yukarı kalkar,
-    uzun ön kol dirsekten masaya iner (iskeletin kendi ön kolu ve eli dirsekte toplanır).
-  - Test: `Scripts\run_shot_test.bat -SofraShotMasked` (`Saved/Shots/0_maskeli_*.png`).
-
 ## Kodun bugün yaptığı
 
 - Misafir: Tripo gövdesi (`SM_Misafir_Govde`, kırpılmış) + `HeadPivot` altında ayrı dönen kafa ve maske + kodla oynayan **iki el ve iki kol**. İskelet yok.

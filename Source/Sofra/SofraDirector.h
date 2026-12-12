@@ -152,6 +152,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
 	TArray<int32> BitesPerService = { 4, 5, 5, 5, 4 };
 
+	// ---- El isleri (tur 10, prototip sayilari): ekmekte sira dalgasi, corbada kasik dengesi.
+	/** Ekmek: dalga sayisi (tabak bu kadar lokma). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	int32 WaveCount = 6;
+	/** Dalgada bir misafirden digerine gecen sure: ilk / son dalga (sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float WaveStepFirst = 0.7f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float WaveStepLast = 0.45f;
+	/** Oyuncunun sirasindaki pencere (+/- sn): ilk / son dalga. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float WaveWindowFirst = 2.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float WaveWindowLast = 1.0f;
+	/** Bu dalgadan (0'dan) itibaren dalga yari olasilikla ters yonden gelir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	int32 WaveReverseFrom = 3;
+	/** Corba: kasik sayisi, kaseden agza cikis suresi (sn), salinim siddeti. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	int32 SpoonCount = 5;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float SpoonRiseTime = 2.4f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float SpoonDrift = 0.95f;
+	/** Bu kadar derecelik yatay fare hareketi kasik egimini 1 (dokulme siniri) degistirir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|ElIsi")
+	float SpoonDegPerTilt = 28.f;
+
 	/** Yasli tabagini servis basindan kac saniye sonra bitirir (ekmek, corba, misafir, tuz, kadeh). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
 	TArray<float> MealLength = { 48.f, 58.f, 50.f, 58.f, 52.f };
@@ -191,6 +219,32 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
 	float RaidWalkSpeed = 230.f;
+
+	// ---- Goz temasi (Maskeli ensede): dizinin sirasi servis 3, 4, 5 (Maskeli, tuz, kadeh). ----
+	/** Gercek gecis sayisi (yuz bir yandan girip bakisi kovalar, sonra cekilir). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	TArray<int32> EyePasses = { 2, 3, 4 };
+	/** Sahte hamle sayisi (yarim girip geri cekilme). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	TArray<int32> EyeFeints = { 0, 1, 2 };
+	/** Kovalama hizi (derece/sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	TArray<float> EyeChaseSpeed = { 45.f, 70.f, 95.f };
+	/** Oyunun toplam suresi (sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	TArray<float> EyeDuration = { 9.f, 12.f, 14.f };
+	/** Yuz nisangaha bu acidan yakinsa goz temasi birikir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	float EyeContactAngle = 14.f;
+	/** Bu kadar birikirse ihlal (sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	float EyeContactLimit = 0.6f;
+	/** Uzaklasinca birikimin bosalma hizi (sn/sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	float EyeContactDrain = 0.35f;
+	/** Yuzun kameraya uzakligi (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	float EyeFaceDistance = 45.f;
 
 	/** Her baskinda kurali bozan bir misafir goturulur (yeri bos kalir). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
@@ -296,6 +350,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
 	TObjectPtr<USoundBase> BreathSound;
 
+	/** Goturme: kapi gicirtisi ve kapanis. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TObjectPtr<USoundBase> DoorSound;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> AmbienceLoop;
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> AmbienceComponent;
+
 	/** Oyuncu bir eylem yapti. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void ReportAction(ESofraAction Action, FName Target, AActor* Source);
@@ -334,14 +396,65 @@ public:
 	const FString& GetCardSub() const { return CardSub; }
 	float GetCardAlpha() const { return CardAlpha; }
 
-	/** Acilis karti ekranda mi (herhangi bir tus ya da tik gecer). */
-	bool IsIntro() const { return bIntro; }
+	/** Acilis ya da jenerik karti ekranda mi (herhangi bir tus ya da tik gecer). */
+	bool IsIntro() const { return bIntro || bCredits; }
 	void SkipIntro();
 
 	/** Su an tiklamak bir sey yapar mi (nisangah halka olur). */
 	bool WantsRing(const ASofraInteractable* Focus) const;
 
+	// Duraklatma menusu, acilis ekrani ve ayarlar.
+	bool IsPaused() const { return bPaused; }
+	bool IsTitleScreen() const { return bTitleScreen; }
+	bool IsTitleSettings() const { return bTitleSettings; }
+	bool IsMenuOpen() const { return bPaused || bTitleScreen || bCredits; }
+	int32 GetTitleSelection() const { return TitleSelection; }
+	// Alp'in arayuzu: ayarlar paneli (acilistan ya da duraklatmadan), oyun sonu ekrani, nisangah.
+	/** Ayarlar paneli acik mi (acilis ya da duraklatma ustunde). */
+	bool IsSettingsOpen() const { return (bTitleScreen && bTitleSettings) || (bPaused && bPauseSettings); }
+	/** Ayarlar panelinde secili satir: 0 ses, 1 fare, 2 grafik, 3 y ekseni, 4 fps, 5 geri. */
+	int32 GetSettingsSelection() const { return bTitleScreen ? TitleSelection : PauseSelection; }
+	/** Ayarlar satirina dogrudan deger (kaydirici: ses 0-100, fare 3-25 onda bir; secenek: sira). */
+	void SetSettingsRowValue(int32 Row, int32 Value);
+	/** Finalden sonra oyun sonu ekrani (jenerik) acik mi; opakligi 0-1. */
+	bool IsCreditsScreen() const { return bCredits; }
+	float GetCreditsAlpha() const;
+	/** Elde nesne var mi (nisangah alt parantezi icin; yalniz okuma). */
+	bool HasHeldItem() const { return Held.IsValid(); }
+	/** Son basarili el isinin (lokma, dogru sira, kasik agza) gercek zamani; nisangah atimi buna baglidir. */
+	double GetHandSuccessTime() const { return HandSuccessTime; }
+	void EnterTitleScreen();
+	void SyncMenuCursor();
+	void SetMenuSelection(int32 NewSelection);
+	bool WasRecentlyUnpaused() const;
+	void SetPaused(bool bNewPaused);
+	void TogglePause();
+	int32 GetPauseSelection() const { return PauseSelection; }
+	void PauseMenuMove(int32 Delta);
+	void PauseMenuAdjust(int32 Delta);
+	void PauseMenuSelect();
+	float GetMouseSpeed() const { return MouseSpeedTenths * 0.1f; }
+	int32 GetVolumePercent() const { return VolumePercent; }
+	bool GetInvertY() const { return bInvertYSetting; }
+	int32 GetQualityLevel() const { return QualityLevel; }
+	bool GetShowFps() const { return bShowFpsSetting; }
+	void RestartFromOpening();
+	/** Ilk serviste acilis karti sonrasi kisa sureli kontrol satiri opakligi (0-1). */
+	float GetControlsHintAlpha() const { return ControlsHintAlpha; }
+	/** Kontrol satirinin yazisi: ilk ekmekte el tuslari, ilk corbada kasik. */
+	FString GetControlsHintText() const;
+	/** Kasik kalkarken fare kamerayi degil kasigi oynatir. */
+	bool WantsSpoonMouse() const { return bSpoonOn; }
+	/** Gorsel okuma: kasik dengesi aktif mi, mevcut egim (-1..1), ilerleme (0..1) ve el tarafi. */
+	bool IsSpoonActive() const { return bSpoonOn; }
+	float GetSpoonTilt() const { return SpoonTilt; }
+	float GetSpoonProgress() const { return SpoonP; }
+	bool IsSpoonLeft() const { return bSpoonLeft; }
+	/** Kasik egimi icin yatay fare hareketi (bakis derecesi cinsinden). */
+	void AddSpoonMouse(float Degrees) { SpoonMouse += Degrees; SpoonMouseAbs += FMath::Abs(Degrees); }
+
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
@@ -352,6 +465,7 @@ private:
 	/** Siyah zemin ustune yazi. Tag: log icin ASCII ad. Delay: kararma icin once beklenen sure. */
 	void ShowCard(const TCHAR* Tag, const FString& Title, const FString& Sub, float Seconds, float Delay = 0.f);
 	void EndIntro();
+	void EndCredits();
 	void CompleteService();
 	void AdvanceService();
 	void RingBell();
@@ -370,6 +484,8 @@ private:
 	void MaskedEnters();
 	void TickMasked(float DeltaSeconds);
 	void TriggerViolation(FName RuleId);
+	/** Servisteki ilk yanlis el: uyari (bilek tutulur, el geri itilir), can gitmez. Uyari verildiyse true. */
+	bool WarnWrongHand(const FVector& HandAt, bool bWrongLeft);
 	void SnuffNextCandle();
 	void EndViolation();
 	void Fail();
@@ -445,6 +561,65 @@ private:
 	TWeakObjectPtr<ASofraGuest> Victim;
 	int32 TakePhase = 0;
 	float TakeClock = 0.f;
+	/** Goturme: Maskeli'nin eli omza indi, misafir irkildi. */
+	bool bTakeFlinched = false;
+
+	// Goz temasi oyunu durumu.
+	void StartEyeContact();
+	void TickEyeContact(float DeltaSeconds);
+	void EndEyeContact(bool bViolated);
+	void TickEyeDemo(float DeltaSeconds);
+	/** Yakin yuzu kameranin cevresinde (koltuga gore yaw/pitch) yerlestirir. */
+	void PlaceFace(float RelYaw, float Pitch, float EyeGlow);
+	/** Misafirlerin bakabildigi gorunmez nokta (gosteri ve goturme). */
+	AActor* GetEyeMark();
+	/** 0: yok, 1: suruyor, 2: bu baskinda bitti. */
+	int32 EyePhase = 0;
+	float EyeClock = 0.f;
+	float EyeSegClock = 0.f;
+	float EyeFaceYaw = 180.f;
+	float EyeFacePitch = -20.f;
+	float EyeContact = 0.f;
+	float EyeContactMax = 0.f;
+	int32 EyeSide = 1;
+	int32 EyeSeg = 0;
+	int32 EyePassDone = 0;
+	int32 EyePassTotal = 0;
+	float EyeSegLength = 3.f;
+	float EyeSpeedNow = 45.f;
+	/** Her parca: 0 gercek gecis, 1 sahte hamle. */
+	TArray<uint8> EyePlan;
+	bool bEyeTestStare = false;
+	/** Goz temasi ihlalinde yuz ihlal boyunca kalir. */
+	bool bEyeHoldFace = false;
+	float EyeLogClock = 0.f;
+	/** Ogretme: servisteki ilk goz temasi can goturmez (yandaki basini cevirir). */
+	bool bEyeWarned = false;
+	/** 0..1 yuz nisangaha ne kadar yakin (mum titremesi, kalp, vinyet). */
+	float EyeAlarm = 0.f;
+	/** Ihlalden sonra dogru davranisi gosteren tekrar (misafir basini obur yana cevirir). */
+	bool bEyeReplay = false;
+	/** Ogretme bakisi: 0 yok, 1 kamera hedefte, 2 eski yere iniyor (bu surede bas kaldirma sayilmaz). */
+	int32 TeachPhase = 0;
+	FRotator TeachReturn = FRotator::ZeroRotator;
+	FTimerHandle EyeReplayTimer;
+	void EyeReplay();
+	/** Kamerayi bir noktaya yumusakca cevirir; bas egik kurali bozulmasin diye bakis asagida tutulur. */
+	void TeachLook(const FVector& Target, float Seconds, float TurnSeconds, bool bLock = false);
+	/** Servis 3 gosterisi: 0 yok, 1 suruyor, 2 bitti. */
+	int32 EyeDemoPhase = 0;
+	float EyeDemoClock = 0.f;
+	int32 EyeDemoSide = 0;
+	int32 EyeDemoTurns = 0;
+	FVector EyeDemoFacePos = FVector::ZeroVector;
+	/** Gosteride Maskeli'nin egilmeyi bitirdigi an (-1: henuz yolda). */
+	float EyeDemoArrive = -1.f;
+	/** Maskeli'yi misafirin arkasina, Side tarafindan omzunun ustune egilecek bicimde yerlestirir. */
+	void StageDemo(class ASofraGuest* Guest, int32 Side);
+	FVector EyeDemoMid(const class ASofraGuest* Guest) const;
+	TWeakObjectPtr<ASofraGuest> EyeDemoGuest;
+	UPROPERTY()
+	TObjectPtr<AActor> EyeMark;
 	struct FTakenSeat
 	{
 		TWeakObjectPtr<ASofraGuest> Guest;
@@ -547,10 +722,33 @@ private:
 	bool bQuietClose = false;
 	FTimerHandle MealTimer;
 
-	// Otomatik testler (-SofraShot, -SofraFlow).
+	// Otomatik testler (-SofraShot, -SofraFlow, -SofraPauseShot, -SofraTitleShot).
 	void RunShotTest();
 	void TickFlowTest();
+	/** -SofraHuman=<mod>: insan olcutu test oyunculari (acemi, pasif, spam; corbada acemi_corba, durgun). */
+	void TickHumanTest();
+	int32 HumanMode = 0;
+	bool bHumanHeld = false;
+	bool bHumanEarlyDone = false;
+	bool bHumanBurned = false;
+	int32 HumanClicks = 0;
+	int32 HumanFaults = 0;
+	float HumanReactAt = -1.f;
+	float HumanNextTap = 0.f;
+	TArray<FVector2D> HumanTilts;
+	/** Son erken-tik cezasinin dalgasi (ardindan bir dalga yalniz itilir). */
+	int32 WaveEarlyFaultK = -10;
+	void TickPauseShotTest();
+	void TickTitleShotTest();
 	void TestShot(const TCHAR* Name);
+	void AdjustSetting(int32 SettingIndex, int32 Delta, bool bCycleQuality = false);
+	void FinishTitleToGame();
+	FString SettingsSlotName() const;
+	void LoadSettings();
+	void SaveSettings() const;
+	void ApplySettings();
+	void ApplyQualitySettings();
+	void OnAppActivationChanged(const bool bIsActive);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ASofraGuest>> Guests;
@@ -631,6 +829,8 @@ private:
 	bool bIntro = false;
 	float IntroStart = 0.f;
 	FTimerHandle IntroTimer;
+	bool bCredits = false;
+	float CreditsStart = 0.f;
 	int32 MaskedStrikes = 0;
 	bool bBreathPlayed = false;
 
@@ -647,6 +847,9 @@ private:
 	ESofraService Service = ESofraService::Bread;
 	bool bInViolation = false;
 	bool bFailed = false;
+	/** Bu serviste yanlis el icin uyari verildi mi (ilki can goturmez). */
+	bool bHandWarned = false;
+	bool bTestHandWarnSeen = false;
 	bool bServiceDone = false;
 	float LookTime = 0.f;
 	float MusicPitch = 1.f;
@@ -686,6 +889,11 @@ private:
 	int32 TestLiar = 0;
 	int32 TestLiarShot = 0;
 	int32 TestLiarCopy = 0;
+	int32 TestEyeDemo = 0;
+	int32 TestEyeShots = 0;
+	int32 TestEyeViol = 0;
+	float TestEyeTime = 0.f;
+	float TestEyeWarnAt = -1.f;
 	float TestLiarTime = 0.f;
 	/** Cift can testi: goruntu asamasi, gorulen degisim sayisi, bilerek eski elle uzanma (-SofraService=4). */
 	int32 TestSwap = 0;
@@ -702,4 +910,126 @@ private:
 	int32 TestDarkGuests = 0;
 	float HandDemoCaughtAt = 0.f;
 	float TestStepTime = 0.f;
+
+	// Duraklatma menusu ve ayar durumu.
+	bool bPaused = false;
+	bool bPausedMusic = false;
+	bool bPausedHeart = false;
+	int32 PauseSelection = 0;
+	int32 MouseSpeedTenths = 10;
+	int32 VolumePercent = 100;
+	bool bInvertYSetting = false;
+	/** 0: dusuk, 1: orta (varsayilan), 2: yuksek. */
+	int32 QualityLevel = 1;
+	int32 SavedQualityLevel = 1;
+	bool bQualityFromCmdLine = false;
+	bool bQualityFromCVarCmdLine = false;
+	bool bShowFpsSetting = false;
+	float UnpausedRealTime = -10.f;
+
+	// Ilk servis kontrol ipucu (oturumda yalnizca bir kez, ~7 sn).
+	bool bControlsHintShown = false;
+	bool bSoupHintShown = false;
+
+	// ---- El isleri durumu.
+	bool IsHandWork() const;
+	void TickHandWork(float DeltaSeconds);
+	void WaveStart(float Wait);
+	void WaveEnd(bool bCount);
+	void TickWave(float DeltaSeconds, bool bClick, bool bLeft);
+	void WaveBreaker();
+	void TickSpoon(float DeltaSeconds, bool bClick, bool bLeft);
+	/** El isi hatasi: serviste ilk hata uyari (komsu durter, dogru ornek), sonrakiler ihlal. */
+	void WorkFault(FName Rule, const TCHAR* Why);
+	FVector SpoonAt = FVector::ZeroVector;
+	TArray<TWeakObjectPtr<ASofraGuest>> WaveOrder;
+	int32 WaveK = 0;
+	int32 WaveDir = 1;
+	int32 WavePlayerJ = 0;
+	int32 WaveLastJ = -1;
+	float WaveT0 = 0.f;
+	float WaveStep = 0.55f;
+	float WaveWin = 0.3f;
+	bool bWaveOn = false;
+	bool bWaveTaken = false;
+	/** Ust uste kacirilan sira (tiklamadan izleyen oyuncu hemen cezalanmaz). */
+	int32 WaveMisses = 0;
+	/** Dalga saati (sira oyuncuda iken durur: dalga oyuncuyu bekler). */
+	float WaveTime = 0.f;
+	bool bWaveWait = false;
+	float WaveWaitT = 0.f;
+	/** Bu dalga 'once izle' turu mu (yalniz oyunun ilk dalgasi). */
+	bool bWaveDemoNow = false;
+	/** Oyuncu bu oyunda ilk lokmasini aldi mi (oncesinde erken tik can goturmez). */
+	bool bWaveFirstBite = false;
+	/** Ekmegi oyuncuya uzatan komsu. */
+	TWeakObjectPtr<ASofraGuest> WaveOfferer;
+	bool bWaveOfferRight = false;
+	/** Erken tikta el aninda uzanir, komsu iter: bu zamana kadar el uzanik. */
+	float HandPokeUntil = -1.f;
+	bool bHandPokeLeft = false;
+	void WaveOffer(bool bOn);
+	void WavePoke(bool bLeft);
+	/** Ekmek: sira oyuncuda mi (halka/parlama yalniz o zaman). */
+	bool IsWaveTurn() const { return bWaveOn && (bWaveWait || WaveLastJ == WavePlayerJ - 1) && !bWaveTaken; }
+	double HandSuccessTime = -100.0;
+	/** El isi saati (kare basina en cok 0.05 sn ilerler). */
+	float WorkClock = 0.f;
+	bool bWaveDemo = true;
+	int32 WaveBreakerState = 0;
+	float WaveBreakerAt = 0.f;
+	TWeakObjectPtr<ASofraGuest> WaveBreakerGuest;
+	bool bWorkWarned = false;
+	bool bPrevClick = false;
+	bool bAutoBite = false;
+	float WorkPauseUntil = 0.f;
+	bool bSpoonOn = false;
+	bool bSpoonLeft = false;
+	int32 SpoonHops = 0;
+	float SpoonP = 0.f;
+	float SpoonTT = 0.f;
+	float SpoonTilt = 0.f;
+	float SpoonImp = 0.f;
+	float SpoonImpT = 0.f;
+	float SpoonMouse = 0.f;
+	float SpoonMouseAbs = 0.f;
+	float SpoonMaxTilt = 0.f;
+	/** Kasigin kaydigi yon (+1/-1) ve hizi (egim/sn); ilk kasik yavas. */
+	float SpoonDir = 1.f;
+	float SpoonRate = 0.3f;
+	/** Bu ilerlemede kayma yonu doner (yalniz ileri kasiklarda). */
+	float SpoonFlipAt = 2.f;
+	/** Insan testi: dokulme sayisi ve ilk kasikta dokuldu mu. */
+	int32 HumanSpills = 0;
+	bool bHumanFirstSpill = false;
+	TArray<float> SpoonBumps;
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> SpoonMesh;
+	bool bControlsHintActive = false;
+	float ControlsHintElapsed = 0.f;
+	float ControlsHintAlpha = 0.f;
+	FDelegateHandle AppActivationHandle;
+
+	// -SofraPauseShot testi (duraklatma, ayar ve devam goruntuleri).
+	int32 PauseShotStep = 0;
+	float PauseShotRealTime = 0.f;
+	float PauseShotGameMark = 0.f;
+
+	// Acilis ekrani durumu ve -SofraTitleShot testi.
+	bool bTitleScreen = false;
+	bool bTitleSettings = false;
+	bool bTitleStarting = false;
+	bool bIsAutoRun = false;
+	int32 TitleSelection = 0;
+	float TitleTime = 0.f;
+	TWeakObjectPtr<class ACameraActor> TitleCamera;
+	int32 TitleShotStep = 0;
+	float TitleShotRealTime = 0.f;
+	float TitleShotMark = 0.f;
+
+	// Ayarlar paneli duraklatmadan acildi (Geri ve ESC duraklatma paneline doner).
+	bool bPauseSettings = false;
+	/** Ayarlar paneli satirindan ayar: Enter (secenek ilerler) ya da A/D. Geri satirinda true doner. */
+	bool SettingsRowSelect(int32 Row);
+	void SettingsRowAdjust(int32 Row, int32 Delta);
 };

@@ -2,12 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "SofraSkeleton.h"
 #include "SofraMasked.generated.h"
 
+class UAnimSequence;
 class UPointLightComponent;
-class UPoseableMeshComponent;
+class USkeletalMeshComponent;
 class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
 
 /**
  * Maskeli: ucuncu serviste odaya girer, masanin etrafini dolasir ve cikar.
@@ -30,10 +31,6 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> Head;
-
-	/** Iskeletli govde (SK_Maskeli). Varsa yurur (adim, kalca, kol sallama), kafasi oyuncuyu izler. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
-	TObjectPtr<UPoseableMeshComponent> Skel;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> Mask;
@@ -81,6 +78,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	float GazeHeight = 140.f;
 
+	/** Goz temasi oyununda yakin maskenin boyu (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	float CloseFaceHeight = 21.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
 	bool bGrayboxColors = true;
 
@@ -104,7 +105,7 @@ public:
 
 	/** Su an adim atiyor mu (durmus ya da beklemiyor). Ayak sesi icin. */
 	UFUNCTION(BlueprintPure, Category = "Sofra")
-	bool IsMoving() const { return State == EState::Walking && !bHalted && PauseLeft <= 0.f; }
+	bool IsMoving() const { return (State == EState::Walking && !bHalted && PauseLeft <= 0.f && !bStaged) || bStageMoving; }
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsFinished() const { return State == EState::Finished; }
@@ -120,6 +121,54 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void ComeCloser(const FVector& PlayerLocation);
 
+	/** Goturme: el verilen misafirin omzuna iner ve onu izler (nullptr: el geri cekilir). */
+	void GrabShoulder(AActor* Guest);
+
+	/** Soguk kenar isigi ve yuz isigi (karanlik turda kapali: orada gorunmemesi tasarim). */
+	void SetLit(bool bInLit);
+
+	/** Goz temasi: omuzdan egilen yakin yuz (ayri, dunyada serbest konumlanan maske). */
+	void ShowCloseFace(bool bShow);
+	/** Yakin yuzu yerlestir: konum, kameraya donuk yon, goz isimasi 0-1, yuz isigi acik mi. */
+	void PlaceCloseFace(const FVector& Location, const FRotator& Rotation, float EyeGlow, bool bFaceLit);
+	bool IsCloseFaceShown() const { return bCloseFace; }
+	/** Yakin yuzun olcegi: oyuncunun onunde 1, uzaktaki misafir gosterisinde buyuk (okunsun). */
+	void SetCloseFaceScale(float Scale) { if (CloseRoot) { CloseRoot->SetWorldScale3D(FVector(Scale)); } }
+
+	/** Ensedeki bekleyisi uzat (goz temasi oyunu surerken gitmesin). */
+	void ExtendPause(float Seconds) { PauseLeft = FMath::Max(PauseLeft, Seconds); }
+	void SetPauseLeft(float Seconds) { PauseLeft = Seconds; }
+
+	/** Yolda bir noktada (ense disinda) durmus, oyuncuya donuk bekliyor mu. */
+	bool IsPausedAtPoint() const { return State == EState::Walking && PauseLeft > 0.f && !bAtReach && !bHoldFacing && !bHalted; }
+	/** Ensedeki noktaya henuz varmadan yolda yuruyor mu (gosteri icin durdurulabilir). */
+	bool IsBeforeReach() const { return State == EState::Walking && Index <= ReachAt && !bAtReach && PauseLeft <= 0.f && !bHoldFacing && !bHalted; }
+
+	/** Gosteri: govdesiyle verilen ayak noktasina yurur, Yaw'a doner ve oraya varinca Lean derece one egilir.
+	 *  Yol beklemede kalir; EndStage sonrasi dogrulur ve yoluna kaldigi yerden doner.
+	 *  Iskelet varsa egilme omurgadan (SetBodyLean, Side derece yana); yoksa butun aktor dondurulur. */
+	void StageAt(const FVector& Feet, float Yaw, float Lean, float Side = 0.f);
+	void EndStage() { bStaged = false; }
+	bool IsStaged() const { return bStaged || StageLeanNow > 0.5f; }
+	/** Egilmesini tamamladi mi (gosteri buna gore zamanlanir). */
+	bool IsLeaned() const { return bStaged && StageLean > 1.f && StageLeanNow > StageLean * 0.8f; }
+	/** Maskenin dunya konumu (kamera ve misafirin bakisi icin). */
+	FVector GetMaskLocation() const;
+	/** Maske ayaklarin ne kadar ustunde (egilme hesabi icin). */
+	float GetMaskHeight() const;
+
+	/** Yolun ilk noktasi: girdigi kapi. */
+	FVector GetDoorSpot() const { return BasePath.Num() > 0 ? BasePath[0] : GetActorLocation(); }
+
+	/** Govdeyi omurga kemikleri uzerinden yumusakca (~0.3 sn) one ve yana eger (derece). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetBodyLean(float ForwardDeg, float SideDeg);
+
+	/** Iskelet govde yuklu mu (ayak sesi dongu adim basma anina baglanir). */
+	bool HasSkeletalBody() const { return bHasSkeletalBody; }
+	/** Yuruyus dongusunde sol/sag ayak yere bastiysa bir kez true doner. */
+	bool ConsumeFootPlant();
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -128,21 +177,31 @@ private:
 	// Gercek el ve koyu kaftan kolu takildi mi (yoksa kure ve silindir).
 	bool bHandModel = false;
 	bool bSleeveModel = false;
+	TWeakObjectPtr<AActor> GrabTarget;
+	/** Arkadan ve yukaridan soguk kenar isigi: pelerinin boyu ve omuzlari secilsin. */
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> RimLight;
+	/** Yakin yuz: kok (mutlak konum), maske, iki goz deligi isiltisi, soguk yuz isigi. */
+	UPROPERTY()
+	TObjectPtr<USceneComponent> CloseRoot;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> CloseMask;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> CloseEyeL;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> CloseEyeR;
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> CloseLight;
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> CloseEyeMat;
+	bool bCloseFace = false;
+	float SleeveZMin = 0.f;
+	float SleeveZSpan = 100.f;
 	enum class EState : uint8 { Idle, Walking, Finished };
 
 	void EnsurePath();
 	void FaceCamera(float DeltaSeconds);
 	void TickHand(float DeltaSeconds);
-	void TickSkeleton(float DeltaSeconds);
-	FSofraSkeleton Skeleton;
-	float WalkPhase = 0.f;
-	float WalkAmount = 0.f;
-	FRotator HeadLook = FRotator::ZeroRotator;
-	/** Maskenin kafa kemigine gore yeri (dinlenme pozunda olculur); her karede kafayi izler. */
-	FTransform MaskFromHead = FTransform::Identity;
-	bool bMaskFollowsHead = false;
-	/** Uzanirken sag dirsegin yeri (bilesen uzayi): ust kol iskeletten buraya, uzun on kol buradan masaya. */
-	FVector ReachElbow = FVector::ZeroVector;
 
 	TArray<FVector> WorldPath;
 	/** Yolun ve hizin ilk hali: her servis basinda buna donulur. */
@@ -159,8 +218,27 @@ private:
 	/** Yolda bir noktaya donup bekleme (kural bozan misafirin arkasinda). */
 	bool bHoldFacing = false;
 	FVector HoldFacePoint = FVector::ZeroVector;
+	// Gosteri (StageAt): hedef ayak noktasi, yon, egim.
+	void TickStage(float DeltaSeconds);
+	bool bStaged = false;
+	bool bStageMoving = false;
+	FVector StageFeet = FVector::ZeroVector;
+	float StageYaw = 0.f;
+	float StageLean = 0.f;
+	float StageSide = 0.f;
+	float StageLeanSent = -1.f;
+	/** Oyuncunun omzuna uzanirken omurga egimi (derece). */
+	float ReachLeanDeg = 28.f;
+	float StageLeanNow = 0.f;
+	mutable float UprightMaskHeight = 180.f;
 
 	/** Pelerin, manset ve uzun soluk el icin yalnizca gorsel alt bilesenler. */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Forearm;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Elbow;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> CloakParts;
 
@@ -169,4 +247,37 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> PaleHandParts;
+
+	// Iskelet govde ve yuruyus/durus animasyonu (Content/Sofra/Characters/Anim).
+	void SetupSkeletalBody();
+	void TickBodyAnimation(float DeltaSeconds);
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMeshComponent> SkeletalBody;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> AnimWalk;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> AnimStand;
+
+	bool bHasSkeletalBody = false;
+	bool bLoggedSkeletalBody = false;
+	FName BoneHead = NAME_None;
+	FName BoneNeck = NAME_None;
+	FName BoneSpine2 = NAME_None;
+	FName BoneHips = NAME_None;
+	FName BoneShoulderL = NAME_None;
+	FName BoneShoulderR = NAME_None;
+	FVector MaskBaseOffset = FVector(12.5f, 0.f, 8.5f);
+	FQuat RefHeadActorQuat = FQuat::Identity;
+	FQuat MaskBaseRot = FQuat::Identity;
+	float BodyLeanForward = 0.f;
+	float BodyLeanSide = 0.f;
+	float WalkStrideCm = 120.8f;
+	float WalkCycleSeconds = 1.4667f;
+	float LastWalkPhase = -1.f;
+	float LastLoggedWalkSpeed = -1.f;
+	bool bLoggedWalkStride = false;
+	bool bFootPlantPending = false;
 };

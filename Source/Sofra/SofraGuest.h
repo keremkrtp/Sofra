@@ -4,8 +4,9 @@
 #include "GameFramework/Actor.h"
 #include "SofraGuest.generated.h"
 
+class UAnimSequence;
+class USkeletalMeshComponent;
 class UStaticMeshComponent;
-class UPoseableMeshComponent;
 
 /** Elin durabilecegi hazir yerler (misafire gore). */
 enum class ESofraHandPose : uint8
@@ -41,11 +42,6 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> Body;
-
-	/** Iskeletli govde (SK_Misafir, Mixamo adli kemikler). Varsa govde, kafa, kollar ve eller bundan cizilir;
-	 *  kemikler koddan surulur: oturus, nefes, one egilme, iki kemikli kol IK'si, boyun ve kafadan bakis. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
-	TObjectPtr<UPoseableMeshComponent> Skel;
 
 	/** Kafa bu pivotun etrafinda doner. +X yuzun baktigi yon. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
@@ -83,6 +79,10 @@ public:
 	/** Corba ve yahni servisinde sag eldeki gercek kasik modeli (SM_Kasik). */
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> HandSpoon;
+
+	/** Ekmek servisinde elde tutulan koparilmis ekmek parcasi (SM_Ekmek). */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> HandBread;
 
 	/** Kadehten yere dokulen sarap. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
@@ -128,6 +128,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void Nod();
 
+	/** Kisa durtme (~0.6 sn): misafirin omzu ve dirsegi oyuncuya dogru itilir. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void PlayNudge();
+
+	/** Komsuya kisa bas ve omuz bakisi (~0.5 sn, yalnizca ust govde). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void PlayGlance(bool bRightSide);
+
+	/** Basin donme noktasi (dunya): goz temasi gosterisinde yuz buraya egilir. */
+	FVector GetHeadLocation() const;
+
 	/** Yeme dongusunu bastan baslat: el once tabaga, sonra agza gider. Period: bir lokmanin suresi (sn). */
 	void RestartEat(float Period);
 
@@ -168,42 +179,16 @@ private:
 		float Wobble = 0.f;
 		/** Elin ice donusu (derece): 0 avuc asagi, 90 avuc iceri. */
 		float Roll = 18.f;
-		/** Parmaklarin gosterdigi yon (misafire gore). Iskelette el kemigi buna bakar. */
-		FVector Dir = FVector::ForwardVector;
-		/** Iskelette elin kendi ekseni etrafinda donusu (derece): agza giderken avuc yuze doner. */
-		float Twist = 0.f;
 	};
 
 	// Gercek el ve kaftan kolu modelleri takildi mi (yoksa kure ve silindir).
 	bool bHandModels = false;
 	bool bSleeveModels = false;
+	float SleeveZMin = 0.f;
+	float SleeveZSpan = 100.f;
 
 	FVector PoseLocation(bool bRight, ESofraHandPose Pose) const;
 	void TickHands(float DeltaSeconds);
-
-	// Iskeletli govde. Kemik verisi dinlenme pozundan (A pozu) bir kez okunur.
-	struct FSkelBone
-	{
-		FName Name;  // kisa ad (Spine2, LeftArm ...)
-		FName Bone;  // meshteki gercek ad (mixamorig:Spine2 ya da mixamorig_Spine2)
-		FQuat RefRot = FQuat::Identity;   // bilesen uzayinda dinlenme donusu
-		FVector RefPos = FVector::ZeroVector;
-		FVector RefDir = FVector::ForwardVector; // eklemden cocuk ekleme
-		float Length = 0.f;
-	};
-	bool bSkeletal = false;
-	TArray<FSkelBone> SkelBones;
-	float SkelLean = 0.f;
-	float SkelBreathPhase = 0.f;
-	FVector SkelShoulder[2] = { FVector(0.f, -18.f, 107.f), FVector(0.f, 18.f, 107.f) };
-	FVector SkelMouth = FVector(12.f, 0.f, 124.f);
-	void SetupSkeleton();
-	void TickSkeleton(float DeltaSeconds);
-	const FSkelBone* FindSkelBone(const TCHAR* Name) const;
-	/** Kemigi bilesen uzayinda dondurur: dinlenme yonu NewDir'e, dinlenme RefPole'u NewPole'a gelir. */
-	void AimSkelBone(const TCHAR* Name, const FVector& NewDir, const FVector& NewPole, const FVector& RefPole);
-	void SetSkelRotation(const TCHAR* Name, const FQuat& Rotation);
-	FVector GetSkelLocation(const TCHAR* Name) const;
 
 	bool bStaring = false;
 	bool bEating = false;
@@ -219,9 +204,17 @@ private:
 	float NodLeft = 0.f;
 	ESofraEatStyle EatStyle = ESofraEatStyle::None;
 	bool bHasSpoonModel = false;
+	bool bHasBreadModel = false;
 	bool bTableSpoonSearched = false;
 	TWeakObjectPtr<UStaticMeshComponent> TableSpoonMesh;
 	FHandState Hands[2];
+
+	/** Nefes animasyonu: yalnizca govde cok hafif inip kalkar, kafa ve kol hedefleri degismez. */
+	FVector BodyBaseLoc = FVector::ZeroVector;
+	FVector BodyBaseScale = FVector::OneVector;
+	float BreathPhase = 0.f;
+	float BreathSpeed = 1.3f;
+	bool bBodyBaseCaptured = false;
 
 	/** Lokma ve kasigin baglandigi tutma cerceveleri (avuc ortasi, olceksiz). */
 	UPROPERTY()
@@ -254,4 +247,34 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SkinParts;
+
+	// Iskelet govde ve oturus/bas egme animasyonu (Content/Sofra/Characters/Anim).
+	void SetupSkeletalBody();
+	void TickBodyAnimation(float DeltaSeconds);
+	void ApplyGlanceToHead(FRotator& Desired, float& Speed) const;
+	FVector GetAnimatedShoulder(bool bRight) const;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMeshComponent> SkeletalBody;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> AnimSitIdle;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> AnimSitBow;
+
+	bool bHasSkeletalBody = false;
+	FName BoneNeck = NAME_None;
+	FName BoneShoulderL = NAME_None;
+	FName BoneShoulderR = NAME_None;
+	FName BoneArmL = NAME_None;
+	FName BoneArmR = NAME_None;
+	FVector LiveShoulder[2] = { FVector(0.f, -16.f, 95.f), FVector(0.f, 16.f, 95.f) };
+	FVector HeadPivotBaseLoc = FVector(0.f, 0.f, 108.f);
+	FVector SkelBodyBaseLoc = FVector(-1.0f, 0.f, 1.0f);
+	float NudgeLeft = 0.f;
+	float NudgeSide = 1.f;
+	float GlanceLeft = 0.f;
+	float GlanceSide = 1.f;
+	TWeakObjectPtr<UStaticMeshComponent> ShoulderCap[2];
 };

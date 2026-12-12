@@ -7,6 +7,8 @@
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
 class UStaticMeshComponent;
 class ASofraInteractable;
 class ASofraDirector;
@@ -50,10 +52,16 @@ public:
 	TObjectPtr<UStaticMeshComponent> MorselMesh;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
-	float LookSensitivity = 0.12f;
+	// Mouse2D degeri motorun AxisConfig hassasiyetiyle (0.07) carpilmis gelir. Gercek girdi testinde
+	// 0.12 ile 720 sayim yalniz 6 derece cevirdi; 1.4 x 0.07 ~ 0.1 derece/sayim (tabaktan yasliya rahat).
+	float LookSensitivity = 1.4f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	bool bInvertY = false;
+
+	/** Duraklatma menusundeki fare hizi carpani (0.3 - 2.5). */
+	void SetMouseSpeedScale(float InScale) { MouseSpeedScale = FMath::Clamp(InScale, 0.3f, 2.5f); }
+	float GetMouseSpeedScale() const { return MouseSpeedScale; }
 
 	/** Oturus yonune gore saga sola en fazla kac derece bakilabilir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
@@ -141,6 +149,9 @@ public:
 	/** Lokmanin rengi (yemege gore). */
 	void SetMorselColor(const FLinearColor& Color);
 
+	/** Yalnizca goruntu testi (-SofraSpoonShot) icin birinci sahis gorsel onizleme (oynanisi degistirmez). */
+	void SetVisualPreview(bool bEnable, int32 Mode, float Tilt = 0.f, bool bLeftHand = false);
+
 	/** Bakisi kisa bir irkilmeyle verilen yone cevir (oturus yonune gore yaw, pitch). Ihlalde bakanlari gorsun diye. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void FlinchTo(float Yaw, float Pitch);
@@ -150,7 +161,8 @@ public:
 	 * TurnSeconds icinde doner, toplam Seconds boyunca kilitli kalir. Mum sonerken kullanilir.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
-	void FocusOn(const FVector& WorldPoint, float Seconds, float TurnSeconds);
+	/** bLong: mum odaginin kisa sinirini atlar (ogretme bakislari). bLock: fare odagi bozamaz (yandaki basini cevirir). */
+	void FocusOn(const FVector& WorldPoint, float Seconds, float TurnSeconds, bool bLong = false, bool bLock = false);
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsFocusing() const { return FocusLeft > 0.f; }
@@ -172,6 +184,13 @@ private:
 	void OnInteractLeft(const FInputActionValue& Value);
 	void OnInteractLeftReleased(const FInputActionValue& Value);
 	void OnAnyKey();
+	void OnPauseToggle();
+	void OnMenuUp();
+	void OnMenuDown();
+	void OnMenuLeft();
+	void OnMenuRight();
+	void OnMenuSelect();
+	void OnMenuClick();
 	ASofraDirector* GetDirector();
 
 	UPROPERTY(Transient)
@@ -194,6 +213,7 @@ private:
 	float BaseYaw = 0.f;
 	float LookYaw = 0.f;
 	float LookPitch = -8.f;
+	float MouseSpeedScale = 1.f;
 
 	FVector HandLocation = FVector::ZeroVector;
 	FVector LeftHandLocation = FVector::ZeroVector;
@@ -218,6 +238,7 @@ private:
 	// Muma odak.
 	FVector FocusPoint = FVector::ZeroVector;
 	float FocusLeft = 0.f;
+	bool bFocusLock = false;
 	float FocusElapsed = 0.f;
 	float FocusTurn = 0.7f;
 	float FocusFromYaw = 0.f;
@@ -268,4 +289,76 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SkinParts;
+
+	// Birinci sahis el dolgu isigi ve gorsel yardimcilar (oynanisa dokunmaz).
+	void SetupHandVisuals();
+	void UpdateHandFillLight(float DeltaSeconds, float RightLiftCm, float LeftLiftCm);
+	void ApplyVisualPreviewOverride(FVector& InOutWant, bool& InOutUseLeft, float& InOutSpeed);
+	void UpdateSpoonAndMorselVisuals(float DeltaSeconds, const FVector& ActiveHand, const FRotator& ActiveHandRot, bool bUseLeft, const ASofraDirector* ActiveDirector, int32 ActiveServiceInt);
+	void TriggerSpillStain(const FVector& SpoonWorldPos, float TiltSign);
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> HandFillLight;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SpoonSoupMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SpoonSoupSheen;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SpoonDripStream;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SpoonDripDrops;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SpoonSteamMotes;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SpillStainParts;
+
+	UPROPERTY()
+	TObjectPtr<USceneComponent> BreadPivot;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> BreadPieceMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> BreadCrumbFace;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> BreadCrumbParts;
+
+	bool bHasBreadPieceModel = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SpoonMat;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SpoonSoupMat;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SpoonSheenMat;
+
+	TWeakObjectPtr<UStaticMeshComponent> DirectorSpoonHidden;
+
+	float HandFillAlpha = 0.f;
+	float HandFillSideY = 0.f;
+	float HandFillCandleScale = 1.f;
+	float HandFillCandleCheck = -1.f;
+
+	bool bPrevSpoonOn = false;
+	float PrevSpoonTilt = 0.f;
+	int32 PrevSpoonBites = -1;
+	float PrevSpoonHurt = 0.f;
+	FVector LastSpoonBowlWorld = FVector::ZeroVector;
+	float SpillStainLeft = 0.f;
+	FVector SpillStainCenter = FVector::ZeroVector;
+	bool bSpoonSoupIsStew = false;
+
+	bool bVisualPreview = false;
+	int32 VisualPreviewMode = 0;
+	float VisualPreviewTilt = 0.f;
+	bool bVisualPreviewLeft = false;
 };
