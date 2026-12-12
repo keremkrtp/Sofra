@@ -8960,10 +8960,11 @@ void ASofraDirector::StartTakenBeat()
 		TakenStartRot.Roll = 0.f;
 	}
 
-	// Tum misafirler ayni karede oyuncuya donup gozlerini diker.
+	// Tum misafirler ayni karede oyuncuya donup gozlerini diker; ipucu kollarini indirir.
 	for (ASofraGuest* Guest : Guests)
 	{
 		if (!Guest) { continue; }
+		Guest->ReleaseHands();
 		Guest->SetBowing(false);
 		Guest->SetFrozen(false);
 		Guest->SetStaring(true);
