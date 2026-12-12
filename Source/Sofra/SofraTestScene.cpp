@@ -1,4 +1,5 @@
 #include "SofraGameMode.h"
+#include "SofraBench.h"
 #include "SofraCandle.h"
 #include "SofraDirector.h"
 #include "SofraGuest.h"
@@ -1554,5 +1555,9 @@ void SofraTestScene::Build(UWorld* World)
 	else if (FParse::Param(FCommandLine::Get(), TEXT("SofraSpoonShot")))
 	{
 		StartSpoonShots(World);
+	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("SofraBench")))
+	{
+		World->SpawnActor<ASofraBench>();
 	}
 }
