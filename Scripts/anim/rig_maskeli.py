@@ -1,13 +1,13 @@
 import math
 import mathutils
 import os
+import bmesh
 import bpy
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 YBOT_FBX = os.path.join(ROOT, "Content", "Sofra", "Characters", "Guest", "Mixamo", "SK_Guest_YBot.fbx")
 WALK_FBX = os.path.join(ROOT, "Content", "Sofra", "Characters", "Guest", "Mixamo", "A_Masked_Walk.fbx")
-MESH_FBX = os.path.join(ROOT, "Content", "Sofra", "Characters", "Maskeli_Govde", "Maskeli_Govde.fbx")
-TEX_PATH = os.path.join(ROOT, "Saved", "ModelTex", "T_Maskeli_Govde_D.jpg")
+STAND_FBX = os.path.join(ROOT, "Content", "Sofra", "Characters", "Guest", "Mixamo", "A_Masked_Stand.fbx")
 EXPORT_DIR = os.path.join(ROOT, "Saved", "AnimExport")
 PREVIEW_DIR = os.path.join(ROOT, "Saved", "AnimPreview")
 os.makedirs(EXPORT_DIR, exist_ok=True)
@@ -25,191 +25,616 @@ def set_active(obj):
     bpy.context.view_layer.objects.active = obj
 
 
-def measure_mesh_arms_and_legs(mesh_obj):
-    """Align mesh to YBot and measure arm angle and leg X positions in Blender world coords."""
-    verts = [mesh_obj.matrix_world @ v.co for v in mesh_obj.data.vertices]
-    # Left arm in world space is +X (since character faces -Y, left side is +X).
-    # Sample wrist/hand area near max X
-    arm_pts = [v for v in verts if v.x > 0.35 and 0.85 < v.z < 1.50]
-    if arm_pts:
-        tip = max(arm_pts, key=lambda v: v.x)
-    else:
-        tip = mathutils.Vector((0.52, 0.0, 1.00))
-    # Shoulder area around X ~ 0.19
-    sh_pts = [v for v in verts if 0.16 < v.x < 0.22 and 1.32 < v.z < 1.50]
-    sh_z = sum(v.z for v in sh_pts) / len(sh_pts) if sh_pts else 1.43
-    sh_y = sum(v.y for v in sh_pts) / len(sh_pts) if sh_pts else 0.02
-    dx = tip.x - 0.19
-    dz = tip.z - sh_z
-    arm_down_angle = math.atan2(-dz, dx)  # positive radians downward from horizontal
-
-    # Foot centers near Z=0.05..0.20
-    lf_pts = [v for v in verts if v.x > 0.02 and 0.02 < v.z < 0.22]
-    rf_pts = [v for v in verts if v.x < -0.02 and 0.02 < v.z < 0.22]
-    lf_x = sum(v.x for v in lf_pts) / len(lf_pts) if lf_pts else 0.14
-    rf_x = sum(v.x for v in rf_pts) / len(rf_pts) if rf_pts else -0.14
-    print(f"MASKELI_MEASURE: sh=({0.19:.3f},{sh_y:.3f},{sh_z:.3f}) tip=({tip.x:.3f},{tip.y:.3f},{tip.z:.3f}) "
-          f"arm_down_deg={math.degrees(arm_down_angle):.1f} lf_x={lf_x:.3f} rf_x={rf_x:.3f}")
-    return arm_down_angle, lf_x, rf_x
+def lerp(a, b, t):
+    return a + (b - a) * t
 
 
-def clean_weights(mesh_obj, arm_obj):
-    """Clean automatic weights for kaftan skirt, separated boots/legs, and arms."""
+def clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+def smoothstep(e0, e1, x):
+    t = clamp((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def add_lofted_tube(bm, uv_layer, rings, closed_u=True, cap_start=False, cap_end=False, u_scale=2.0, v_scale=1.5):
+    """Add a lofted tube from a list of rings; each ring is a list of (x, y, z) tuples of equal length."""
+    bm_rings = []
+    n_u = len(rings[0])
+    for ring in rings:
+        bm_rings.append([bm.verts.new(p) for p in ring])
+
+    n_v = len(bm_rings)
+    for iv in range(n_v - 1):
+        r0 = bm_rings[iv]
+        r1 = bm_rings[iv + 1]
+        v0 = iv / max(1, n_v - 1) * v_scale
+        v1 = (iv + 1) / max(1, n_v - 1) * v_scale
+        count = n_u if closed_u else (n_u - 1)
+        for iu in range(count):
+            inext = (iu + 1) % n_u
+            u0 = iu / float(n_u) * u_scale
+            u1 = (iu + 1) / float(n_u) * u_scale
+            try:
+                f = bm.faces.new((r0[iu], r0[inext], r1[inext], r1[iu]))
+                f.smooth = True
+                for loop, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+                    loop[uv_layer].uv = uv
+            except ValueError:
+                pass
+
+    all_verts = [v for r in bm_rings for v in r]
+
+    if cap_start and len(bm_rings[0]) >= 3:
+        c = sum((v.co for v in bm_rings[0]), mathutils.Vector()) / len(bm_rings[0])
+        vc = bm.verts.new(c)
+        all_verts.append(vc)
+        for iu in range(n_u):
+            inext = (iu + 1) % n_u
+            try:
+                f = bm.faces.new((vc, bm_rings[0][inext], bm_rings[0][iu]))
+                f.smooth = True
+            except ValueError:
+                pass
+
+    if cap_end and len(bm_rings[-1]) >= 3:
+        c = sum((v.co for v in bm_rings[-1]), mathutils.Vector()) / len(bm_rings[-1])
+        vc = bm.verts.new(c)
+        all_verts.append(vc)
+        for iu in range(n_u):
+            inext = (iu + 1) % n_u
+            try:
+                f = bm.faces.new((vc, bm_rings[-1][iu], bm_rings[-1][inext]))
+                f.smooth = True
+            except ValueError:
+                pass
+
+    return all_verts
+
+
+def eval_profile(z, table):
+    """Piecewise-linear interpolation of (z, rx, ry_front, ry_back, cy) profile table."""
+    if z <= table[0][0]:
+        return table[0][1:]
+    if z >= table[-1][0]:
+        return table[-1][1:]
+    for i in range(len(table) - 1):
+        z0 = table[i][0]
+        z1 = table[i + 1][0]
+        if z0 <= z <= z1:
+            t = (z - z0) / max(1e-6, z1 - z0)
+            # Smooth interpolation
+            t = t * t * (3.0 - 2.0 * t)
+            return tuple(lerp(table[i][k], table[i + 1][k], t) for k in range(1, 5))
+    return table[-1][1:]
+
+
+def build_cloak_and_mantle(bm, uv_layer):
+    """
+    Long near-black gothic cloak from shoulders (Z=1.55) down to ankles (Z=0.085),
+    with thick inner hem lining and an upper draped shoulder mantle.
+    Coordinate system: YBot rest pose, facing -Y, +X left, +Z up.
+    """
+    n_u = 40
+    # (z, rx, ry_front, ry_back, cy)
+    cloak_profile = [
+        (0.085, 0.375, 0.285, 0.375, 0.035),
+        (0.220, 0.355, 0.270, 0.345, 0.030),
+        (0.420, 0.330, 0.255, 0.310, 0.025),
+        (0.680, 0.300, 0.235, 0.275, 0.022),
+        (0.950, 0.272, 0.210, 0.245, 0.024),
+        (1.180, 0.258, 0.190, 0.222, 0.028),
+        (1.360, 0.272, 0.185, 0.210, 0.030),
+        (1.455, 0.268, 0.178, 0.198, 0.030),
+        (1.515, 0.210, 0.155, 0.175, 0.028),
+        (1.555, 0.148, 0.135, 0.150, 0.022),
+    ]
+
+    z_levels = [
+        0.085, 0.125, 0.175, 0.235, 0.305, 0.385, 0.470, 0.560, 0.655, 0.750,
+        0.845, 0.940, 1.030, 1.115, 1.200, 1.280, 1.350, 1.405, 1.445, 1.480,
+        1.510, 1.535, 1.555,
+    ]
+
+    def cloak_ring(z, scale_r=1.0, hem_pinch=0.0):
+        rx, ry_f, ry_b, cy = eval_profile(z, cloak_profile)
+        # Organic fabric pleats: stronger toward ankle hem, calmer at shoulders
+        fold_t = 1.0 - smoothstep(0.085, 1.42, z)
+        ring = []
+        for iu in range(n_u):
+            # theta=0 is -Y (front), pi/2 is +X (left), pi is +Y (back)
+            th = (2.0 * math.pi * iu) / n_u
+            sx = math.sin(th)
+            cf = math.cos(th)  # +1 front (-Y), -1 back (+Y)
+            ry = ry_f if cf >= 0.0 else ry_b
+            # Subtle heavy drapery pleats
+            pleat = (
+                0.013 * math.cos(7.0 * th + 0.35)
+                + 0.008 * math.cos(11.0 * th - 0.6)
+                + 0.007 * math.cos(5.0 * th + 1.1)
+            ) * (0.18 + 1.15 * fold_t)
+            # Back hem drops slightly lower than front so dark boots peek out cleanly in front
+            z_mod = z
+            if z < 0.25:
+                back_drop = 0.028 * (1.0 - cf) * 0.5 * (1.0 - (z - 0.085) / 0.165)
+                pleat_hem = 0.006 * math.cos(7.0 * th + 0.35) * (1.0 - (z - 0.085) / 0.165)
+                z_mod = max(0.055, z - back_drop + pleat_hem)
+
+            x = sx * (rx + pleat) * scale_r
+            y = cy - cf * (ry + pleat) * scale_r
+            ring.append((x, y, z_mod + hem_pinch))
+        return ring
+
+    # Build inner hem lining -> bottom hem lip -> outer cloak up to neck
+    rings = []
+    # Inner lining going down from Z=0.30 to Z=0.095 so bottom is completely dark/solid from below
+    rings.append(cloak_ring(0.300, scale_r=0.86))
+    rings.append(cloak_ring(0.180, scale_r=0.91))
+    rings.append(cloak_ring(0.098, scale_r=0.955))
+    rings.append(cloak_ring(0.085, scale_r=0.985, hem_pinch=-0.005))
+    for z in z_levels:
+        rings.append(cloak_ring(z, scale_r=1.0))
+
+    add_lofted_tube(bm, uv_layer, rings, closed_u=True, cap_start=False, cap_end=False, u_scale=2.5, v_scale=2.5)
+
+    # Draped upper gothic mantle / shoulder capelet (Z=1.10..1.54) for broad looming silhouette
+    mantle_profile = [
+        (1.120, 0.305, 0.212, 0.260, 0.032),
+        (1.260, 0.298, 0.202, 0.242, 0.032),
+        (1.390, 0.290, 0.192, 0.218, 0.032),
+        (1.475, 0.260, 0.178, 0.196, 0.030),
+        (1.535, 0.172, 0.148, 0.165, 0.024),
+    ]
+    mz_levels = [1.120, 1.190, 1.265, 1.340, 1.405, 1.455, 1.495, 1.535]
+    m_rings = []
+    # Smooth thick mantle hem bevel (no sharp pinch)
+    for z, sr in [(1.148, 0.945), (1.125, 0.975)]:
+        rx, ry_f, ry_b, cy = eval_profile(z, mantle_profile)
+        ring = []
+        for iu in range(n_u):
+            th = (2.0 * math.pi * iu) / n_u
+            sx = math.sin(th)
+            cf = math.cos(th)
+            ry = ry_f if cf >= 0.0 else ry_b
+            pleat = (0.008 * math.cos(8.0 * th + 0.5) + 0.005 * math.cos(5.0 * th))
+            drop = -0.075 * (1.0 - cf) * 0.5 - 0.035 * (sx * sx)
+            ring.append((sx * (rx + pleat) * sr, cy - cf * (ry + pleat) * sr, z + drop))
+        m_rings.append(ring)
+
+    for z in mz_levels:
+        rx, ry_f, ry_b, cy = eval_profile(z, mantle_profile)
+        t_m = 1.0 - smoothstep(1.12, 1.53, z)
+        ring = []
+        for iu in range(n_u):
+            th = (2.0 * math.pi * iu) / n_u
+            sx = math.sin(th)
+            cf = math.cos(th)
+            ry = ry_f if cf >= 0.0 else ry_b
+            pleat = (0.008 * math.cos(8.0 * th + 0.5) + 0.005 * math.cos(5.0 * th)) * t_m
+            drop = (-0.075 * (1.0 - cf) * 0.5 - 0.035 * (sx * sx)) * t_m
+            ring.append((sx * (rx + pleat), cy - cf * (ry + pleat), z + drop))
+        m_rings.append(ring)
+
+    add_lofted_tube(bm, uv_layer, m_rings, closed_u=True, cap_start=False, cap_end=False, u_scale=2.0, v_scale=0.8)
+
+
+def build_deep_hood(bm, uv_layer):
+    """
+    Deep gothic hood & cowl framing the mask (mask sits recessed inside the hood opening).
+    Hood is built as a parametric shell from the cowl throat up over the head and folded inward
+    into a pitch-black inner cavity behind the mask.
+    Head bone is at (0, 0.003, 1.601)..(0, 0.003, 1.797).
+    """
+    n_u = 36
+
+    # Build the hood as a lofted shell along the arch from:
+    # - inner back dome behind the mask -> inner rim -> outer brow/cheek/chin rim -> hood crown -> hood back drape -> cowl collar
+    # We parameterize rings around the face opening (angle phi around the face ellipse:
+    # phi=0 top brow, phi=pi/2 left cheek (+X), phi=pi chin, phi=3pi/2 right cheek (-X)).
+    # For each cross-section step s along the hood depth (from inside cavity -> lip -> outside shell -> back tail):
+    # (y_center, z_center, rx, rz_top, rz_bot, y_tilt_top, y_tilt_bot)
+    # where front face opening faces -Y.
+    sections = [
+        # Deep inside dark cavity behind mask (closes cleanly behind head, no inner shelf)
+        (0.065, 1.685, 0.015, 0.020, 0.020, 0.000, 0.000),
+        (0.050, 1.685, 0.085, 0.115, 0.125, 0.000, 0.000),
+        (0.015, 1.685, 0.122, 0.155, 0.165, -0.010, 0.005),
+        (-0.055, 1.685, 0.130, 0.168, 0.172, -0.028, 0.004),
+        (-0.125, 1.685, 0.134, 0.174, 0.174, -0.048, 0.000),
+        # Crisp gothic hood opening: overhanging brow, narrow framing cheeks, V-tapered chin drape
+        (-0.162, 1.685, 0.138, 0.180, 0.176, -0.062, 0.002),
+        (-0.166, 1.688, 0.146, 0.192, 0.182, -0.058, 0.006),
+        (-0.146, 1.690, 0.158, 0.204, 0.192, -0.042, 0.012),
+        # Outer hood sweeping back over skull and draping smoothly into shoulder mantle
+        (-0.082, 1.688, 0.172, 0.214, 0.206, -0.018, 0.022),
+        (-0.002, 1.680, 0.180, 0.216, 0.218, 0.006, 0.032),
+        (0.078, 1.668, 0.176, 0.208, 0.224, 0.026, 0.042),
+        (0.148, 1.648, 0.154, 0.186, 0.218, 0.042, 0.052),
+        (0.198, 1.618, 0.112, 0.144, 0.192, 0.052, 0.055),
+        (0.225, 1.584, 0.056, 0.086, 0.140, 0.045, 0.040),
+        (0.236, 1.552, 0.012, 0.022, 0.045, 0.020, 0.015),
+    ]
+
+    rings = []
+    for idx, (yc, zc, rx, rzt, rzb, yt_top, yt_bot) in enumerate(sections):
+        ring = []
+        is_outer = idx >= 6
+        for iu in range(n_u):
+            phi = (2.0 * math.pi * iu) / n_u  # 0=top, pi/2=left(+X), pi=bottom, 3pi/2=right(-X)
+            sp = math.sin(phi)
+            cp = math.cos(phi)  # +1 top, -1 bottom
+            rz = rzt if cp >= 0.0 else rzb
+            # Pointed gothic arch peak at top of hood (both rim and outer shell)
+            peak = 0.028 * (max(0.0, cp) ** 2.6) if (idx >= 5 and idx <= 11) else 0.0
+            # V-taper below chin so the hood frames the pointed mask chin instead of a round O-ring
+            chin_pinch = 1.0 - 0.28 * (max(0.0, -cp) ** 2.0) if (idx >= 4 and idx <= 8) else 1.0
+            chin_drop = -0.024 * (max(0.0, -cp) ** 2.0) if (idx >= 5 and idx <= 9) else 0.0
+            # Subtle cloth fold pleats on outer hood sides
+            ripple = (0.006 * math.cos(7.0 * phi) + 0.004 * math.cos(4.0 * phi)) if (is_outer and 7 <= idx <= 12) else 0.0
+            x = sp * (rx * chin_pinch + ripple)
+            z = zc + cp * (rz + ripple) + peak + chin_drop
+            # Lower outer drape flares smoothly down into the shoulder mantle (no gap at neck)
+            if is_outer and cp < -0.15 and 7 <= idx <= 12:
+                cowl_t = (-cp - 0.15) / 0.85
+                x *= (1.0 + 0.28 * cowl_t)
+                z -= 0.042 * cowl_t
+            y = yc + (yt_top * cp if cp >= 0.0 else yt_bot * (-cp))
+            ring.append((x, y, z))
+        rings.append(ring)
+
+    add_lofted_tube(bm, uv_layer, rings, closed_u=True, cap_start=True, cap_end=True, u_scale=1.5, v_scale=1.5)
+
+    # Subtle lower neck cowl bridging below chin into upper cloak (stays below Z=1.51 so no shelf shows inside hood)
+    cowl_rings = []
+    cowl_levels = [
+        (1.425, 0.242, 0.178, 0.198, 0.028),
+        (1.465, 0.214, 0.168, 0.188, 0.025),
+        (1.505, 0.185, 0.156, 0.175, 0.020),
+    ]
+    for z, rx, ry_f, ry_b, cy in cowl_levels:
+        ring = []
+        for iu in range(n_u):
+            th = (2.0 * math.pi * iu) / n_u
+            sx = math.sin(th)
+            cf = math.cos(th)
+            ry = ry_f if cf >= 0.0 else ry_b
+            fold = 0.006 * math.cos(6.0 * th + 0.8)
+            ring.append((sx * (rx + fold), cy - cf * (ry + fold), z))
+        cowl_rings.append(ring)
+    add_lofted_tube(bm, uv_layer, cowl_rings, closed_u=True, cap_start=False, cap_end=False, u_scale=1.5, v_scale=0.5)
+
+
+def build_arms_and_gloves(bm, uv_layer, arm_obj):
+    """
+    Build dark cloaked robe sleeves and dark-gloved hands directly along YBot's exact T-pose arm bones.
+    Returns list of (bm_vert, side_sign) for strict arm bone weighting (cleanly collapsible in Step 2!).
+    """
+    arm_verts_meta = []  # (vert, side_sign, x_dist)
+    bones = arm_obj.data.bones
+    wmat = arm_obj.matrix_world
+
+    for side_sign, prefix in ((1.0, "mixamorig:Left"), (-1.0, "mixamorig:Right")):
+        b_arm = bones[prefix + "Arm"]
+        b_fore = bones[prefix + "ForeArm"]
+        b_hand = bones[prefix + "Hand"]
+
+        p_sh = wmat @ b_arm.head_local
+        p_el = wmat @ b_fore.head_local
+        p_wr = wmat @ b_hand.head_local
+        p_tip = wmat @ b_hand.tail_local
+        # Extend hand tip slightly to full gloved fingertips (~15 cm past wrist)
+        hand_dir = (p_tip - p_wr).normalized()
+        p_fing = p_wr + hand_dir * 0.165
+
+        # 1. Loose dark robe sleeve from inside shoulder (p_sh - 0.025*dir) to wrist cuff (p_wr + 0.015*dir)
+        arm_dir = (p_wr - p_sh).normalized()
+        s_start = p_sh - arm_dir * 0.020
+        s_end = p_wr + arm_dir * 0.015
+        total_len = (s_end - s_start).length
+
+        # (frac along sleeve, r_y_frontback, r_z_up, r_z_down_drape)
+        sleeve_stations = [
+            (0.00, 0.088, 0.088, 0.100),
+            (0.15, 0.082, 0.080, 0.095),
+            (0.35, 0.076, 0.072, 0.092),
+            (0.50, 0.072, 0.068, 0.096),  # elbow
+            (0.70, 0.072, 0.066, 0.105),
+            (0.88, 0.076, 0.068, 0.118),  # flared medieval sleeve cuff
+            (1.00, 0.078, 0.070, 0.124),
+            # Fold cuff lip inward so sleeve opening is solid dark cloth
+            (0.99, 0.068, 0.060, 0.105),
+            (0.86, 0.050, 0.048, 0.065),
+        ]
+
+        n_u = 20
+        s_rings = []
+        for frac, ry, rzu, rzd in sleeve_stations:
+            center = s_start + arm_dir * (frac * total_len)
+            ring = []
+            for iu in range(n_u):
+                a = (2.0 * math.pi * iu) / n_u
+                ca = math.cos(a)  # Y axis
+                sa = math.sin(a)  # Z axis
+                rz = rzu if sa >= 0.0 else rzd
+                # Slight crease ripple near cuff
+                ripple = 0.004 * math.cos(5.0 * a) * frac
+                pt = mathutils.Vector((
+                    center.x,
+                    center.y + ca * (ry + ripple),
+                    center.z + sa * (rz + ripple),
+                ))
+                ring.append(pt)
+            s_rings.append(ring)
+
+        # Ensure consistent outward winding for both +X and -X arms
+        if side_sign < 0.0:
+            s_rings = [list(reversed(r)) for r in s_rings]
+
+        bm_s_verts = add_lofted_tube(bm, uv_layer, s_rings, closed_u=True, cap_start=True, cap_end=False, u_scale=1.0, v_scale=1.2)
+        for v in bm_s_verts:
+            arm_verts_meta.append((v, side_sign))
+
+        # 2. Sleek dark-gloved hand emerging from inside the dark cuff (no bare skin!)
+        # (frac along hand from wrist-0.03 to p_fing, r_y_width, r_z_thick, z_curve)
+        g_start = p_wr - hand_dir * 0.035
+        g_len = (p_fing - g_start).length
+        glove_stations = [
+            (0.00, 0.034, 0.030, 0.000),
+            (0.22, 0.036, 0.026, -0.002),  # wrist
+            (0.45, 0.044, 0.022, -0.005),  # palm
+            (0.68, 0.040, 0.018, -0.011),  # knuckles
+            (0.86, 0.030, 0.014, -0.020),  # curled fingers
+            (1.00, 0.016, 0.010, -0.028),  # fingertips
+        ]
+        n_gu = 14
+        g_rings = []
+        for frac, ry, rz, zc in glove_stations:
+            center = g_start + hand_dir * (frac * g_len)
+            ring = []
+            for iu in range(n_gu):
+                a = (2.0 * math.pi * iu) / n_gu
+                pt = mathutils.Vector((
+                    center.x,
+                    center.y + math.cos(a) * ry,
+                    center.z + math.sin(a) * rz + zc,
+                ))
+                ring.append(pt)
+            g_rings.append(ring)
+        if side_sign < 0.0:
+            g_rings = [list(reversed(r)) for r in g_rings]
+
+        bm_g_verts = add_lofted_tube(bm, uv_layer, g_rings, closed_u=True, cap_start=True, cap_end=True, u_scale=0.6, v_scale=0.6)
+        for v in bm_g_verts:
+            arm_verts_meta.append((v, side_sign))
+
+    return arm_verts_meta
+
+
+def build_dark_boots(bm, uv_layer, arm_obj):
+    """
+    Sleek dark boots stepping cleanly out beneath the ankle-length cloak hem (Z=0.00..0.38).
+    Returns list of (bm_vert, side_sign) for strict left/right lower-leg & foot weighting.
+    """
+    boot_verts_meta = []
+    bones = arm_obj.data.bones
+    wmat = arm_obj.matrix_world
+
+    for side_sign, prefix in ((1.0, "mixamorig:Left"), (-1.0, "mixamorig:Right")):
+        p_foot = wmat @ bones[prefix + "Foot"].head_local
+        cx = p_foot.x
+
+        # Upper boot shaft from Z=0.38 down to ankle Z=0.075 (completely hidden under cloak above Z=0.09)
+        n_u = 16
+        shaft_stations = [
+            (0.380, 0.068, 0.074, 0.015),
+            (0.280, 0.062, 0.068, 0.018),
+            (0.180, 0.056, 0.062, 0.022),
+            (0.105, 0.054, 0.064, 0.022),
+            (0.065, 0.055, 0.075, 0.012),
+        ]
+        s_rings = []
+        for z, rx, ry, cy in shaft_stations:
+            ring = []
+            for iu in range(n_u):
+                th = (2.0 * math.pi * iu) / n_u
+                ring.append((cx + math.sin(th) * rx, cy - math.cos(th) * ry, z))
+            s_rings.append(ring)
+        bm_shaft = add_lofted_tube(bm, uv_layer, s_rings, closed_u=True, cap_start=True, cap_end=False, u_scale=0.8, v_scale=0.8)
+        for v in bm_shaft:
+            boot_verts_meta.append((v, side_sign))
+
+        # Boot foot from heel (Y=+0.075) forward to dark pointed boot toe (Y=-0.225), flat sole at Z=0.002
+        foot_stations = [
+            # (y, rx, z_bot, z_top)
+            (0.075, 0.036, 0.012, 0.068),
+            (0.045, 0.052, 0.000, 0.092),
+            (-0.015, 0.054, 0.000, 0.082),
+            (-0.085, 0.056, 0.000, 0.064),
+            (-0.155, 0.052, 0.000, 0.050),
+            (-0.205, 0.038, 0.004, 0.038),
+            (-0.230, 0.018, 0.010, 0.026),
+        ]
+        f_rings = []
+        for y, rx, zb, zt in foot_stations:
+            zm = 0.5 * (zb + zt)
+            rz = 0.5 * (zt - zb)
+            ring = []
+            for iu in range(n_u):
+                a = (2.0 * math.pi * iu) / n_u
+                sa = math.sin(a)
+                ca = math.cos(a)
+                # Flatten sole bottom cleanly
+                z_pt = zb if sa < -0.35 else (zm + sa * rz)
+                ring.append((cx + ca * rx, y, z_pt))
+            f_rings.append(ring)
+        bm_foot = add_lofted_tube(bm, uv_layer, f_rings, closed_u=True, cap_start=True, cap_end=True, u_scale=0.6, v_scale=0.6)
+        for v in bm_foot:
+            boot_verts_meta.append((v, side_sign))
+
+    return boot_verts_meta
+
+
+def assign_analytical_weights(mesh_obj, arm_obj, arm_v_indices, boot_v_indices):
+    """Assign exact, smooth, artifact-free skin weights for every vertex of the cloaked Maskeli."""
     mesh = mesh_obj.data
     vgs = mesh_obj.vertex_groups
+    vgs.clear()
 
-    def get_vg_idx(name):
-        g = vgs.get(name)
-        return g.index if g else -1
+    # Create vertex groups for all YBot bones
+    for b in arm_obj.data.bones:
+        vgs.new(name=b.name)
 
-    arm_bones = {
-        "mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand",
-        "mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand",
-    }
-    # Add all finger bones to arm_bones
-    for g in vgs:
-        if any(k in g.name for k in ("Thumb", "Index", "Middle", "Ring", "Pinky", "Hand", "ForeArm")):
-            arm_bones.add(g.name)
+    def vg(name):
+        return vgs[name].index
 
-    left_leg_bones = {"mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot", "mixamorig:LeftToeBase"}
-    right_leg_bones = {"mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot", "mixamorig:RightToeBase"}
-    lower_leg_bones = {"mixamorig:LeftLeg", "mixamorig:LeftFoot", "mixamorig:LeftToeBase",
-                       "mixamorig:RightLeg", "mixamorig:RightFoot", "mixamorig:RightToeBase"}
-    spine_bones = {"mixamorig:Hips", "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2",
-                   "mixamorig:Neck", "mixamorig:Head"}
+    bones = arm_obj.data.bones
+    wmat = arm_obj.matrix_world
 
-    idx_to_name = {g.index: g.name for g in vgs}
-    hips_idx = get_vg_idx("mixamorig:Hips")
-    lupleg_idx = get_vg_idx("mixamorig:LeftUpLeg")
-    rupleg_idx = get_vg_idx("mixamorig:RightUpLeg")
+    # Reference arm X positions for Left (+X) and Right (-X)
+    l_sh_x = (wmat @ bones["mixamorig:LeftArm"].head_local).x
+    l_el_x = (wmat @ bones["mixamorig:LeftForeArm"].head_local).x
+    l_wr_x = (wmat @ bones["mixamorig:LeftHand"].head_local).x
 
-    world_mat = mesh_obj.matrix_world
+    arm_set = {idx: side for idx, side in arm_v_indices}
+    boot_set = {idx: side for idx, side in boot_v_indices}
 
-    # Pre-read all weights into python dicts for clean manipulation
-    n_verts = len(mesh.vertices)
     for v in mesh.vertices:
-        wpos = world_mat @ v.co
-        x, y, z = wpos.x, wpos.y, wpos.z
+        idx = v.index
+        x, y, z = v.co.x, v.co.y, v.co.z
+        w = {}
 
-        weights = {}
-        for g in v.groups:
-            if g.weight > 1e-5:
-                weights[g.group] = g.weight
-
-        # 1. Zero out finger weights -> move to Hand so hands/sleeves never spike
-        lhand_idx = get_vg_idx("mixamorig:LeftHand")
-        rhand_idx = get_vg_idx("mixamorig:RightHand")
-        for gidx in list(weights.keys()):
-            gname = idx_to_name.get(gidx, "")
-            if any(k in gname for k in ("Thumb", "Index", "Middle", "Ring", "Pinky")):
-                val = weights.pop(gidx)
-                target = lhand_idx if "Left" in gname else rhand_idx
-                if target >= 0:
-                    weights[target] = weights.get(target, 0.0) + val
-
-        # 2. Prevent arms/sleeves from grabbing torso/skirt or vice versa
-        # In A-pose (before lifting to T-pose), torso/skirt is |x| < 0.21 below z=1.32, or |x| < 0.16 at shoulders.
-        is_torso_or_skirt = (z < 1.28 and abs(x) < 0.22) or (z < 0.90)
-        if is_torso_or_skirt:
-            for gidx in list(weights.keys()):
-                gname = idx_to_name.get(gidx, "")
-                if gname in arm_bones or "Shoulder" in gname:
-                    weights.pop(gidx, None)
-
-        # 3. Separated legs & boots below kaftan hem (z < 0.44): strict left/right separation!
-        if z < 0.44:
-            for gidx in list(weights.keys()):
-                gname = idx_to_name.get(gidx, "")
-                if x >= 0.0 and gname in right_leg_bones:
-                    weights.pop(gidx, None)
-                elif x < 0.0 and gname in left_leg_bones:
-                    weights.pop(gidx, None)
-                elif gname in arm_bones or "Spine" in gname or "Neck" in gname or "Head" in gname:
-                    weights.pop(gidx, None)
-
-        # 4. Kaftan skirt zone (0.44 <= z <= 0.96, |x| < 0.26):
-        # Prevent shin/foot from pulling the kaftan hem down sharply, and blend smoothly
-        # between Hips, LeftUpLeg, and RightUpLeg so the robe flows cleanly without tearing!
-        if 0.44 <= z <= 0.96 and abs(x) < 0.26:
-            # Remove lower-leg / foot / arm bleed from the skirt
-            for gidx in list(weights.keys()):
-                gname = idx_to_name.get(gidx, "")
-                if gname in lower_leg_bones or gname in arm_bones:
-                    weights.pop(gidx, None)
-            # Smooth analytical blend across skirt height and X:
-            # At z=0.96 (waist), mostly Hips (0.90); at z=0.44 (hem), blend softly so front center doesn't jut out
-            t_z = max(0.0, min(1.0, (z - 0.44) / (0.96 - 0.44)))  # 0 at hem, 1 at waist
-            center_damp = max(0.0, 1.0 - abs(x) / 0.09)
-            hips_share = min(0.92, 0.35 + 0.55 * (t_z ** 1.1) + 0.16 * center_damp * (1.0 - t_z))
-            leg_share = 1.0 - hips_share
-            # Smooth left/right thigh transition across X in [-0.13, +0.13]
-            s = max(-1.0, min(1.0, x / 0.13))
-            left_frac = 0.5 + 0.5 * math.sin(s * math.pi * 0.5)
-            right_frac = 1.0 - left_frac
-            # Preserve any Spine weight near the waist (z > 0.85)
-            spine_w = sum(val for gi, val in weights.items() if idx_to_name.get(gi, "") == "mixamorig:Spine")
-            spine_w = min(spine_w, 0.35 * max(0.0, (z - 0.84) / 0.12))
-            rem = 1.0 - spine_w
-            new_w = {}
-            if spine_w > 1e-4:
-                sp_idx = get_vg_idx("mixamorig:Spine")
-                if sp_idx >= 0:
-                    new_w[sp_idx] = spine_w
-            if hips_idx >= 0:
-                new_w[hips_idx] = rem * hips_share
-            if lupleg_idx >= 0 and leg_share * left_frac > 1e-4:
-                new_w[lupleg_idx] = rem * leg_share * left_frac
-            if rupleg_idx >= 0 and leg_share * right_frac > 1e-4:
-                new_w[rupleg_idx] = rem * leg_share * right_frac
-            weights = new_w
-
-        # 5. Upper body (z > 1.52): lock head/turban to Head/Neck so it doesn't deform weirdly
-        if z > 1.54 and abs(x) < 0.15:
-            head_idx = get_vg_idx("mixamorig:Head")
-            neck_idx = get_vg_idx("mixamorig:Neck")
-            t_h = max(0.0, min(1.0, (z - 1.54) / 0.08))
-            weights = {}
-            if head_idx >= 0 and t_h > 1e-4:
-                weights[head_idx] = t_h
-            if neck_idx >= 0 and (1.0 - t_h) > 1e-4:
-                weights[neck_idx] = 1.0 - t_h
-
-        # Fallback if a vertex lost all weights
-        if not weights:
-            if z < 0.44:
-                fallback = get_vg_idx("mixamorig:LeftLeg" if x >= 0 else "mixamorig:RightLeg")
+        if idx in arm_set:
+            side = arm_set[idx]
+            prefix = "mixamorig:Left" if side > 0 else "mixamorig:Right"
+            ax = abs(x)
+            # Strictly arm/forearm/hand ONLY so scaling *Arm bone to 0 hides the entire sleeve+hand cleanly!
+            if ax < l_el_x - 0.045:
+                w[vg(prefix + "Arm")] = 1.0
+            elif ax < l_el_x + 0.045:
+                t = smoothstep(l_el_x - 0.045, l_el_x + 0.045, ax)
+                w[vg(prefix + "Arm")] = 1.0 - t
+                w[vg(prefix + "ForeArm")] = t
+            elif ax < l_wr_x - 0.030:
+                w[vg(prefix + "ForeArm")] = 1.0
+            elif ax < l_wr_x + 0.030:
+                t = smoothstep(l_wr_x - 0.030, l_wr_x + 0.030, ax)
+                w[vg(prefix + "ForeArm")] = 1.0 - t
+                w[vg(prefix + "Hand")] = t
             else:
-                fallback = hips_idx
-            if fallback >= 0:
-                weights[fallback] = 1.0
+                w[vg(prefix + "Hand")] = 1.0
 
-        # Normalize and write back
-        total = sum(weights.values())
+        elif idx in boot_set:
+            side = boot_set[idx]
+            prefix = "mixamorig:Left" if side > 0 else "mixamorig:Right"
+            if z > 0.135:
+                w[vg(prefix + "Leg")] = 1.0
+            elif z > 0.085:
+                t = smoothstep(0.085, 0.135, z)
+                w[vg(prefix + "Leg")] = t
+                w[vg(prefix + "Foot")] = 1.0 - t
+            else:
+                if y > -0.095:
+                    w[vg(prefix + "Foot")] = 1.0
+                elif y > -0.145:
+                    t = smoothstep(-0.095, -0.145, y)
+                    w[vg(prefix + "Foot")] = 1.0 - t
+                    w[vg(prefix + "ToeBase")] = t
+                else:
+                    w[vg(prefix + "ToeBase")] = 1.0
+
+        else:
+            # Cloak, mantle, cowl, and deep hood!
+            if z >= 1.545:
+                # Hood: mostly Head, smoothly blending Neck at bottom cowl
+                t_head = smoothstep(1.545, 1.625, z)
+                # Back cowl tail stays slightly blended with Neck/Spine2 so it drapes smoothly when leaning
+                back_damp = 0.25 * smoothstep(0.08, 0.20, y) * (1.0 - smoothstep(1.56, 1.72, z))
+                hw = clamp(t_head - back_damp, 0.15, 1.0)
+                w[vg("mixamorig:Head")] = hw
+                if 1.0 - hw > 1e-4:
+                    w[vg("mixamorig:Neck")] = 1.0 - hw
+
+            elif z >= 1.445:
+                # Cowl & upper shoulder mantle: smooth bridge Spine2 -> Neck -> Head
+                t_up = smoothstep(1.445, 1.545, z)
+                # Center throat/neck blends into Neck/Head; outer shoulders stay on Spine2 + subtle Shoulder
+                r_neck = math.hypot(x, y - 0.02)
+                cowl_factor = 1.0 - smoothstep(0.14, 0.23, r_neck)
+                neck_w = t_up * (0.45 + 0.45 * cowl_factor)
+                head_w = t_up * t_up * 0.22 * cowl_factor
+                sp2_w = max(0.05, 1.0 - neck_w - head_w)
+                # Gentle shoulder motion on outer mantle caps
+                sh_w = 0.20 * smoothstep(0.16, 0.27, abs(x)) * (1.0 - t_up * 0.5)
+                if sh_w > 1e-4:
+                    sp2_w = max(0.05, sp2_w - sh_w)
+                    w[vg("mixamorig:LeftShoulder" if x >= 0 else "mixamorig:RightShoulder")] = sh_w
+                w[vg("mixamorig:Spine2")] = sp2_w
+                if neck_w > 1e-4:
+                    w[vg("mixamorig:Neck")] = neck_w
+                if head_w > 1e-4:
+                    w[vg("mixamorig:Head")] = head_w
+
+            elif z >= 0.94:
+                # Torso cloak & mantle (Z=0.94..1.445): smooth spine chain Hips -> Spine -> Spine1 -> Spine2
+                # Spine centers: Hips=0.998, Spine=1.097, Spine1=1.214, Spine2=1.347
+                if z < 1.10:
+                    t = smoothstep(0.94, 1.10, z)
+                    w[vg("mixamorig:Hips")] = 1.0 - t
+                    w[vg("mixamorig:Spine")] = t
+                elif z < 1.23:
+                    t = smoothstep(1.10, 1.23, z)
+                    w[vg("mixamorig:Spine")] = 1.0 - t
+                    w[vg("mixamorig:Spine1")] = t
+                elif z < 1.36:
+                    t = smoothstep(1.23, 1.36, z)
+                    w[vg("mixamorig:Spine1")] = 1.0 - t
+                    w[vg("mixamorig:Spine2")] = t
+                else:
+                    w[vg("mixamorig:Spine2")] = 1.0
+                    # Subtle outer shoulder drift on mantle flanks
+                    sh_w = 0.16 * smoothstep(0.18, 0.29, abs(x)) * smoothstep(1.36, 1.44, z)
+                    if sh_w > 1e-4:
+                        w[vg("mixamorig:Spine2")] = 1.0 - sh_w
+                        w[vg("mixamorig:LeftShoulder" if x >= 0 else "mixamorig:RightShoulder")] = sh_w
+
+            else:
+                # Long ankle-length cloak skirt (Z=0.055..0.94):
+                # Smoothly sways with left/right leg stride while maintaining full draped bell silhouette!
+                t_z = clamp((z - 0.085) / (0.94 - 0.085), 0.0, 1.0)  # 0 at ankle hem, 1 at hips
+                hips_w = 0.20 + 0.75 * (t_z ** 1.35)
+                leg_total = 1.0 - hips_w
+                # Smooth left/right split across X so center hem flows smoothly between legs
+                sx = clamp(x / 0.16, -1.0, 1.0)
+                l_frac = 0.5 + 0.5 * math.sin(sx * math.pi * 0.5)
+                r_frac = 1.0 - l_frac
+                # Below knee (Z<0.52), transfer part of thigh influence to shin so hem swings gently with steps
+                shin_frac = smoothstep(0.52, 0.09, z) * 0.48
+                up_w = leg_total * (1.0 - shin_frac)
+                sh_w = leg_total * shin_frac
+
+                w[vg("mixamorig:Hips")] = hips_w
+                if up_w * l_frac > 1e-4:
+                    w[vg("mixamorig:LeftUpLeg")] = up_w * l_frac
+                if up_w * r_frac > 1e-4:
+                    w[vg("mixamorig:RightUpLeg")] = up_w * r_frac
+                if sh_w * l_frac > 1e-4:
+                    w[vg("mixamorig:LeftLeg")] = sh_w * l_frac
+                if sh_w * r_frac > 1e-4:
+                    w[vg("mixamorig:RightLeg")] = sh_w * r_frac
+
+        # Keep top 4 influences and normalize
+        items = sorted(w.items(), key=lambda kv: kv[1], reverse=True)[:4]
+        total = sum(val for _, val in items)
         if total > 1e-6:
-            for gidx in list(weights.keys()):
-                weights[gidx] /= total
-
-        # Remove vertex from all groups, then assign cleaned weights
-        for g in v.groups:
-            if g.group not in weights:
-                vgs[g.group].remove([v.index])
-        for gidx, val in weights.items():
-            vgs[gidx].add([v.index], val, 'REPLACE')
-
-    # Smooth weights slightly on the whole mesh and enforce max 4 influences per vertex
-    set_active(mesh_obj)
-    bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
-    bpy.ops.object.vertex_group_smooth(group_select_mode='ALL', factor=0.35, repeat=2, expand=0.0)
-    bpy.ops.object.vertex_group_limit_total(group_select_mode='ALL', limit=4)
-    bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
-    bpy.ops.object.mode_set(mode='OBJECT')
-    print(f"MASKELI_WEIGHTS: cleaned {n_verts} verts")
+            for gidx, val in items:
+                vgs[gidx].add([idx], val / total, 'REPLACE')
 
 
 def build_rig():
     clear_scene()
 
-    # 1. Import YBot armature (keep untouched rest pose!)
+    # 1. Import untouched YBot T-pose armature
     bpy.ops.import_scene.fbx(filepath=YBOT_FBX)
     ybot_arm = None
     for obj in list(bpy.data.objects):
@@ -218,128 +643,59 @@ def build_rig():
         else:
             bpy.data.objects.remove(obj, do_unlink=True)
     assert ybot_arm is not None, "YBot armature not found"
-    # Clear any animation on YBot
     if ybot_arm.animation_data:
         ybot_arm.animation_data_clear()
 
-    # 2. Import Maskeli_Govde mesh
-    bpy.ops.import_scene.fbx(filepath=MESH_FBX)
-    mesh_obj = [o for o in bpy.data.objects if o.type == 'MESH'][0]
-    mesh_obj.name = "SK_Maskeli_Govde"
+    # 2. Construct the sculpted hooded cloak + mantle + dark sleeves/gloves + dark boots mesh
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
 
-    # Decimate to ~16k tris to match SM_Maskeli_Govde budget and keep FBX/uasset compact
-    orig_polys = len(mesh_obj.data.polygons)
-    if orig_polys > 16500:
-        set_active(mesh_obj)
-        dec = mesh_obj.modifiers.new("Decimate", 'DECIMATE')
-        dec.ratio = 16000.0 / float(orig_polys)
-        dec.use_collapse_triangulate = True
-        bpy.ops.object.modifier_apply(modifier=dec.name)
-    print(f"MASKELI_DECIMATE: {orig_polys} -> {len(mesh_obj.data.polygons)} polys")
+    build_cloak_and_mantle(bm, uv_layer)
+    build_deep_hood(bm, uv_layer)
+    arm_meta = build_arms_and_gloves(bm, uv_layer, ybot_arm)
+    boot_meta = build_dark_boots(bm, uv_layer, ybot_arm)
 
-    # Align Maskeli_Govde to YBot:
-    # Tripo faces +X, YBot faces -Y -> rotate -90 deg around Z.
-    # Scale so height = 1.80m (matching YBot 1.805m) and feet rest on Z=0.
-    pts = [mesh_obj.matrix_world @ mathutils.Vector(c) for c in mesh_obj.bound_box]
-    min_z = min(p.z for p in pts)
-    max_z = max(p.z for p in pts)
-    h = max_z - min_z
-    scale_f = 1.80 / h
-    mesh_obj.rotation_euler = (0.0, 0.0, -math.pi / 2.0)
-    mesh_obj.scale = (scale_f, scale_f, scale_f)
-    mesh_obj.location = (0.0, 0.0, -min_z * scale_f)
-    set_active(mesh_obj)
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
 
-    # Shift Y slightly so spine/hips align with YBot's Y center (~0.01)
-    verts_w = [v.co for v in mesh_obj.data.vertices]
-    torso_y = [v.y for v in verts_w if 0.90 < v.z < 1.45 and abs(v.x) < 0.15]
-    if torso_y:
-        avg_y = sum(torso_y) / len(torso_y)
-        shift_y = 0.02 - avg_y
-        mesh_obj.location.y = shift_y
-        bpy.ops.object.transform_apply(location=True, rotation=False, scale=False)
-        print(f"MASKELI_ALIGN: torso avg_y={avg_y:.4f} shifted by {shift_y:.4f}")
+    # Record vertex indices for arms and boots before finalizing mesh
+    bm.verts.ensure_lookup_table()
+    arm_v_indices = [(v.index, side) for v, side in arm_meta if v.is_valid]
+    boot_v_indices = [(v.index, side) for v, side in boot_meta if v.is_valid]
 
-    arm_down_angle, lf_x, rf_x = measure_mesh_arms_and_legs(mesh_obj)
+    mesh_data = bpy.data.meshes.new("SK_Maskeli_Govde")
+    bm.to_mesh(mesh_data)
+    bm.free()
 
-    # 3. Create temporary A-pose duplicate of YBot armature to bind A-pose mesh cleanly
-    set_active(ybot_arm)
-    bpy.ops.object.duplicate()
-    apose_arm = bpy.context.active_object
-    apose_arm.name = "Arm_APose"
+    # Single material slot so MI_Maskeli_Skel binds cleanly to the whole robe/hood/gloves/boots
+    mat = bpy.data.materials.new("MI_Maskeli_Skel")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = (0.035, 0.042, 0.058, 1.0)
+        bsdf.inputs["Roughness"].default_value = 0.85
+    mesh_data.materials.append(mat)
 
-    # Compute exact local rotation needed to swing LeftArm and RightArm downward from T-pose to A-pose
-    # In Blender world space, LeftArm points along +X, RightArm points along -X.
-    # Swinging LeftArm down by arm_down_angle rotates around world +Y by +arm_down_angle!
-    # Swinging RightArm down by arm_down_angle rotates around world +Y by -arm_down_angle!
-    # Also widen legs slightly in A-pose to match Maskeli's wider foot stance (YBot feet are at +-0.091, Maskeli at +-0.145)
-    leg_out_angle = math.atan2(max(0.0, lf_x - 0.091), 0.85)
-    print(f"MASKELI_POSE_FIT: arm_down_deg={math.degrees(arm_down_angle):.1f}, leg_out_deg={math.degrees(leg_out_angle):.1f}")
+    mesh_obj = bpy.data.objects.new("SK_Maskeli_Govde", mesh_data)
+    bpy.context.scene.collection.objects.link(mesh_obj)
 
-    set_active(apose_arm)
-    bpy.ops.object.mode_set(mode='POSE')
+    # 3. Assign exact analytical weights and parent to untouched YBot armature
+    assign_analytical_weights(mesh_obj, ybot_arm, arm_v_indices, boot_v_indices)
 
-    def rotate_pose_bone_world(arm_obj, bone_name, world_axis, angle_rad):
-        pb = arm_obj.pose.bones[bone_name]
-        pb.rotation_mode = 'QUATERNION'
-        # Convert world rotation axis to bone local space
-        bone_world = (arm_obj.matrix_world @ pb.matrix).to_3x3().normalized()
-        local_axis = bone_world.inverted() @ mathutils.Vector(world_axis)
-        q_delta = mathutils.Quaternion(local_axis.normalized(), angle_rad)
-        pb.rotation_quaternion = q_delta @ pb.rotation_quaternion
-        bpy.context.view_layer.update()
-        return q_delta
-
-    # Store deltas so we can invert back to exact T-pose later
-    deltas = {}
-    deltas["mixamorig:LeftArm"] = rotate_pose_bone_world(apose_arm, "mixamorig:LeftArm", (0, 1, 0), arm_down_angle)
-    deltas["mixamorig:RightArm"] = rotate_pose_bone_world(apose_arm, "mixamorig:RightArm", (0, 1, 0), -arm_down_angle)
-    if leg_out_angle > 0.01:
-        deltas["mixamorig:LeftUpLeg"] = rotate_pose_bone_world(apose_arm, "mixamorig:LeftUpLeg", (0, 1, 0), -leg_out_angle)
-        deltas["mixamorig:RightUpLeg"] = rotate_pose_bone_world(apose_arm, "mixamorig:RightUpLeg", (0, 1, 0), leg_out_angle)
-
-    # Apply this A-pose as rest pose on apose_arm
-    bpy.ops.pose.armature_apply(selected=False)
-    bpy.ops.object.mode_set(mode='OBJECT')
-
-    # 4. Bind Maskeli_Govde to apose_arm with Automatic Weights
-    bpy.ops.object.select_all(action='DESELECT')
-    mesh_obj.select_set(True)
-    apose_arm.select_set(True)
-    bpy.context.view_layer.objects.active = apose_arm
-    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
-
-    # Clean weights while mesh is still in A-pose (matching our spatial coordinates!)
-    clean_weights(mesh_obj, apose_arm)
-
-    # 5. Rotate apose_arm BACK to exact YBot T-pose, and bake mesh into T-pose!
-    set_active(apose_arm)
-    bpy.ops.object.mode_set(mode='POSE')
-    for bname, q_delta in deltas.items():
-        pb = apose_arm.pose.bones[bname]
-        pb.rotation_mode = 'QUATERNION'
-        pb.rotation_quaternion = q_delta.inverted()
-    bpy.context.view_layer.update()
-    bpy.ops.object.mode_set(mode='OBJECT')
-
-    # Apply the Armature modifier on mesh_obj so vertices are now permanently in T-pose!
-    set_active(mesh_obj)
-    for mod in list(mesh_obj.modifiers):
-        if mod.type == 'ARMATURE':
-            bpy.ops.object.modifier_apply(modifier=mod.name)
-    # Unparent mesh_obj keeping transform, delete apose_arm
-    bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
-    bpy.data.objects.remove(apose_arm, do_unlink=True)
-
-    # 6. Parent T-posed mesh_obj to the ORIGINAL untouched YBot T-pose armature!
     bpy.ops.object.select_all(action='DESELECT')
     mesh_obj.select_set(True)
     ybot_arm.select_set(True)
     bpy.context.view_layer.objects.active = ybot_arm
-    bpy.ops.object.parent_set(type='ARMATURE')  # Keeps existing cleaned vertex groups!
+    bpy.ops.object.parent_set(type='ARMATURE')
 
-    # Rename armature cleanly? Keep 'Armature' (same as Mixamo FBXs) so Unreal matches seamlessly!
+    # Print mesh stats & bounding box
+    zs = [v.co.z for v in mesh_obj.data.vertices]
+    xs = [v.co.x for v in mesh_obj.data.vertices]
+    ys = [v.co.y for v in mesh_obj.data.vertices]
+    print(f"MASKELI_MESH: verts={len(mesh_obj.data.vertices)} tris={len(mesh_obj.data.polygons)} "
+          f"X=[{min(xs):.3f},{max(xs):.3f}] Y=[{min(ys):.3f},{max(ys):.3f}] Z=[{min(zs):.3f},{max(zs):.3f}]")
+
+    # 4. Export FBX
     print(f"MASKELI_EXPORT: writing {OUT_FBX}")
     bpy.ops.object.select_all(action='DESELECT')
     ybot_arm.select_set(True)
@@ -357,8 +713,7 @@ def build_rig():
     )
     print(f"MASKELI_EXPORT: done, size={os.path.getsize(OUT_FBX)} bytes")
 
-    # 7. Render Blender preview in A_Masked_Walk pose!
-    # Import A_Masked_Walk.fbx just to grab its action and assign it to ybot_arm
+    # 5. Measure exact stride & foot-plant phases on A_Masked_Walk + render Blender previews
     before_objs = set(bpy.data.objects)
     bpy.ops.import_scene.fbx(filepath=WALK_FBX)
     walk_objs = [o for o in bpy.data.objects if o not in before_objs]
@@ -372,58 +727,61 @@ def build_rig():
     for o in walk_objs:
         bpy.data.objects.remove(o, do_unlink=True)
 
-    # Assign diffuse texture for clear visual inspection
-    mat = bpy.data.materials.new("PreviewMat")
-    mat.use_nodes = True
-    nt = mat.node_tree
-    bsdf = nt.nodes.get("Principled BSDF")
-    if os.path.exists(TEX_PATH):
-        tex = nt.nodes.new("ShaderNodeTexImage")
-        tex.image = bpy.data.images.load(TEX_PATH)
-        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    bsdf.inputs["Roughness"].default_value = 0.85
-    mesh_obj.data.materials.clear()
-    mesh_obj.data.materials.append(mat)
-
     scene = bpy.context.scene
+    fr0, fr1 = int(walk_action.frame_range[0]), int(walk_action.frame_range[1])
+    lf_data, rf_data = [], []
+    for f in range(fr0, fr1 + 1):
+        scene.frame_set(f)
+        bpy.context.view_layer.update()
+        lf = ybot_arm.matrix_world @ ybot_arm.pose.bones["mixamorig:LeftFoot"].head
+        rf = ybot_arm.matrix_world @ ybot_arm.pose.bones["mixamorig:RightFoot"].head
+        lf_data.append((f, lf.y, lf.z))
+        rf_data.append((f, rf.y, rf.z))
+
+    # Measure planted ground travel per step: sum backward dy while foot is near ground (z < min_z + 0.035)
+    lf_min_z = min(d[2] for d in lf_data)
+    rf_min_z = min(d[2] for d in rf_data)
+    lf_ground_travel = sum(
+        max(0.0, lf_data[i + 1][1] - lf_data[i][1])
+        for i in range(len(lf_data) - 1)
+        if lf_data[i][2] <= lf_min_z + 0.035 and lf_data[i + 1][2] <= lf_min_z + 0.035
+    )
+    rf_ground_travel = sum(
+        max(0.0, rf_data[i + 1][1] - rf_data[i][1])
+        for i in range(len(rf_data) - 1)
+        if rf_data[i][2] <= rf_min_z + 0.035 and rf_data[i + 1][2] <= rf_min_z + 0.035
+    )
+    lf_span = max(d[1] for d in lf_data) - min(d[1] for d in lf_data)
+    rf_span = max(d[1] for d in rf_data) - min(d[1] for d in rf_data)
+    # Foot plant frames: where foot reaches forward-most (-Y min) and touches ground
+    lf_plant_f = min(lf_data, key=lambda d: d[1])[0]
+    rf_plant_f = min(rf_data, key=lambda d: d[1])[0]
+    cycle_sec = (fr1 - fr0) / 30.0
+    print(f"MASKELI_STRIDE: frames={fr0}..{fr1} ({cycle_sec:.3f}s) "
+          f"lf_span={lf_span:.3f}m rf_span={rf_span:.3f}m "
+          f"lf_ground={lf_ground_travel:.3f}m rf_ground={rf_ground_travel:.3f}m "
+          f"lf_plant={lf_plant_f} (phase={(lf_plant_f-fr0)/max(1,fr1-fr0):.3f}) "
+          f"rf_plant={rf_plant_f} (phase={(rf_plant_f-fr0)/max(1,fr1-fr0):.3f})")
+
     scene.render.engine = 'BLENDER_WORKBENCH'
     scene.display.shading.light = 'STUDIO'
-    scene.display.shading.color_type = 'TEXTURE' if os.path.exists(TEX_PATH) else 'MATERIAL'
+    scene.display.shading.color_type = 'MATERIAL'
     scene.render.resolution_x = 640
     scene.render.resolution_y = 640
     scene.render.image_settings.file_format = 'PNG'
 
     cam_data = bpy.data.cameras.new("Cam")
     cam_data.type = 'ORTHO'
-    cam_data.ortho_scale = 2.15
+    cam_data.ortho_scale = 2.25
     cam = bpy.data.objects.new("Cam", cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
 
-    # Measure foot travel (stride length) across the walk cycle for accurate Unreal play rate matching
-    lf_ys = []
-    rf_ys = []
-    fr0, fr1 = int(walk_action.frame_range[0]), int(walk_action.frame_range[1])
-    for f in range(fr0, fr1 + 1):
-        scene.frame_set(f)
-        bpy.context.view_layer.update()
-        lf = ybot_arm.matrix_world @ ybot_arm.pose.bones["mixamorig:LeftFoot"].head
-        rf = ybot_arm.matrix_world @ ybot_arm.pose.bones["mixamorig:RightFoot"].head
-        lf_ys.append(lf.y)
-        rf_ys.append(rf.y)
-    # In-place walk: foot sweeps backward while planted; stride ~ 2 * (max(y) - min(y))
-    lf_span = max(lf_ys) - min(lf_ys)
-    rf_span = max(rf_ys) - min(rf_ys)
-    cycle_sec = (fr1 - fr0) / 30.0
-    print(f"MASKELI_STRIDE: frames={fr0}..{fr1} ({cycle_sec:.3f}s) lf_span={lf_span:.3f}m rf_span={rf_span:.3f}m "
-          f"cycle_dist_180cm={(lf_span + rf_span):.3f}m speed_at_200cm={((lf_span + rf_span) * 200.0 / 1.80 / cycle_sec):.1f}cm/s")
-
-    # Render side views at frames 1, 12, 23 and 3/4 front view at frame 12
     renders = [
-        ("maskeli_walk_side_f01.png", 1, (3.0, 0.0, 0.90), (math.pi / 2.0, 0.0, math.pi / 2.0)),
-        ("maskeli_walk_side_f12.png", 12, (3.0, 0.0, 0.90), (math.pi / 2.0, 0.0, math.pi / 2.0)),
-        ("maskeli_walk_side_f23.png", 23, (3.0, 0.0, 0.90), (math.pi / 2.0, 0.0, math.pi / 2.0)),
-        ("maskeli_walk_front34_f12.png", 12, (1.8, -2.4, 0.90), (math.pi / 2.0, 0.0, math.atan2(1.8, 2.4))),
+        ("maskeli_walk_side_f01.png", 1, (3.0, 0.0, 0.96), (math.pi / 2.0, 0.0, math.pi / 2.0)),
+        ("maskeli_walk_side_f12.png", 12, (3.0, 0.0, 0.96), (math.pi / 2.0, 0.0, math.pi / 2.0)),
+        ("maskeli_walk_side_f23.png", 23, (3.0, 0.0, 0.96), (math.pi / 2.0, 0.0, math.pi / 2.0)),
+        ("maskeli_walk_front34_f12.png", 12, (1.8, -2.4, 0.96), (math.pi / 2.0, 0.0, math.atan2(1.8, 2.4))),
     ]
     for fname, frame, loc, rot in renders:
         scene.frame_set(frame)
@@ -432,6 +790,24 @@ def build_rig():
         cam.rotation_euler = rot
         scene.render.filepath = os.path.join(PREVIEW_DIR, fname)
         bpy.ops.render.render(write_still=True)
+
+    # Also preview standing front pose
+    before_objs = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=STAND_FBX)
+    stand_objs = [o for o in bpy.data.objects if o not in before_objs]
+    stand_arm = [o for o in stand_objs if o.type == 'ARMATURE'][0]
+    stand_act = stand_arm.animation_data.action
+    ybot_arm.animation_data.action = stand_act
+    if hasattr(stand_act, "slots") and len(stand_act.slots) > 0:
+        ybot_arm.animation_data.action_slot = stand_act.slots[0]
+    for o in stand_objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    scene.frame_set(1)
+    bpy.context.view_layer.update()
+    cam.location = (0.0, -3.0, 0.96)
+    cam.rotation_euler = (math.pi / 2.0, 0.0, 0.0)
+    scene.render.filepath = os.path.join(PREVIEW_DIR, "maskeli_stand_front.png")
+    bpy.ops.render.render(write_still=True)
 
 
 build_rig()

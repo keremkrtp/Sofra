@@ -34,6 +34,15 @@ struct FSofraBodyAnimProxy : public FAnimInstanceProxy
 	float BlendSpeed = 4.5f;
 	bool bInitializedPhase = false;
 	float PendingPhase = 0.f;
+
+	// Omurga durus/egilme duzeltmesi (derece): durusta one egik, yuruyuste dik; dinamik SetBodyLean icin temel.
+	float BasePitchA = 0.f;
+	float BasePitchB = 0.f;
+	float TargetLeanForward = 0.f;
+	float TargetLeanSide = 0.f;
+	float CurrentLeanForward = 0.f;
+	float CurrentLeanSide = 0.f;
+	float LeanInterpSpeed = 8.f;
 };
 
 /** Blueprint gerektirmeyen iki durumlu govde animasyon ornegi. */
@@ -45,6 +54,8 @@ class SOFRA_API USofraBodyAnimInstance : public UAnimInstance
 public:
 	void Configure(UAnimSequence* InAnimA, UAnimSequence* InAnimB, float InBlendSpeed = 4.5f, float InitialPhase = 0.f);
 	void SetBlendState(float InTargetAlpha, float InRateA = 1.f, float InRateB = 1.f);
+	void SetBaseSpinePitch(float InPitchA, float InPitchB);
+	void SetSpineLean(float InForwardDeg, float InSideDeg, float InInterpSpeed = 8.f);
 
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override { return &Proxy; }
@@ -65,6 +76,11 @@ private:
 	float DesiredBlendSpeed = 4.5f;
 	float InitialPhaseValue = 0.f;
 	bool bPhasePending = false;
+	float DesiredBasePitchA = 0.f;
+	float DesiredBasePitchB = 0.f;
+	float DesiredLeanForward = 0.f;
+	float DesiredLeanSide = 0.f;
+	float DesiredLeanSpeed = 8.f;
 
 	UPROPERTY(Transient)
 	FSofraBodyAnimProxy Proxy{ this };
