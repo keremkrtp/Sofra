@@ -471,6 +471,8 @@ void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 	{
 		// Corba kasigi kalkarken fare yatay hareketi kasigi dengeler; bakis yerinde kalir.
 		D->AddSpoonMouse(Axis.X * LookSensitivity * MouseSpeedScale);
+		// Kadeh hizalamada dikey fare kadehi kaldirir/indirir (yukari arti).
+		D->AddGobletMouse(Axis.Y * LookSensitivity * MouseSpeedScale * (bInvertY ? -1.f : 1.f));
 		return;
 	}
 	if (FocusLeft > 0.f)

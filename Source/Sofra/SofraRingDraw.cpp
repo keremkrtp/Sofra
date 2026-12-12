@@ -171,4 +171,28 @@ void ASofraHUD::DrawTaskRings(const ASofraDirector* D, float Scale)
 		DrawLine(C0.X - HalfW, LineY, C0.X + HalfW, LineY, WithAlpha(RingCream, 0.3f), 2.f * Scale);
 		if (Progress > 0.01f) { DrawLine(C0.X - HalfW, LineY, C0.X - HalfW + 2.f * HalfW * FMath::Clamp(Progress, 0.f, 1.f), LineY, WithAlpha(RingGold, 0.95f), 3.5f * Scale); }
 	}
+	// 4. Kadeh dikey gostergesi (corba yayinin dikeyi): kadehin yaninda cubuk; yaslinin isareti altin cizgi,
+	//    hemen altinda krem kalin bant (dogru yer), ustu kirmizi; oyuncu isareti buyuk; ilerleme yaninda dolan cizgi.
+	float GE = 0.f, GP = 0.f, GB = 0.f, GPr = 0.f;
+	bool bGGood = false, bGAbove = false;
+	if (D->GetGobletGauge(At, GE, GP, GB, GPr, bGGood, bGAbove) && ToScreen(At, S))
+	{
+		const float Hh = 240.f * Scale;
+		const float X = FMath::Clamp(S.X + (S.X > Canvas->ClipX * 0.5f ? -95.f : 95.f) * Scale, 50.f * Scale, Canvas->ClipX - 50.f * Scale);
+		const float Y0 = FMath::Clamp(S.Y + Hh * 0.45f, Hh + 24.f * Scale, Canvas->ClipY - 24.f * Scale);
+		auto YOf = [Y0, Hh](float V) { return Y0 - FMath::Clamp(V, 0.f, 1.f) * Hh; };
+		const FLinearColor Dark(0.05f, 0.03f, 0.02f, 0.6f);
+		DrawLine(X, Y0, X, Y0 - Hh, Dark, 11.f * Scale);
+		DrawLine(X, Y0, X, Y0 - Hh, WithAlpha(RingCream, 0.25f), 3.f * Scale);
+		DrawLine(X, YOf(GE), X, Y0 - Hh, WithAlpha(RingRed, 0.6f), 5.f * Scale);
+		DrawLine(X, YOf(GE), X, YOf(GE - GB), WithAlpha(RingCream, 0.9f), 9.f * Scale);
+		DrawLine(X - 18.f * Scale, YOf(GE), X + 18.f * Scale, YOf(GE), WithAlpha(RingGold, 1.f), 4.f * Scale);
+		const FLinearColor PCol = bGAbove ? RingRed : (bGGood ? RingGold : RingAmber);
+		const float PY = YOf(GP);
+		DrawLine(X - 26.f * Scale, PY, X + 26.f * Scale, PY, Dark, 9.f * Scale);
+		DrawLine(X - 24.f * Scale, PY, X + 24.f * Scale, PY, WithAlpha(PCol, 1.f), 5.f * Scale);
+		for (float Rr = 3.f; Rr <= 10.f; Rr += 2.5f) { DrawRingArc(X, PY, Rr * Scale, WithAlpha(PCol, 1.f), 2.f * Scale, 0.f, 360.f, Scale); }
+		DrawLine(X + 34.f * Scale, Y0, X + 34.f * Scale, Y0 - Hh, Dark, 5.f * Scale);
+		if (GPr > 0.01f) { DrawLine(X + 34.f * Scale, Y0, X + 34.f * Scale, Y0 - Hh * GPr, WithAlpha(RingGold, 0.95f), 3.5f * Scale); }
+	}
 }
