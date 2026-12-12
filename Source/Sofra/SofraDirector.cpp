@@ -3716,6 +3716,7 @@ void ASofraDirector::EndRaid()
 	StopHeartbeat();
 	ResetCandleDim();
 	DreadTarget = 0.f;
+	++RaidsThisService;
 	UE_LOG(LogSofra, Log, TEXT("Maskeli cikti."));
 }
 
@@ -5241,6 +5242,10 @@ void ASofraDirector::StartMeal()
 	MealClock = 0.f;
 	bElderFinished = false;
 	ServiceStartTime = GetWorld()->GetTimeSeconds();
+	PlateDoneAt = -1.f;
+	IdleAfterPlate = 0.f;
+	RaidsThisService = 0;
+	bRushed = false;
 	Food.Reset();
 	BitesTotal = BitesLeft = 0;
 	if (!IsMealService())
@@ -5261,6 +5266,7 @@ void ASofraDirector::StartMeal()
 	WaveK = 0;
 	WaveMisses = 0;
 	SpoonHops = 0;
+	SpoonSpillK = -1;
 	GobletPhase = 0;
 	GobletRound = 0;
 	WorkPauseUntil = 0.f;
@@ -5314,6 +5320,29 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 			|| (Service == ESofraService::Bread && IsHandWork() && BitesLeft > 0)
 			|| (Service == ESofraService::Salt && HasFlag(Flag_SaltOffered) && (!bDutyDone || GetWorld()->GetTimeSeconds() - DutyDoneAt < 9.f));
 		if (MealClock >= MealLengthNow() && !bRaidPending && !bSwapHolds) { ElderFinished(); }
+	}
+	if (PlateDoneAt >= 0.f && !bServiceDone && !bFailed && IsMealService())
+	{
+		const bool bDutyOpen = (Service == ESofraService::Salt || Service == ESofraService::Goblet) && !bDutyDone;
+		const bool bBusy = bRaid || bInViolation || DarkPhase != 0 || EyePhase != 0 || bDutyOpen;
+		if (!bBusy) { IdleAfterPlate += DeltaSeconds; }
+		// Baskin henuz gelmediyse (maskeli servisinde ilk baskin, tuzda rastgele baskin) bekletme: hemen gelsin.
+		const bool bRaidOwed = (Service == ESofraService::Masked && RaidsThisService == 0) || bRaidPending;
+		if (!bBusy && bRaidOwed && GetWorldTimerManager().GetTimerRemaining(MaskedTimer) > 0.8f)
+		{
+			if (bRaidPending) { GetWorldTimerManager().SetTimer(MaskedTimer, this, &ASofraDirector::RaidOmen, 0.6f, false); }
+			else { GetWorldTimerManager().SetTimer(MaskedTimer, this, &ASofraDirector::MaskedOmen, 0.6f, false); }
+			UE_LOG(LogSofra, Log, TEXT("Tempo: tabak bos, baskin one alindi."));
+		}
+		const bool bDarkOwed = Service == ESofraService::Goblet && !bDarkDone && Masked != nullptr;
+		if (!bRushed && !bElderFinished && !bBusy && !bRaidOwed && !bDarkOwed && GetWorld()->GetTimeSeconds() - PlateDoneAt > 0.8f)
+		{
+			// Geride kalan misafirler tabaklarini hizla bitirir; yasli son lokmasini alip kasigini birakir.
+			bRushed = true;
+			SwapsLeft = 0;
+			UE_LOG(LogSofra, Log, TEXT("Tempo: oyuncu bitirdi, sofra toparlaniyor (%.1f sn)."), MealClock);
+			ElderFinished();
+		}
 	}
 	// Karanlik tur: kadeh dokuldukten 2 sn sonra, ilk baskin bittiyse ve sofra sakinse baslar.
 	const float WorldNow = GetWorld()->GetTimeSeconds();
@@ -6056,10 +6085,24 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 		SpoonTilt = SpoonTT = SpoonP = SpoonImp = SpoonImpT = SpoonMouse = SpoonMouseAbs = SpoonMaxTilt = 0.f;
 		// Kasik bir yana yavasca kayar; fare o yonun tersine oynatilarak duz tutulur. Ilk kasik yavas (ogretir).
 		SpoonDir = Rng.FRand() < 0.5f ? -1.f : 1.f;
-		SpoonRate = K == 0 ? 0.30f : (K == 1 ? 0.38f : 0.62f + 0.04f * (K - 2));
-		SpoonFlipAt = 2.f;
+		// Ilk kasik ogretir (yavas); sonra 1.5-1.7 kat, son kasiklarda ~1.1-1.2/sn.
+		const float Rates[] = { 0.30f, 0.52f, 0.65f, 0.78f, 0.92f, 1.05f };
+		SpoonRate = Rates[FMath::Clamp(K, 0, 5)];
+		// 3. kasiktan sonra kayma yonu yolculuk icinde bir kez doner.
+		SpoonFlipAt = K >= 3 ? 0.35f + Rng.FRand() * 0.25f : 2.f;
+		SpoonSpillAt = (K >= 3 && K >= BitesTotal - 2) ? 0.9f : 1.f;
 		SpoonBumps.Reset();
-		for (int32 I = 0; I < (K >= 4 ? 2 : (K >= 2 ? 1 : 0)); ++I) { SpoonBumps.Add(0.25f + Rng.FRand() * 0.4f); }
+		if (K >= 1) { SpoonBumps.Add(0.25f + Rng.FRand() * 0.35f); }
+		// Ileri kasiklarda bir sarsinti cift gelir (0.1 ilerleme sonra ikinci vurus).
+		if (K >= 3 && SpoonBumps.Num() > 0 && Rng.FRand() < 0.6f) { SpoonBumps.Add(SpoonBumps[0] + 0.1f); }
+		// Dokulen kasik yeniden: bir onceki kasigin zorlugunda, dar bolge ve cift vurus yok.
+		if (K == SpoonSpillK)
+		{
+			SpoonRate = Rates[FMath::Clamp(K - 1, 0, 5)];
+			SpoonSpillAt = 1.f;
+			SpoonFlipAt = 2.f;
+			if (SpoonBumps.Num() > 1) { SpoonBumps.SetNum(1); }
+		}
 		UE_LOG(LogSofra, Log, TEXT("Kasik kalkiyor (%d/%d, %s el, kayma %s %.2f/sn, sarsinti %d%s)."), K + 1, BitesTotal, bLeft ? TEXT("sol") : TEXT("sag"),
 			SpoonDir > 0.f ? TEXT("+") : TEXT("-"), SpoonRate, SpoonBumps.Num(), SpoonFlipAt < 1.f ? TEXT(", yon donecek") : TEXT(""));
 	}
@@ -6078,8 +6121,9 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 			if (SpoonP <= SpoonBumps[I]) { continue; }
 			// Biri masaya vurur: kasik bir yana ITILIR (aninda dokmez; en cok 0.5'e kadar, duzeltmeye ~1 sn kalir).
 			SpoonBumps.RemoveAt(I);
-			float Amt = (Rng.FRand() < 0.5f ? -1.f : 1.f) * 0.4f;
-			Amt = FMath::Clamp(SpoonTilt + Amt, -0.5f, 0.5f) - SpoonTilt;
+			// Ilk vurus kaymanin yonune iter (fareyi oynatmayan oyuncu dokmeli); ikinci vurus rastgele.
+			float Amt = ((I == 0 || Rng.FRand() < 0.5f) ? SpoonDir : -SpoonDir) * 0.55f;
+			Amt = FMath::Clamp(SpoonTilt + Amt, -0.62f * SpoonSpillAt, 0.62f * SpoonSpillAt) - SpoonTilt;
 			if (FMath::Abs(Amt) < 0.15f) { Amt = (SpoonTilt > 0.f ? -1.f : 1.f) * 0.3f; }
 			SpoonImpT += Amt;
 			if (FootstepSound) { UGameplayStatics::PlaySound2D(this, FootstepSound, 0.6f, 0.7f); }
@@ -6093,12 +6137,13 @@ void ASofraDirector::TickSpoon(float DeltaSeconds, bool bClick, bool bLeft)
 		const float AbsTilt = FMath::Abs(SpoonTilt);
 		SpoonMaxTilt = FMath::Max(SpoonMaxTilt, AbsTilt);
 		// Soguk isaret: dokulmeden once ekranin kenari kizarir.
-		if (AbsTilt > 0.7f) { Hurt = FMath::Max(Hurt, (AbsTilt - 0.7f) * 1.2f); }
-		if (AbsTilt > 1.f)
+		if (AbsTilt > 0.7f * SpoonSpillAt) { Hurt = FMath::Max(Hurt, (AbsTilt / SpoonSpillAt - 0.7f) * 1.2f); }
+		if (AbsTilt > SpoonSpillAt)
 		{
 			UE_LOG(LogSofra, Log, TEXT("Kasik: corba dokuldu (egim %.2f, fare toplam %.0f derece, %.1f sn)."), SpoonTilt, SpoonMouseAbs, SpoonTT);
 			++HumanSpills;
 			if (K == 0) { bHumanFirstSpill = true; }
+			SpoonSpillK = K;
 			WorkFault(Rule_Spill, TEXT("corbayi dokti"));
 		}
 		else if (!bHoldInput[bSpoonLeft ? 1 : 0])
@@ -6167,6 +6212,7 @@ void ASofraDirector::BiteEaten()
 	if (BitesLeft <= 0)
 	{
 		UE_LOG(LogSofra, Log, TEXT("Tabak bitti: %s (servis basindan %.1f sn sonra)."), ServiceName(Service), GetWorld()->GetTimeSeconds() - ServiceStartTime);
+		PlateDoneAt = GetWorld()->GetTimeSeconds();
 	}
 }
 
@@ -6180,8 +6226,14 @@ void ASofraDirector::ElderFinished()
 		Elder->ReleaseHands();
 		Elder->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 3.f, 0.f);
 	}
-	GetWorldTimerManager().SetTimer(MealTimer, this, &ASofraDirector::CloseMeal, MealCloseDelay, false);
-	UE_LOG(LogSofra, Log, TEXT("Yasli tabagini bitirdi (%.1f sn): %.1f sn sonra servis kapanir. Oyuncunun tabaginda %d lokma."), MealClock, MealCloseDelay, BitesLeft);
+	// Misafirler de tabaklarini birakip bekler (yemeye devam ediyormus gibi gorunmesin).
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest && Guest != FindElder()) { Guest->SetEating(false); }
+	}
+	const float CloseIn = BitesLeft <= 0 ? 1.2f : MealCloseDelay;
+	GetWorldTimerManager().SetTimer(MealTimer, this, &ASofraDirector::CloseMeal, CloseIn, false);
+	UE_LOG(LogSofra, Log, TEXT("Yasli tabagini bitirdi (%.1f sn): %.1f sn sonra servis kapanir. Oyuncunun tabaginda %d lokma."), MealClock, CloseIn, BitesLeft);
 }
 
 void ASofraDirector::CloseMeal()
@@ -6212,7 +6264,8 @@ void ASofraDirector::CloseMeal()
 		GetWorldTimerManager().SetTimer(MealTimer, this, &ASofraDirector::CloseMeal, StareDuration + 0.4f, false);
 		return;
 	}
-	UE_LOG(LogSofra, Log, TEXT("Servis suresi: %s %.1f sn."), ServiceName(Service), GetWorld()->GetTimeSeconds() - ServiceStartTime);
+	UE_LOG(LogSofra, Log, TEXT("Servis suresi: %s %.1f sn, oyuncu bitirdikten sonra bekleme: %.1f sn (tabak bittikten kapanisa %.1f sn)."), ServiceName(Service), GetWorld()->GetTimeSeconds() - ServiceStartTime,
+		IdleAfterPlate, PlateDoneAt >= 0.f ? GetWorld()->GetTimeSeconds() - PlateDoneAt : 0.f);
 	CompleteService();
 }
 

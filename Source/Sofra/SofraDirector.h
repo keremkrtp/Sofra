@@ -479,7 +479,8 @@ public:
 	bool GetGobletGauge(FVector& OutAt, float& OutElder, float& OutPlayer, float& OutBand, float& OutProgress, bool& bOutGood, bool& bOutAbove) const;
 	/** Gorsel okuma: kasik dengesi aktif mi, mevcut egim (-1..1), ilerleme (0..1) ve el tarafi. */
 	bool IsSpoonActive() const { return bSpoonOn; }
-	float GetSpoonTilt() const { return SpoonTilt; }
+	// Gosterge dokulme sinirina gore olceklenir: son kasiklarda guvenli bolge daralir.
+	float GetSpoonTilt() const { return SpoonTilt / FMath::Max(SpoonSpillAt, 0.1f); }
 	float GetSpoonProgress() const { return SpoonP; }
 	bool IsSpoonLeft() const { return bSpoonLeft; }
 	/** Kasik egimi icin yatay fare hareketi (bakis derecesi cinsinden). */
@@ -581,6 +582,11 @@ private:
 	/** Testte servis surelerini kisaltir (kurallar ayni yoldan isler). */
 	float MealScale = 1.f;
 	float ServiceStartTime = 0.f;
+	// Olu bekleme olcumu: oyuncunun tabagi bittigi an ve sonrasinda HICBIR SEY olmadan gecen sure.
+	float PlateDoneAt = -1.f;
+	float IdleAfterPlate = 0.f;
+	int32 RaidsThisService = 0;
+	bool bRushed = false;
 	/** Maskeli baskini suruyor (habercisinden cikisina kadar): servis saati durur. */
 	bool bRaid = false;
 	/** Servisin ozel isi (tuzu gecirmek, kadehi dokmek) yapildi. */
@@ -1124,6 +1130,10 @@ private:
 	float SpoonMouse = 0.f;
 	float SpoonMouseAbs = 0.f;
 	float SpoonMaxTilt = 0.f;
+	/** Dokulme siniri (egim); son iki kasikta dar. */
+	float SpoonSpillAt = 1.f;
+	/** Dokulen kasigin sirasi: ayni kasik yeniden denenirken kolaylasir (haksiz tekrar olmasin). */
+	int32 SpoonSpillK = -1;
 	/** Kasigin kaydigi yon (+1/-1) ve hizi (egim/sn); ilk kasik yavas. */
 	float SpoonDir = 1.f;
 	float SpoonRate = 0.3f;
