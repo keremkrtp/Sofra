@@ -49,9 +49,9 @@ Tripo dışa aktarmada modeller yaklaşık 1 birim boyunda gelir, gerçek ölç�
 - Maskeli, misafirle aynı kalıpta; koyu cübbesiyle ayrılıyor. Ayakta yürüyecek.
 - Rig için figürler A pozunda, kollar gövdeden ayrık (Mixamo otomatik rig için uygun).
 
-## Eller ve kollar (koda bağlanacak)
+## Eller ve kollar (kodda bağlı)
 
-Şu an kodda eller basık küre, kollar esneyen silindir. Bu dört model onların yerine geçmek için:
+Küre el ve silindir kol yerine bu dört model kullanılıyor (`SofraLimbs`, `SofraTypes.cpp`). Eller dosyada eğik geldiği için parmak yönü, el sırtı, avuç ortası ve bilek modelden ölçülüp kodda tutuluyor; model yeniden dışa aktarılırsa bu ölçümler de yenilenmeli. Bekleyen el nefesle oynar, uzanan el içe döner, tutan el kadehi yandan kavrar, hızlı giderken parmaklar geriden gelir.
 
 - **El_Sag / El_Sol:** Avuç aşağı, parmaklar bitişik ve hafif kıvrık, bilekte düz kesik. Oyuncunun `HandMesh` / `LeftHandMesh` küreleri ve misafirlerin `HandRight` / `HandLeft` küreleri yerine.
 - **Kol_Koyu:** Koyu kaftan kolu. Oyuncunun `ArmMesh` / `LeftArmMesh` silindirleri (şu an koyu kumaş rengi) ve Maskeli için.

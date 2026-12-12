@@ -34,12 +34,13 @@ Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
 
 ## 2. Sahne ve ışık (Hüseyin)
 
-- [ ] Oda ve masa düzeni (küplerle taslak)
-- [ ] Mum ışığı, karanlık oda atmosferi
-- [ ] Kapı ve maskelinin yürüyüş yolu
-- [ ] Gelen modelleri sahneye yerleştirme
-- [ ] Post process ve sis
-- [ ] Yanma anında ışıkların kapanması
+- [x] Oda ve masa düzeni (küplerle taslak)
+- [x] Mum ışığı, karanlık oda atmosferi
+- [x] Kapı ve maskelinin yürüyüş yolu
+- [x] Gelen modelleri sahneye yerleştirme
+- [x] Post process ve sis
+- [x] Yanma anında ışıkların kapanması
+- [x] Oda dokuları (taş duvar, ceviz zemin, ahşap tavan ve kirişler), yer kilimi, 6 duvar mumluğu (masa mumlarını izler), raf ve sandık. Efe + Claude, bkz. `docs/MODELLER.md`
 
 ## 3. Rig ve animasyon (Enes)
 
