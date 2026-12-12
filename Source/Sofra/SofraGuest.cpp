@@ -139,7 +139,12 @@ ASofraGuest::ASofraGuest()
 	}
 	// Eldeki lokma: sag elin parmak ucuna bagli kucuk, yuvarlatilmis parca (yemek rengi servise gore).
 	HandProp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HandProp"));
-	HandProp->SetupAttachment(HandRight);
+	// Tutma cercevesi: avuc ortasinda, olceksiz. Gercek el modelinin kendi ekseni egik oldugu icin lokma ve kasik buna baglanir.
+	GripLeft = CreateDefaultSubobject<USceneComponent>(TEXT("GripLeft"));
+	GripLeft->SetupAttachment(Root);
+	GripRight = CreateDefaultSubobject<USceneComponent>(TEXT("GripRight"));
+	GripRight->SetupAttachment(Root);
+	HandProp->SetupAttachment(GripRight);
 	HandProp->SetStaticMesh(SphereMesh.Object);
 	HandProp->SetRelativeLocationAndRotation(FVector(5.8f, -0.5f, 0.5f), FRotator(12.f, 18.f, -8.f));
 	HandProp->SetRelativeScale3D(FVector(0.036f, 0.028f, 0.024f));
@@ -147,7 +152,7 @@ ASofraGuest::ASofraGuest()
 	HandProp->SetCastShadow(false);
 	HandProp->SetVisibility(false);
 	HandSpoon = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HandSpoon"));
-	HandSpoon->SetupAttachment(HandRight);
+	HandSpoon->SetupAttachment(GripRight);
 	HandSpoon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HandSpoon->SetCastShadow(false);
 	HandSpoon->SetVisibility(false);
@@ -184,6 +189,20 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 		for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, Skin, 0.02f, 0.72f); }
 		SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
 
+		// Gercek eller (Tripo). Yaslinin eli biraz daha soluk ve sari.
+		const FLinearColor HandTint = bElder ? FLinearColor(0.95f, 0.9f, 0.75f) : FLinearColor(0.85f, 0.8f, 0.76f);
+		bHandModels = SofraLimbs::SetupHand(HandLeft, false, HandTint) && SofraLimbs::SetupHand(HandRight, true, HandTint);
+		if (bHandModels)
+		{
+			// Gercek el ve kol modelleri varken koddan kurulan yen/el parcalari gorunmez (cift kol, cift el olmasin).
+			// Yalniz omuz kapagi kalir: govde kirpmasinin acikligini kapatir, modelde karsiligi yok.
+			for (UStaticMeshComponent* Part : { HandLeft.Get(), HandRight.Get(), ArmLeft.Get(), ArmRight.Get() }) { Part->SetVisibility(true, false); }
+			for (UStaticMeshComponent* Part : SleeveParts) { Part->SetVisibility(Part->GetName().StartsWith(TEXT("ShoulderCap")), false); }
+			for (UStaticMeshComponent* Part : CuffTrimParts) { Part->SetVisibility(false, false); }
+			for (UStaticMeshComponent* Part : CuffInnerParts) { Part->SetVisibility(false, false); }
+			for (UStaticMeshComponent* Part : SkinParts) { Part->SetVisibility(false, false); }
+		}
+
 		// Gercek govde: ayakta, A pozunda tek parca model. Materyal (M_Sofra_Body) yerel konuma gore kirpar:
 		// govde bileseninde kafa ve kollar gizlenir, kafa bileseninde yalniz boyun ustu gorunur.
 		// Olcek 175 cm; 42 cm asagi indirilir ki omuz (99) ve kafa (120) graybox'taki yerlerine gelsin:
@@ -210,6 +229,9 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 			for (UStaticMeshComponent* Part : SleeveParts) { SofraGraybox::Paint(Part, Cloth, 0.f, 0.94f); }
 			for (UStaticMeshComponent* Part : CuffTrimParts) { SofraGraybox::Paint(Part, CuffTrim, 0.f, 0.92f); }
 			for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, HandSkin, 0.f, 0.78f); }
+			// Kaftan kolu modeli: dokudaki kirmizi (0.245, 0.056, 0.052) x Tint = yukaridaki kumas rengi.
+			const FLinearColor SleeveTint = bElder ? FLinearColor(0.53f, 0.21f, 0.2f) : FLinearColor(0.19f, 0.23f, 0.27f);
+			bSleeveModels = SofraLimbs::SetupSleeve(ArmLeft, true, SleeveTint) && SofraLimbs::SetupSleeve(ArmRight, true, SleeveTint);
 
 			// Kafa: donus ekseni boyunda olsun diye HeadPivot boyna iner; maske ayni kadar yukari kayar.
 			HeadLift = 120.f - NeckZ;
@@ -384,6 +406,7 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	UStaticMeshComponent* ArmComps[2] = { ArmLeft, ArmRight };
 	UStaticMeshComponent* ForearmComps[2] = { ForearmLeft, ForearmRight };
 	UStaticMeshComponent* ElbowComps[2] = { ElbowLeft, ElbowRight };
+	USceneComponent* GripComps[2] = { GripLeft, GripRight };
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		const bool bRight = Index == 1;
@@ -426,8 +449,45 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 		}
 
 		Hand.Local = FMath::VInterpTo(Hand.Local, Want, DeltaSeconds, Speed);
+		const bool bEatSide = bEating && bRight != bEatLeft;
+		if (bHandModels)
+		{
+			// Gercek el: avuc ortasi Hand.Local'de. Masada bekleyen el nefesle hafifce oynar.
+			const bool bIdle = !Hand.bScripted && !bHold && !(bEatSide && !bBowing);
+			FVector Show = Hand.Local;
+			if (bIdle)
+			{
+				Show.Z += 0.35f * FMath::Sin(Time * 1.3f + EatPeriod * 3.f + Index * 1.7f);
+			}
+			const bool bMouth = !Hand.bScripted && !bHold && !bBowing && bEatSide && EatPhase >= 0.45f;
+			const FVector ArmDir = Show - Shoulder;
+			FVector Forward = FVector(ArmDir.X, ArmDir.Y, ArmDir.Z * 0.3f).GetSafeNormal();
+			// Agza giderken parmaklar yukari ve ice, masada gevsek ve hafif asagi.
+			Forward = (Forward + (bMouth ? FVector(0.f, bRight ? -0.35f : 0.35f, 0.5f) : FVector(0.f, 0.f, -0.25f))).GetSafeNormal();
+			const float WantRoll = bMouth ? 78.f : (Hand.bScripted ? 55.f : (bBowing ? 10.f : (bEatSide ? 32.f : 18.f)));
+			Hand.Roll = FMath::FInterpTo(Hand.Roll, WantRoll, DeltaSeconds, 5.f);
+			const FTransform HandXf = SofraLimbs::HandTransform(bRight, Show, Forward, SofraLimbs::HandUp(bRight, Forward, Hand.Roll), 18.f);
+			HandComps[Index]->SetRelativeTransform(HandXf);
+			// Lokma ve kasik bu cerceveye baglidir: avuc ortasi, parmak yonu (yuvarlanma yok, kasik duz kalir).
+			const FRotator GripRot = Forward.Rotation();
+			GripComps[Index]->SetRelativeLocationAndRotation(Show, FRotator(FMath::Clamp(GripRot.Pitch * 0.45f, -25.f, 25.f), GripRot.Yaw, 0.f));
 
-		// Iki kemikli IK: sabit boylu ust kol ve on kol; dirsek disa ve asagi bukulur.
+			// Kaftan kolu omuzdan bilege duz uzanir (model tek parca, dirsek yok); manset bilegi biraz orter.
+			const FVector WristAt = SofraLimbs::Wrist(bRight, HandXf) + Forward * 1.5f;
+			if (bSleeveModels)
+			{
+				ArmComps[Index]->SetRelativeTransform(SofraLimbs::SleeveTransform(Shoulder, WristAt, 10.5f));
+			}
+			else
+			{
+				const FVector Delta = WristAt - Shoulder;
+				ArmComps[Index]->SetRelativeLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+				ArmComps[Index]->SetRelativeScale3D(FVector(0.055f, 0.055f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+			}
+			continue;
+		}
+
+		// Model yoksa: iki kemikli IK, sabit boylu ust kol ve on kol; dirsek disa ve asagi bukulur.
 		const float UpperLen = 35.f;
 		const float ForearmLen = 34.f;
 		const FVector Delta = Hand.Local - Shoulder;
@@ -460,7 +520,9 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 
 		// El on kolun yonunu izler; bilek avucla uyumlu acida bulusur.
 		const FRotator ForearmRot = ForearmDelta.Rotation();
-		HandComps[Index]->SetRelativeLocationAndRotation(Hand.Local, FRotator(FMath::Clamp(ForearmRot.Pitch * 0.45f, -25.f, 25.f), ForearmRot.Yaw, 0.f));
+		const FRotator HandRot(FMath::Clamp(ForearmRot.Pitch * 0.45f, -25.f, 25.f), ForearmRot.Yaw, 0.f);
+		HandComps[Index]->SetRelativeLocationAndRotation(Hand.Local, HandRot);
+		GripComps[Index]->SetRelativeLocationAndRotation(Hand.Local, HandRot);
 	}
 
 	// Sag eldeki lokma/kasik: sadece yerken (yakalanip donunca da elde kalir).
@@ -471,7 +533,7 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 		bShowProp = EatStyle == ESofraEatStyle::Spoon || (EatStyle == ESofraEatStyle::Bread && EatPhase > 0.3f && EatPhase < 0.85f);
 	}
 	// Kasik modeli yeme elini izler (yalanci, el degisimi): gorunus ayni, yalniz bagli oldugu el degisir.
-	USceneComponent* EatComp = bEatLeft ? HandLeft.Get() : HandRight.Get();
+	USceneComponent* EatComp = bEatLeft ? GripLeft.Get() : GripRight.Get();
 	if (EatComp && HandSpoon->GetAttachParent() != EatComp)
 	{
 		HandSpoon->AttachToComponent(EatComp, FAttachmentTransformRules::KeepRelativeTransform);

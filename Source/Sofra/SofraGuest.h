@@ -160,7 +160,13 @@ private:
 		bool bWorld = false;
 		float Speed = 7.f;
 		float Wobble = 0.f;
+		/** Elin ice donusu (derece): 0 avuc asagi, 90 avuc iceri. */
+		float Roll = 18.f;
 	};
+
+	// Gercek el ve kaftan kolu modelleri takildi mi (yoksa kure ve silindir).
+	bool bHandModels = false;
+	bool bSleeveModels = false;
 
 	FVector PoseLocation(bool bRight, ESofraHandPose Pose) const;
 	void TickHands(float DeltaSeconds);
@@ -183,7 +189,14 @@ private:
 	TWeakObjectPtr<UStaticMeshComponent> TableSpoonMesh;
 	FHandState Hands[2];
 
-	/** Kaftan kollari ve eller icin yalnizca gorsel alt bilesenler. */
+	/** Lokma ve kasigin baglandigi tutma cerceveleri (avuc ortasi, olceksiz). */
+	UPROPERTY()
+	TObjectPtr<USceneComponent> GripLeft;
+
+	UPROPERTY()
+	TObjectPtr<USceneComponent> GripRight;
+
+	/** Kaftan kollari ve eller icin yalnizca gorsel alt bilesenler (gercek modeller yuklenemezse yedek). */
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> ForearmLeft;
 

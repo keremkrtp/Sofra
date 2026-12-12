@@ -193,6 +193,21 @@ void ASofraPlayerPawn::BeginPlay()
 	for (UStaticMeshComponent* Part : CuffInnerParts) { SofraGraybox::Paint(Part, CuffInner, 0.f, 1.f); }
 	for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, HandSkin, 0.f, 0.86f); }
 	SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
+	// Gercek eller ve koyu kaftan kollari (Tripo). Model yoksa yukaridaki koddan kurulan el, manset ve ince kol kalir.
+	const FLinearColor Skin(0.86f, 0.8f, 0.76f);
+	bHandModels = SofraLimbs::SetupHand(HandMesh, true, Skin) && SofraLimbs::SetupHand(LeftHandMesh, false, Skin);
+	const FLinearColor SleeveTint(1.4f, 1.25f, 1.6f);
+	bSleeveModels = SofraLimbs::SetupSleeve(ArmMesh, false, SleeveTint) && SofraLimbs::SetupSleeve(LeftArmMesh, false, SleeveTint);
+	if (bHandModels)
+	{
+		// Gercek modeller varken koddan kurulan parmak, bilek ve manset parcalari gorunmez (cift el, cift kol olmasin).
+		HandMesh->SetVisibility(true, false);
+		LeftHandMesh->SetVisibility(true, false);
+		for (UStaticMeshComponent* Part : SleeveParts) { Part->SetVisibility(false, false); }
+		for (UStaticMeshComponent* Part : CuffTrimParts) { Part->SetVisibility(false, false); }
+		for (UStaticMeshComponent* Part : CuffInnerParts) { Part->SetVisibility(false, false); }
+		for (UStaticMeshComponent* Part : SkinParts) { Part->SetVisibility(false, false); }
+	}
 
 	// Corba ve yahni servisinde eldeki kasik: SM_Kasik modeli (+Y cukur -> -90 yaw ile +X ileri).
 	bHasSpoonModel = SofraModels::Fit(SpoonMesh, TEXT("Kasik"), SofraModels::EFit::Longest, 20.f, FRotator(0.f, -90.f, 0.f), FVector::ZeroVector, true) != nullptr;
@@ -574,19 +589,68 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	LeftHandLocation = FMath::VInterpTo(LeftHandLocation, bUseLeft ? Want : RestLeft, DeltaSeconds, bUseLeft ? Speed : 9.f);
 	const FVector ActiveHand = bUseLeft ? LeftHandLocation : HandLocation;
 
-	// Iki el, iki ince kaftan kolu: sag el sagda, sol el solda; beklerken yalniz el ve manset gorunur.
+	// Iki el, iki kol: sag el sag omuzdan, sol el sol omuzdan cikar.
 	FRotator ActiveHandRot(0.f, BaseYaw, 0.f);
+	const float Time = GetWorld()->GetTimeSeconds();
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		const bool bLeftSide = Side == 1;
 		const float SideSign = bLeftSide ? -1.f : 1.f;
 		const bool bMoving = (HeldActor.IsValid() || bBiteHand || ReachLeft > 0.f) && (bUseLeft == bLeftSide);
-		const FVector At = bLeftSide ? LeftHandLocation : HandLocation;
+		FVector At = bLeftSide ? LeftHandLocation : HandLocation;
 		UStaticMeshComponent* SideHand = bLeftSide ? LeftHandMesh.Get() : HandMesh.Get();
 		UStaticMeshComponent* SideArm = bLeftSide ? LeftArmMesh.Get() : ArmMesh.Get();
 		USceneComponent* SideWrist = bLeftSide ? WristLeft.Get() : WristRight.Get();
 
 		const FVector Shoulder = Body.TransformPosition(FVector(ShoulderOffset.X, ShoulderOffset.Y * SideSign, ShoulderOffset.Z));
+		if (bHandModels)
+		{
+			// Gercek el: bekleyen el masada nefesle hafifce inip kalkar; iki el ayni anda degil.
+			if (!bMoving)
+			{
+				At.Z += 0.45f * FMath::Sin(Time * 1.6f + Side * 1.9f);
+				At.X += 0.25f * FMath::Sin(Time * 0.9f + Side * 2.7f);
+			}
+			// Parmaklar koldan devam eder ama yataya yakin; gevsek bilek: uclar hafif asagi.
+			const FVector ToHand = At - Shoulder;
+			FVector Forward = FVector(ToHand.X, ToHand.Y, ToHand.Z * 0.3f).GetSafeNormal();
+			Forward = (Forward + FVector(0.f, 0.f, bMoving ? -0.38f : -0.22f)).GetSafeNormal();
+			// Hizli giderken parmaklar geriden gelir (bilek one, uclar geride kalir).
+			const FVector Velocity = (At - PrevHand[Side]) / FMath::Max(DeltaSeconds, 0.001f);
+			PrevHand[Side] = At;
+			const float Lag = FMath::Clamp(FVector::DotProduct(Velocity, Forward) / 500.f, -0.3f, 0.3f);
+			Forward = (Forward + FVector(0.f, 0.f, Lag)).GetSafeNormal();
+			// Avuc ice doner: bekleyen el az, uzanan daha cok, tutan el dik (kadehi yandan kavrar).
+			const float WantRoll = bMoving ? (HeldActor.IsValid() ? 72.f : (bBiteHand ? 50.f : 38.f)) : 20.f;
+			HandRoll[Side] = FMath::FInterpTo(HandRoll[Side], WantRoll, DeltaSeconds, 7.f);
+			const bool bRightHand = !bLeftSide;
+			const FTransform HandXf = SofraLimbs::HandTransform(bRightHand, At, Forward, SofraLimbs::HandUp(bRightHand, Forward, HandRoll[Side]), 19.f);
+			SideHand->SetWorldTransform(HandXf);
+			if (bUseLeft == bLeftSide)
+			{
+				// Kasik ve lokma bu cerceveyi izler: parmak yonu, yuvarlanma yok.
+				const FRotator ForwardRot = Forward.Rotation();
+				const float YawOff = FMath::Clamp(FMath::FindDeltaAngleDegrees(BaseYaw, ForwardRot.Yaw), -42.f, 42.f);
+				ActiveHandRot = FRotator(FMath::Clamp(ForwardRot.Pitch * 0.45f, -18.f, 18.f), BaseYaw + YawOff, 0.f);
+			}
+
+
+			// Kol bilekte biter; manset bilegi biraz orter.
+			const FVector ModelWrist = SofraLimbs::Wrist(bRightHand, HandXf) + Forward * 1.5f;
+			if (bSleeveModels)
+			{
+				SideArm->SetWorldTransform(SofraLimbs::SleeveTransform(Shoulder, ModelWrist, 11.5f));
+			}
+			else
+			{
+				const FVector ToWrist = ModelWrist - Shoulder;
+				SideArm->SetWorldLocationAndRotation(Shoulder + ToWrist * 0.5f, FRotationMatrix::MakeFromZ(ToWrist).Rotator());
+				SideArm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(ToWrist.Size(), 1.f) / 100.f));
+			}
+			continue;
+		}
+
+		// Model yoksa: koddan kurulan ince kaftan kolu, manset ve parmakli el.
 		const FVector Delta = At - Shoulder;
 		const float Dist = FMath::Max(Delta.Size(), 1.f);
 		const FVector ArmDir = Delta / Dist;
@@ -597,8 +661,8 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 		const float YawDelta = FMath::Clamp(FMath::FindDeltaAngleDegrees(BaseYaw, ArmDirRot.Yaw), -42.f, 42.f);
 		const float HandYaw = bMoving ? (BaseYaw + YawDelta) : (BaseYaw - 12.f * SideSign);
 		const float HandPitch = bMoving ? FMath::Clamp(ArmDirRot.Pitch * 0.45f, -18.f, 18.f) : -2.f;
-		const float HandRoll = bMoving ? (-22.f * SideSign) : (-2.f * SideSign);
-		const FRotator HandRot(HandPitch, HandYaw, HandRoll);
+		const float RollDeg = bMoving ? (-22.f * SideSign) : (-2.f * SideSign);
+		const FRotator HandRot(HandPitch, HandYaw, RollDeg);
 		SideHand->SetWorldLocationAndRotation(At, HandRot);
 		if (bUseLeft == bLeftSide)
 		{

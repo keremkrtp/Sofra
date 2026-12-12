@@ -5,8 +5,10 @@
 #include "SofraInteractable.h"
 #include "SofraMasked.h"
 #include "SofraTypes.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMesh.h"
@@ -17,6 +19,8 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
@@ -328,6 +332,161 @@ namespace
 
 namespace
 {
+	// ---------------------------------------------------------------------------------------------
+	// Oda: duvar, zemin, tavan dokulari (Art/Room -> /Game/Sofra/Room, Scripts/import_models.py).
+	// Dokular dunya konumuna gore doser (M_Sofra_Tile): kutu ne kadar buyuk olursa olsun esnemez.
+	// ---------------------------------------------------------------------------------------------
+
+	/** Hacimsel sis mum alevlerinin etrafinda hale yapar; laptopta yavas kalirsa false. */
+	const bool bVolumetricFog = true;
+
+	UMaterialInterface* RoomMaterial(const TCHAR* Name)
+	{
+		const FString Package = FString::Printf(TEXT("/Game/Sofra/Room/MI_%s"), Name);
+		if (!FPackageName::DoesPackageExist(Package)) { return nullptr; }
+		return LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("%s.MI_%s"), *Package, Name));
+	}
+
+	/**
+	 * Dokulu oda yuzeyi. U ve V dokunun dunyadaki yatay ve dikey eksenleri (V asagi bakar), TileCm bir doku
+	 * tekrarinin boyu. Doku yoksa eski duz renkli kutu kalir.
+	 */
+	AStaticMeshActor* Surface(UWorld* World, const FVector& Location, const FVector& Scale, const FLinearColor& Fallback,
+		const TCHAR* Material, const FVector& U, const FVector& V, float TileCm, const FLinearColor& Tint)
+	{
+		AStaticMeshActor* Actor = Box(World, Location, Scale, Fallback);
+		UMaterialInterface* Base = RoomMaterial(Material);
+		if (UMaterialInstanceDynamic* MID = Base ? Actor->GetStaticMeshComponent()->CreateDynamicMaterialInstance(0, Base) : nullptr)
+		{
+			MID->SetVectorParameterValue(TEXT("AxisU"), FLinearColor(float(U.X), float(U.Y), float(U.Z), 0.f));
+			MID->SetVectorParameterValue(TEXT("AxisV"), FLinearColor(float(V.X), float(V.Y), float(V.Z), 0.f));
+			MID->SetScalarParameterValue(TEXT("TileCm"), TileCm);
+			MID->SetVectorParameterValue(TEXT("Tint"), Tint);
+		}
+		return Actor;
+	}
+
+	// ---------------------------------------------------------------------------------------------
+	// Duvar mumluklari: pirinc aplik, mum ve sicak nokta isik (golgesiz). Masadaki mumlari izler:
+	// her mum sondukce bir aplik soner, hepsi sonunce (yanma) oda tamamen kararir. Maskeli gelip
+	// masadaki mumlari kistiginda aplikler de kisilir.
+	// ---------------------------------------------------------------------------------------------
+
+	struct FSconce
+	{
+		TWeakObjectPtr<UPointLightComponent> Light;
+		TWeakObjectPtr<UStaticMeshComponent> Flame;
+		TWeakObjectPtr<UMaterialInstanceDynamic> FlameMaterial;
+		FVector FlameScale = FVector::OneVector;
+		/** Yanan masa mumu orani bunun altina inince aplik soner. */
+		float Threshold = 0.f;
+		float Seed = 0.f;
+		float Level = 1.f;
+	};
+
+	const float SconceIntensity = 6.f;
+	const FLinearColor SconceColor(1.f, 0.6f, 0.28f);
+
+	/** WallPoint duvarin ic yuzunde, aplik ortasinin olacagi yer; Yaw odaya bakan yon. */
+	void PlaceSconce(UWorld* World, const FVector& WallPoint, float Yaw, float Threshold, TArray<FSconce>& Out)
+	{
+		const FRotator Rotation(0.f, Yaw, 0.f);
+		const FVector Forward = Rotation.Vector();
+		const float Height = 44.f;
+		FVector FlameAt;
+		// Tek tek disa aktarilan Tripo modellerinin (Mumluk, Raf, Sandik) onu yerel +Y: odaya bakan yone 90 derece eksik dondurulur.
+		if (AStaticMeshActor* Model3D = Model(World, TEXT("Mumluk"), WallPoint, EFit::Height, Height, FRotator(0.f, Yaw - 90.f, 0.f), false, true))
+		{
+			// Arka plaka duvara yaslansin diye derinliginin (yerel Y) yarisi kadar one alinir.
+			const FVector Size = Model3D->GetStaticMeshComponent()->GetStaticMesh()->GetBoundingBox().GetSize() * Model3D->GetActorScale3D().X;
+			Model3D->AddActorWorldOffset(Forward * Size.Y * 0.5f);
+			Tune(Model3D, FLinearColor(0.8f, 0.75f, 0.7f));
+			// Mum kolun ucunda ve modelin en ust noktasinda: alev fitilin hemen ustune.
+			FlameAt = WallPoint + Forward * Size.Y * 0.8f + FVector(0.f, 0.f, Size.Z * 0.5f + 1.5f);
+		}
+		else
+		{
+			// Graybox: pirinc plaka ve mum.
+			const FLinearColor Brass(0.45f, 0.32f, 0.1f);
+			Shape(World, TEXT("/Engine/BasicShapes/Cube.Cube"), WallPoint + Forward * 1.f, Rotation.RotateVector(FVector(0.02f, 0.14f, 0.3f)).GetAbs(), Brass, 0.35f);
+			Shape(World, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), WallPoint + Forward * 12.f + FVector(0.f, 0.f, 6.f), FVector(0.04f, 0.04f, 0.14f), FLinearColor(0.75f, 0.68f, 0.5f));
+			FlameAt = WallPoint + Forward * 12.f + FVector(0.f, 0.f, 15.f);
+		}
+
+		FSconce Sconce;
+		Sconce.Threshold = Threshold;
+		Sconce.Seed = FMath::FRandRange(0.f, 100.f);
+		Sconce.FlameScale = FVector(0.02f, 0.02f, 0.038f);
+		AStaticMeshActor* Flame = Shape(World, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FlameAt, Sconce.FlameScale, FLinearColor(1.f, 0.55f, 0.15f));
+		UStaticMeshComponent* FlameComp = Flame->GetStaticMeshComponent();
+		FlameComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FlameComp->SetCastShadow(false);
+		Sconce.Flame = FlameComp;
+		Sconce.FlameMaterial = SofraGraybox::Paint(FlameComp, FLinearColor(1.f, 0.55f, 0.15f), 40.f);
+
+		APointLight* LightActor = World->SpawnActor<APointLight>(FlameAt + Forward * 6.f + FVector(0.f, 0.f, 3.f), FRotator::ZeroRotator);
+		UPointLightComponent* Light = LightActor->PointLightComponent;
+		Light->SetMobility(EComponentMobility::Movable);
+		Light->SetIntensityUnits(ELightUnits::Candelas);
+		Light->SetIntensity(SconceIntensity);
+		Light->SetAttenuationRadius(520.f);
+		Light->SetSourceRadius(2.f);
+		Light->SetLightColor(SconceColor);
+		Light->SetCastShadows(false);
+		Sconce.Light = Light;
+		Out.Add(Sconce);
+	}
+
+	void StartSconces(UWorld* World, const TArray<FSconce>& Items)
+	{
+		const TSharedRef<TArray<FSconce>> Sconces = MakeShared<TArray<FSconce>>(Items);
+		const TSharedRef<float> Gloom = MakeShared<float>(1.f);
+		FTimerHandle Handle;
+		World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(World, [World, Sconces, Gloom]()
+		{
+			const float Step = 0.05f;
+			int32 Lit = 0;
+			int32 Total = 0;
+			float Sum = 0.f;
+			for (TActorIterator<ASofraCandle> It(World); It; ++It)
+			{
+				++Total;
+				if (!It->IsLit()) { continue; }
+				++Lit;
+				// Mumun o anki isigi / taban isigi: maskeli yaklasinca kisilir (titreme de icinde).
+				Sum += It->Light ? It->Light->Intensity / FMath::Max(It->BaseIntensity, 0.01f) : 1.f;
+			}
+			const float Ratio = Total > 0 ? float(Lit) / float(Total) : 1.f;
+			const float WantGloom = Lit > 0 ? FMath::Clamp(Sum / float(Lit), 0.1f, 1.f) : 1.f;
+			*Gloom = FMath::FInterpTo(*Gloom, WantGloom, Step, 3.f);
+			const float T = World->GetTimeSeconds();
+			for (FSconce& Sconce : *Sconces)
+			{
+				const float Want = Ratio >= Sconce.Threshold ? 1.f : 0.f;
+				// Sonerken hizli, yanarken yavas (fitil tutusur gibi).
+				Sconce.Level = FMath::FInterpConstantTo(Sconce.Level, Want, Step, Want > Sconce.Level ? 1.2f : 4.f);
+				const float Flicker = 1.f + 0.07f * FMath::Sin(T * 13.f + Sconce.Seed) + 0.04f * FMath::Sin(T * 23.7f + Sconce.Seed * 2.f);
+				if (Sconce.Light.IsValid())
+				{
+					Sconce.Light->SetIntensity(SconceIntensity * Sconce.Level * *Gloom * Flicker);
+					Sconce.Light->SetVisibility(Sconce.Level > 0.01f);
+				}
+				if (Sconce.Flame.IsValid())
+				{
+					Sconce.Flame->SetVisibility(Sconce.Level > 0.02f);
+					Sconce.Flame->SetRelativeScale3D(Sconce.FlameScale * FVector(1.f, 1.f, Flicker) * FMath::Max(Sconce.Level, 0.05f));
+				}
+				if (Sconce.FlameMaterial.IsValid())
+				{
+					Sconce.FlameMaterial->SetScalarParameterValue(TEXT("Emissive"), 40.f * Sconce.Level * FMath::Max(*Gloom, 0.3f));
+				}
+			}
+		}), 0.05f, true);
+	}
+}
+
+namespace
+{
 	/**
 	 * -SofraModelShots: modelleri yakindan goruntuler (Saved/Shots/m*.png) ve cikar. Yalniz otomatik kontrol icin;
 	 * oyunu oynamaz. Kamera bir adimda tasinir, goruntu sonraki adimda istenir (ayni karede ikisi olmaz).
@@ -348,6 +507,11 @@ namespace
 			{ TEXT("m10_yan_alt.png"), FVector(-225.f, 0.f, 118.f), FVector(-95.f, -108.f, 40.f) },
 			{ TEXT("m11_misafir_profil.png"), FVector(-150.f, 215.f, 125.f), FVector(-95.f, 108.f, 95.f) },
 			{ TEXT("m12_misafir_on.png"), FVector(5.f, 30.f, 118.f), FVector(5.f, 108.f, 108.f) },
+			{ TEXT("m13_oda.png"), FVector(-640.f, -420.f, 260.f), FVector(300.f, 150.f, 60.f) },
+			{ TEXT("m14_raf_mumluk.png"), FVector(-25.f, 150.f, 160.f), FVector(-25.f, 545.f, 160.f) },
+			{ TEXT("m15_sandik.png"), FVector(-25.f, -180.f, 140.f), FVector(-25.f, -540.f, 60.f) },
+			{ TEXT("m16_kapi_duvari.png"), FVector(250.f, -60.f, 170.f), FVector(690.f, 0.f, 170.f) },
+			{ TEXT("m17_kilim_tavan.png"), FVector(-420.f, 0.f, 230.f), FVector(100.f, 0.f, 0.f) },
 		};
 		const int32 Count = UE_ARRAY_COUNT(Shots);
 		ACameraActor* Camera = World->SpawnActor<ACameraActor>(FVector(0.f, 0.f, 150.f), FRotator::ZeroRotator);
@@ -389,69 +553,37 @@ void SofraTestScene::Build(UWorld* World)
 
 	SofraModels::LogLoaded();
 
-	const FLinearColor Plaster(0.072f, 0.048f, 0.028f);
-	const FLinearColor CeilingTone(0.048f, 0.032f, 0.019f);
-	const FLinearColor FloorBase(0.020f, 0.011f, 0.006f);
-	const FLinearColor Timber(0.042f, 0.021f, 0.010f);
-	const FLinearColor DarkTimber(0.026f, 0.013f, 0.006f);
+	const FLinearColor Stone(0.06f, 0.055f, 0.05f);
 	const FLinearColor Wood(0.11f, 0.06f, 0.03f);
 	TArray<TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, float>> WallGlow;
 
-	// Oda elemanlari: carpismasiz, golgesiz; uzaktaki yuzeyler mum oranina bagli cok hafif bir sicak yansima alir.
-	auto RoomPart = [&](const FVector& Location, const FVector& Scale, const FLinearColor& Color, float Roughness, float Glow = 0.f)
+	// Oda: 14 x 11 m, tavan 3.2 m. Isli kirec sivali tas duvar, koyu ceviz tahta zemin, ahsap tavan ve kirisler.
+	// Renk carpanlari dokulari mum isigina gore karartir (pozlama sabit: oda karanlik kalmali).
+	const FVector AxisX(1.f, 0.f, 0.f);
+	const FVector AxisY(0.f, 1.f, 0.f);
+	const FVector Down(0.f, 0.f, -1.f);
+	const FLinearColor WallTint(0.3f, 0.28f, 0.26f);
+	const FLinearColor FloorTint(1.f, 0.95f, 0.9f);
+	const FLinearColor CeilingTint(0.9f, 0.85f, 0.8f);
+	Surface(World, FVector(0.f, 0.f, -5.f), FVector(14.f, 11.f, 0.1f), Stone, TEXT("Zemin"), AxisX, AxisY, 160.f, FloorTint);
+	Surface(World, FVector(0.f, 0.f, 325.f), FVector(14.f, 11.f, 0.1f), Stone, TEXT("Tavan"), AxisX, AxisY, 220.f, CeilingTint);
+	Surface(World, FVector(700.f, 0.f, 160.f), FVector(0.2f, 11.f, 3.3f), Stone, TEXT("Duvar"), AxisY, Down, 260.f, WallTint);
+	Surface(World, FVector(-700.f, 0.f, 160.f), FVector(0.2f, 11.f, 3.3f), Stone, TEXT("Duvar"), AxisY, Down, 260.f, WallTint);
+	Surface(World, FVector(0.f, 550.f, 160.f), FVector(14.f, 0.2f, 3.3f), Stone, TEXT("Duvar"), AxisX, Down, 260.f, WallTint);
+	Surface(World, FVector(0.f, -550.f, 160.f), FVector(14.f, 0.2f, 3.3f), Stone, TEXT("Duvar"), AxisX, Down, 260.f, WallTint);
+	// Tavan kirisleri: Y boyunca, iki metrede bir.
+	for (float X = -600.f; X <= 600.f; X += 200.f)
 	{
-		AStaticMeshActor* Actor = Shape(World, TEXT("/Engine/BasicShapes/Cube.Cube"), Location, Scale, Color, Roughness);
-		UStaticMeshComponent* Comp = Actor->GetStaticMeshComponent();
-		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Comp->SetCastShadow(false);
-		if (Glow > 0.f)
+		Surface(World, FVector(X, 0.f, 307.f), FVector(0.24f, 10.96f, 0.26f), Wood, TEXT("Tavan"), AxisY, Down, 140.f, CeilingTint * 0.7f);
+	}
+	// Yer kilimi: masanin altinda, sandalyeler de ustunde kalir.
+	if (UMaterialInterface* Rug = RoomMaterial(TEXT("YerKilimi")))
+	{
+		AStaticMeshActor* RugActor = Shape(World, TEXT("/Engine/BasicShapes/Plane.Plane"), FVector(0.f, 0.f, 0.4f), FVector(5.2f, 2.9f, 1.f), Wood);
+		RugActor->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (UMaterialInstanceDynamic* MID = RugActor->GetStaticMeshComponent()->CreateDynamicMaterialInstance(0, Rug))
 		{
-			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(0)))
-			{
-				MID->SetScalarParameterValue(TEXT("Emissive"), Glow);
-				WallGlow.Emplace(MID, Glow);
-			}
-		}
-		return Actor;
-	};
-
-	// Oda: 14 x 11 m, tavan 3.2 m. Koyu ahsap zemin, siva duvarlar ve tavan.
-	RoomPart(FVector(0.f, 0.f, -5.4f), FVector(14.f, 11.f, 0.1f), FloorBase, 0.90f);
-	for (int32 Plank = -4; Plank <= 4; ++Plank)
-	{
-		const FLinearColor PlankTone = (Plank & 1) ? FLinearColor(0.036f, 0.020f, 0.011f) : FLinearColor(0.027f, 0.014f, 0.008f);
-		RoomPart(FVector(0.f, Plank * 90.f, -0.5f), FVector(13.6f, 0.86f, 0.01f), PlankTone, 0.86f);
-	}
-	RoomPart(FVector(0.f, 0.f, 325.f), FVector(14.f, 11.f, 0.1f), CeilingTone, 0.96f, 0.72f);
-	RoomPart(FVector(700.f, 0.f, 160.f), FVector(0.2f, 11.f, 3.3f), Plaster, 0.96f, 0.88f);
-	RoomPart(FVector(-700.f, 0.f, 160.f), FVector(0.2f, 11.f, 3.3f), Plaster, 0.96f, 0.58f);
-	RoomPart(FVector(0.f, 550.f, 160.f), FVector(14.f, 0.2f, 3.3f), Plaster, 0.96f, 0.78f);
-	RoomPart(FVector(0.f, -550.f, 160.f), FVector(14.f, 0.2f, 3.3f), Plaster, 0.96f, 0.78f);
-
-	// Tavan ahsap kirisleri (kapi, maskelinin yolu ve oyuncu kamerasinin ustunde).
-	RoomPart(FVector(0.f, 0.f, 312.f), FVector(13.8f, 0.20f, 0.16f), DarkTimber, 0.90f, 0.50f);
-	for (const float BeamX : { -100.f, 120.f, 340.f, 540.f })
-	{
-		RoomPart(FVector(BeamX, 0.f, 304.f), FVector(0.24f, 10.8f, 0.28f), Timber, 0.90f, 0.58f);
-	}
-
-	// Karsi ve yan duvarlarda alt ahsap lambri, pervaz ve dikey dikmeler (kapi alani Y=250..410 acik).
-	RoomPart(FVector(687.f, -145.f, 42.f), FVector(0.06f, 7.9f, 0.84f), DarkTimber, 0.90f, 0.50f);
-	RoomPart(FVector(685.f, -145.f, 85.f), FVector(0.10f, 7.9f, 0.05f), Timber, 0.88f, 0.65f);
-	RoomPart(FVector(687.f, 475.f, 42.f), FVector(0.06f, 1.3f, 0.84f), DarkTimber, 0.90f, 0.50f);
-	RoomPart(FVector(685.f, 475.f, 85.f), FVector(0.10f, 1.3f, 0.05f), Timber, 0.88f, 0.65f);
-	for (const float PostY : { -350.f, -110.f, 130.f })
-	{
-		RoomPart(FVector(684.f, PostY, 160.f), FVector(0.14f, 0.16f, 3.2f), Timber, 0.90f, 0.62f);
-	}
-	for (const float WallY : { -537.f, 537.f })
-	{
-		const float Inward = WallY > 0.f ? -2.f : 2.f;
-		RoomPart(FVector(0.f, WallY, 42.f), FVector(13.8f, 0.06f, 0.84f), DarkTimber, 0.90f, 0.48f);
-		RoomPart(FVector(0.f, WallY + Inward, 85.f), FVector(13.8f, 0.10f, 0.05f), Timber, 0.88f, 0.62f);
-		for (const float PostX : { -320.f, 0.f, 320.f })
-		{
-			RoomPart(FVector(PostX, WallY + Inward, 160.f), FVector(0.16f, 0.14f, 3.2f), Timber, 0.90f, 0.58f);
+			MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.62f, 0.56f, 0.52f));
 		}
 	}
 
@@ -624,7 +756,29 @@ void SofraTestScene::Build(UWorld* World)
 	WallGlow.Emplace(Tune(Model(World, TEXT("Sini"), FVector(684.f, -175.f, 180.f), EFit::Longest, 60.f, FaceRoom, false, true), FLinearColor::White, 1.f), 1.f);
 	WallGlow.Emplace(Tune(Model(World, TEXT("Kilim"), FVector(430.f, -534.f, 168.f), EFit::Height, 165.f, FRotator(0.f, 90.f, 0.f), false, true), FLinearColor::White, 1.1f), 1.1f);
 	WallGlow.Emplace(Tune(Model(World, TEXT("Sini"), FVector(430.f, 532.f, 172.f), EFit::Longest, 62.f, FRotator(0.f, -90.f, 0.f), false, true), FLinearColor::White, 1.1f), 1.1f);
+	// Yan duvarlar: sagda asili bakir raf, solda ceyiz sandigi. Onleri yerel +Y (bkz. PlaceSconce).
+	{
+		AStaticMeshActor* Shelf = Model(World, TEXT("Raf"), FVector(-25.f, 522.f, 150.f), EFit::Longest, 120.f, FRotator(0.f, 180.f, 0.f), false, true);
+		WallGlow.Emplace(Tune(Shelf, FLinearColor(0.8f, 0.75f, 0.7f), 0.35f), 0.35f);
+		AStaticMeshActor* Chest = Model(World, TEXT("Sandik"), FVector(-25.f, -508.f, 0.f), EFit::Longest, 110.f, FRotator::ZeroRotator, true);
+		if (!Chest) { Chest = Box(World, FVector(-25.f, -508.f, 30.f), FVector(1.1f, 0.5f, 0.6f), Wood); }
+		WallGlow.Emplace(Tune(Chest, FLinearColor(0.7f, 0.64f, 0.6f), 0.3f), 0.3f);
+	}
 	StartWallGlow(World, WallGlow);
+
+	// Duvar mumluklari. Esik: masadaki mumlarin kaci yanarken sonecegi (1 = hepsi). Ilk sonenler oyuncunun
+	// yanindakiler; kapi duvarindaki ikisi en son, yanma aninda soner.
+	{
+		TArray<FSconce> Sconces;
+		const float Z = 185.f;
+		PlaceSconce(World, FVector(690.f, -320.f, Z), 180.f, 0.2f, Sconces);
+		PlaceSconce(World, FVector(690.f, 190.f, Z), 180.f, 0.2f, Sconces);
+		PlaceSconce(World, FVector(-250.f, 540.f, Z), -90.f, 0.95f, Sconces);
+		PlaceSconce(World, FVector(-250.f, -540.f, Z), 90.f, 0.8f, Sconces);
+		PlaceSconce(World, FVector(200.f, 540.f, Z), -90.f, 0.6f, Sconces);
+		PlaceSconce(World, FVector(200.f, -540.f, Z), 90.f, 0.6f, Sconces);
+		StartSconces(World, Sconces);
+	}
 	// Oyuncunun sandalyesi (goz hizasi -225'te; arkalik gozun altinda ve gerisinde kalir).
 	PlaceChair(World, FVector2D(-228.f, 0.f), 0.f);
 	{
@@ -656,14 +810,52 @@ void SofraTestScene::Build(UWorld* World)
 		Light->SetCastShadows(false);
 	}
 
-	// Pozlamayi sabitle: mum sondugunde ekran gercekten kararsin.
+	// Is ve toz: odanin dibi karanliga karissin, alevlerin etrafinda hafif hale olsun.
+	{
+		AExponentialHeightFog* FogActor = World->SpawnActor<AExponentialHeightFog>(FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator);
+		UExponentialHeightFogComponent* Fog = FogActor->GetComponent();
+		Fog->SetFogDensity(0.03f);
+		Fog->SetFogHeightFalloff(0.05f);
+		Fog->SetFogInscatteringColor(FLinearColor(0.012f, 0.009f, 0.007f));
+		Fog->SetFogMaxOpacity(0.9f);
+		Fog->SetStartDistance(150.f);
+		Fog->SetVolumetricFog(bVolumetricFog);
+		Fog->SetVolumetricFogScatteringDistribution(0.55f);
+		Fog->SetVolumetricFogAlbedo(FColor(150, 135, 120));
+		Fog->SetVolumetricFogExtinctionScale(0.8f);
+		Fog->SetVolumetricFogDistance(1600.f);
+	}
+
+	// Pozlamayi sabitle: mum sondugunde ekran gercekten kararsin. Ustune eski bir resim gibi: kenar karartma,
+	// grenli film, sicak ve biraz soluk renk, alevlerde parlama.
 	{
 		APostProcessVolume* Volume = World->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator);
 		Volume->bUnbound = true;
-		Volume->Settings.bOverride_AutoExposureMinBrightness = true;
-		Volume->Settings.bOverride_AutoExposureMaxBrightness = true;
-		Volume->Settings.AutoExposureMinBrightness = 3.5f;
-		Volume->Settings.AutoExposureMaxBrightness = 3.5f;
+		FPostProcessSettings& PP = Volume->Settings;
+		PP.bOverride_AutoExposureMinBrightness = true;
+		PP.bOverride_AutoExposureMaxBrightness = true;
+		PP.AutoExposureMinBrightness = 3.5f;
+		PP.AutoExposureMaxBrightness = 3.5f;
+		PP.bOverride_VignetteIntensity = true;
+		PP.VignetteIntensity = 0.65f;
+		PP.bOverride_FilmGrainIntensity = true;
+		PP.FilmGrainIntensity = 0.2f;
+		PP.bOverride_BloomIntensity = true;
+		PP.BloomIntensity = 0.9f;
+		PP.bOverride_SceneFringeIntensity = true;
+		PP.SceneFringeIntensity = 0.3f;
+		PP.bOverride_ColorSaturation = true;
+		PP.ColorSaturation = FVector4(0.86f, 0.86f, 0.86f, 1.f);
+		PP.bOverride_ColorContrast = true;
+		PP.ColorContrast = FVector4(1.08f, 1.08f, 1.08f, 1.f);
+		PP.bOverride_ColorGain = true;
+		PP.ColorGain = FVector4(1.05f, 1.f, 0.92f, 1.f);
+		PP.bOverride_ColorGammaShadows = true;
+		PP.ColorGammaShadows = FVector4(0.98f, 0.98f, 1.03f, 1.f);
+		PP.bOverride_AmbientOcclusionIntensity = true;
+		PP.AmbientOcclusionIntensity = 0.65f;
+		PP.bOverride_AmbientOcclusionRadius = true;
+		PP.AmbientOcclusionRadius = 90.f;
 	}
 
 	World->SpawnActor<ASofraDirector>(FVector::ZeroVector, FRotator::ZeroRotator);

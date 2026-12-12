@@ -156,6 +156,16 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		for (UStaticMeshComponent* Part : CloakTrimParts) { SofraGraybox::Paint(Part, CloakTrim, 0.f, 0.92f); }
 		// Omzun ustunden inen uzun el: soluk kemik rengi, cok hafif isima (parlayan beyaz leke olmasin).
 		for (UStaticMeshComponent* Part : PaleHandParts) { SofraGraybox::Paint(Part, PaleBone, 0.14f, 0.64f); }
+		// Gercek el: soluk, kemik rengine yakin ve hafif isiyan (dokudaki ten x Tint). Kol koyu kaftan.
+		// Isima dusuk tutulur: los masada parlayan beyaz leke olmasin, parmaklar secilsin.
+		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(1.f, 1.8f, 2.9f), 0.14f);
+		bSleeveModel = SofraLimbs::SetupSleeve(Arm, false, FLinearColor(0.9f, 0.85f, 1.1f));
+		if (bHandModel)
+		{
+			// Gercek el varken koddan kurulan el ve manset parcalari cikar (cift el olmasin).
+			// Hand gorunurlugu alt parcalara yayildigi icin gorunurluk degil oyunda-gizli kullanilir.
+			for (USceneComponent* Child : Hand->GetAttachChildren()) { if (Child) { Child->SetHiddenInGame(true); } }
+		}
 
 		// Govde: A pozundaki kollar M_Sofra_Body ile kirpilir, pelerin omuzlari ve yanlari kapatir.
 		if (UMaterialInstanceDynamic* OrigMat = SofraModels::Fit(Body, TEXT("Maskeli_Govde"), SofraModels::EFit::Height, 200.f))
@@ -303,10 +313,31 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 	const FVector At = FMath::Lerp(Rest, HandTarget, FMath::SmoothStep(0.f, 1.f, ReachAlpha));
 	FVector Flat = At - Shoulder;
 	Flat.Z = 0.f;
-	Hand->SetWorldLocationAndRotation(At, FRotator(0.f, Flat.Rotation().Yaw, 0.f));
-	const FVector Delta = At - Shoulder;
-	Arm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
-	Arm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+	FVector ArmEnd = At;
+	if (bHandModel)
+	{
+		// Uzun, kemikli el: avuc asagi, parmaklar masaya dogru hafif egik; yavasca titrer.
+		const float Time = GetWorld()->GetTimeSeconds();
+		const FVector Shake(0.f, 0.f, 0.25f * FMath::Sin(Time * 9.f) * ReachAlpha);
+		const FVector Forward = (Flat.GetSafeNormal() + FVector(0.f, 0.f, -0.45f)).GetSafeNormal();
+		const FTransform HandXf = SofraLimbs::HandTransform(true, At + Shake, Forward, SofraLimbs::HandUp(true, Forward, 8.f), 22.f);
+		Hand->SetWorldTransform(HandXf);
+		ArmEnd = SofraLimbs::Wrist(true, HandXf) + Forward * 1.5f;
+	}
+	else
+	{
+		Hand->SetWorldLocationAndRotation(At, FRotator(0.f, Flat.Rotation().Yaw, 0.f));
+	}
+	if (bSleeveModel)
+	{
+		Arm->SetWorldTransform(SofraLimbs::SleeveTransform(Shoulder, ArmEnd, 12.f));
+	}
+	else
+	{
+		const FVector Delta = ArmEnd - Shoulder;
+		Arm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+		Arm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+	}
 }
 
 void ASofraMasked::SetHalted(bool bInHalted)

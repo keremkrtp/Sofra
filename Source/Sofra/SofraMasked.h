@@ -119,6 +119,9 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	// Gercek el ve koyu kaftan kolu takildi mi (yoksa kure ve silindir).
+	bool bHandModel = false;
+	bool bSleeveModel = false;
 	enum class EState : uint8 { Idle, Walking, Finished };
 
 	void EnsurePath();

@@ -1,5 +1,6 @@
 # Tripo dokularini (2K JPG) 1024'e kucultur ve Saved/ModelTex altina yazar.
-# Yalniz taban renk (tripo_image_<8hex>_0.jpg) ve normal (NormalGL_*.jpg) alinir.
+# Yalniz taban renk (tripo_image_<8hex>_0.jpg ya da <Ad>_basecolor.jpg) ve normal (NormalGL_*.jpg ya da <Ad>_normal.jpg) alinir.
+# Tek tek disa aktarilan Tripo modelleri dokulari <Ad>_basecolor/_normal adiyla verir.
 # Normal dokusu OpenGL duzeninde gelir: yesil kanal burada ters cevrilir (Unreal DirectX duzeni ister).
 # Calistirma: python Scripts/make_model_textures.py   (Pillow gerekir: pip install pillow)
 import glob
@@ -33,8 +34,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     count = 0
     for cat, name, folder in find_models():
-        base = pick(folder, r"tripo_image_[0-9a-f]{8}_0\.jpg")
-        normal = pick(folder, r"NormalGL_.*\.jpg")
+        base = pick(folder, r"(tripo_image_[0-9a-f]{8}_0|.*_basecolor)\.jpg")
+        normal = pick(folder, r"(NormalGL_.*|.*_normal)\.jpg")
         if not base or not normal:
             print(f"EKSIK doku: {name} taban={base} normal={normal}")
             continue

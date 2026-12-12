@@ -34,12 +34,13 @@ Bir işi bitirince kutusunu işaretle (`- [x]`) ve push et.
 
 ## 2. Sahne ve ışık (Hüseyin)
 
-- [ ] Oda ve masa düzeni (küplerle taslak)
-- [ ] Mum ışığı, karanlık oda atmosferi
-- [ ] Kapı ve maskelinin yürüyüş yolu
-- [ ] Gelen modelleri sahneye yerleştirme
-- [ ] Post process ve sis
-- [ ] Yanma anında ışıkların kapanması
+- [x] Oda ve masa düzeni (küplerle taslak)
+- [x] Mum ışığı, karanlık oda atmosferi
+- [x] Kapı ve maskelinin yürüyüş yolu
+- [x] Gelen modelleri sahneye yerleştirme
+- [x] Post process ve sis
+- [x] Yanma anında ışıkların kapanması
+- [x] Oda dokuları (taş duvar, ceviz zemin, ahşap tavan ve kirişler), yer kilimi, 6 duvar mumluğu (masa mumlarını izler), raf ve sandık. Efe + Claude, bkz. `docs/MODELLER.md`
 
 ## 3. Rig ve animasyon (Enes)
 
@@ -57,20 +58,21 @@ Kafa dönmesi kodla yapılır, animasyonu gerekmez.
 
 Öncelik sırasıyla:
 
-- [ ] Cübbeli, maskeli misafir figürü (tek model, 6-7 kez kopyalanacak)
-- [ ] Masa
-- [ ] Sandalye
-- [ ] Tabak
-- [ ] Ekmek
-- [ ] Mum ve şamdan
-- [ ] Çan
-- [ ] Çorba kasesi ve kaşık
-- [ ] Kadeh
-- [ ] Tuzluk
-- [ ] Maskeli (misafirden farklı maske, ayakta)
-- [ ] Yaşlı için ayırt edici bir parça (farklı maske ya da başlık)
-- [ ] Kapı
-- [ ] Duvar süsleri (zaman kalırsa)
+- [x] Cübbeli, maskeli misafir figürü (tek model, 6-7 kez kopyalanacak)
+- [x] Masa
+- [x] Sandalye
+- [x] Tabak
+- [x] Ekmek
+- [x] Mum ve şamdan
+- [x] Çan
+- [x] Çorba kasesi ve kaşık
+- [x] Kadeh
+- [x] Tuzluk
+- [x] Maskeli (misafirden farklı maske, ayakta)
+- [x] Yaşlı için ayırt edici bir parça (farklı maske ya da başlık)
+- [x] Kapı
+- [x] Duvar süsleri (zaman kalırsa)
+- [x] Eller (sağ, sol) ve kaftan kolları (kırmızı, koyu): küre el ve silindir kol yerine. Koda bağlanması Kerem'de, bkz. `docs/MODELLER.md`
 
 Teslim kuralları:
 

@@ -102,7 +102,7 @@ public:
 
 	/** Elin bekledigi yer: goz hizasina gore ileri, saga, yukari (cm). Masanin kenari. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Hand")
-	FVector HandRest = FVector(38.0f, 30.5f, -42.2f);
+	FVector HandRest = FVector(44.0f, 30.5f, -42.2f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Hand")
 	FVector ShoulderOffset = FVector(-6.f, 36.f, -49.f);
@@ -224,6 +224,13 @@ private:
 	float FocusFromPitch = 0.f;
 	float BlurWeight = 0.f;
 	bool bHandPlaced = false;
+
+	// Gercek el ve kaftan kolu modelleri takildi mi (yoksa kure ve silindir).
+	bool bHandModels = false;
+	bool bSleeveModels = false;
+	// Elin ice donusu (derece) ve onceki karedeki yeri (hiza gore bilek egilir). 0 sag, 1 sol.
+	float HandRoll[2] = { 22.f, 22.f };
+	FVector PrevHand[2] = { FVector::ZeroVector, FVector::ZeroVector };
 
 	// Lokma eli (yonetmen surer).
 	bool bBiteHand = false;
