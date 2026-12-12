@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Misc/ScopeExit.h"
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -656,11 +657,20 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 		EatPhase = FMath::Frac(EatPhase + DeltaSeconds / EatPeriod);
 	}
 
+	// Kol boyunu asan hedefte govde one ve yana egilir (TickBodyAnimation uygular); en cok egilmeyi isteyen el belirler.
+	float WantLeanForward = 0.f;
+	float WantLeanSide = 0.f;
+
 	UStaticMeshComponent* HandComps[2] = { HandLeft, HandRight };
 	UStaticMeshComponent* ArmComps[2] = { ArmLeft, ArmRight };
 	UStaticMeshComponent* ForearmComps[2] = { ForearmLeft, ForearmRight };
 	UStaticMeshComponent* ElbowComps[2] = { ElbowLeft, ElbowRight };
 	USceneComponent* GripComps[2] = { GripLeft, GripRight };
+	ON_SCOPE_EXIT
+	{
+		ReachLeanForward = FMath::Clamp(WantLeanForward, 0.f, 30.f);
+		ReachLeanSide = FMath::Clamp(WantLeanSide, -25.f, 25.f);
+	};
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		const bool bRight = Index == 1;
@@ -692,6 +702,19 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 
 		const FVector Shoulder(ShoulderRight.X, ShoulderRight.Y * Side, ShoulderRight.Z);
 		const FVector Stretch = Want - Shoulder;
+		{
+			// Rahat kol boyu ~58 cm (ust kol + on kol, dirsek bukuk); fazlasi govdeden alinir (omurga ~45 cm).
+			constexpr float Comfortable = 58.f;
+			constexpr float Torso = 45.f;
+			const float Dist = Stretch.Size();
+			if (Dist > Comfortable && !bBowing)
+			{
+				const FVector Over = Stretch / Dist * (Dist - Comfortable);
+				WantLeanForward = FMath::Max(WantLeanForward, FMath::RadiansToDegrees(FMath::Atan2(FMath::Max(Over.X, 0.f), Torso)));
+				const float SideDeg = FMath::RadiansToDegrees(FMath::Atan2(Over.Y, Torso));
+				if (FMath::Abs(SideDeg) > FMath::Abs(WantLeanSide)) { WantLeanSide = SideDeg; }
+			}
+		}
 		if (Stretch.SizeSquared() > FMath::Square(ArmReach))
 		{
 			Want = Shoulder + Stretch.GetSafeNormal() * ArmReach;
@@ -1131,6 +1154,7 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 	{
 		AnimInst->SetBlendState(bBowing ? 1.f : 0.f, Rate, Rate);
 		AnimInst->SetSpineYaw(GlanceSide * 20.f * GlanceAlpha, 16.f);
+		AnimInst->SetSpineLean(ReachLeanForward, ReachLeanSide, 4.f);
 	}
 
 	const FTransform SkelRel = SkeletalBody->GetRelativeTransform();
@@ -1145,10 +1169,13 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 	if (HeadPivot)
 	{
 		// Kafa donusu kodda kalir; yalnizca boyun noktasi iskeletin hafif nefes ve egilme hareketini izler.
+		// Uzanirken egilen govdeyi izlemek icin sinirlar egilme kadar acilir.
+		const float LeanX = ReachLeanForward * 0.8f;
+		const float LeanY = FMath::Abs(ReachLeanSide) * 0.8f;
 		const FVector TargetHeadLoc(
-			FMath::Clamp(NeckPos.X, -8.f, 12.f),
-			FMath::Clamp(NeckPos.Y, -6.f, 6.f),
-			FMath::Clamp(NeckPos.Z - 0.5f, 98.f, 114.f));
+			FMath::Clamp(NeckPos.X, -8.f, 12.f + LeanX),
+			FMath::Clamp(NeckPos.Y, -6.f - LeanY, 6.f + LeanY),
+			FMath::Clamp(NeckPos.Z - 0.5f, 98.f - ReachLeanForward * 0.4f, 114.f));
 		HeadPivot->SetRelativeLocation(FMath::VInterpTo(HeadPivot->GetRelativeLocation(), TargetHeadLoc, DeltaSeconds, 10.f));
 	}
 
@@ -1164,9 +1191,11 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 		const FVector ShPos = BoneLocal(ShBone, FVector(0.f, 6.f * Side, 98.f));
 		// Arm kemigi omuz dis kenarinda; %82 Arm + %18 Shoulder ile kol yuvasi icinde merkezlenir.
 		FVector Socket = FMath::Lerp(ShPos, ArmPos, 0.82f);
-		Socket.X = FMath::Clamp(Socket.X + 1.5f, -8.f, 12.f);
-		Socket.Y = FMath::Clamp(Socket.Y, bRight ? 12.f : -20.f, bRight ? 20.f : -12.f);
-		Socket.Z = FMath::Clamp(Socket.Z - 3.0f, 86.f, 104.f);
+		const float LeanX = ReachLeanForward * 0.8f;
+		const float LeanY = FMath::Abs(ReachLeanSide) * 0.8f;
+		Socket.X = FMath::Clamp(Socket.X + 1.5f, -8.f, 12.f + LeanX);
+		Socket.Y = FMath::Clamp(Socket.Y, (bRight ? 12.f : -20.f) - LeanY, (bRight ? 20.f : -12.f) + LeanY);
+		Socket.Z = FMath::Clamp(Socket.Z - 3.0f, 86.f - ReachLeanForward * 0.4f, 104.f);
 		if (NudgePush > 0.f && bRight == (NudgeSide > 0.f))
 		{
 			Socket.Y += NudgeSide * 6.5f * NudgePush;

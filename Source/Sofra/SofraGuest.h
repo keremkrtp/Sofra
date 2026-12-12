@@ -273,6 +273,9 @@ private:
 	FVector HeadPivotBaseLoc = FVector(0.f, 0.f, 108.f);
 	FVector SkelBodyBaseLoc = FVector(-1.0f, 0.f, 1.0f);
 	float NudgeLeft = 0.f;
+	/** Uzak hedefe (tuz, kadeh, komsu) uzanirken govde egilmesi (derece): omuz hedefe yaklasir, dirsek bukuk kalir. */
+	float ReachLeanForward = 0.f;
+	float ReachLeanSide = 0.f;
 	float NudgeSide = 1.f;
 	float GlanceLeft = 0.f;
 	float GlanceSide = 1.f;
