@@ -7,6 +7,9 @@
 #include "Engine/StaticMeshActor.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Engine/Texture.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -15,6 +18,69 @@ namespace
 	const FVector ShoulderRight(4.f, 17.f, 99.f);
 	const float ArmReach = 96.f;
 	const float NodDuration = 1.3f;
+
+	// Kaftan kolu modeli (Kol_Kirmizi) tek parca: iki segment icin M_Sofra_Body ile yerel Z'den kirpilir.
+	// Ust kol mansetsiz ust bolumu (genis ucu omuzda, dar ucu dirsekte), on kol mansetli alt bolumu cizer.
+	const float SleeveCuffUnits = 41.f;
+	const float UpperClipMin = 0.34f;
+	const float ForearmClipMax = 0.58f;
+
+	bool SetupClippedSleeve(UStaticMeshComponent* Comp, bool bRed, const FLinearColor& Tint, float FracMin, float FracMax, float& OutZMin, float& OutZSpan)
+	{
+		if (!SofraLimbs::SetupSleeve(Comp, bRed, Tint))
+		{
+			return false;
+		}
+		const UStaticMesh* Mesh = Comp->GetStaticMesh();
+		if (!Mesh)
+		{
+			return false;
+		}
+		const FBox Box = Mesh->GetBoundingBox();
+		OutZMin = Box.Min.Z;
+		OutZSpan = FMath::Max(static_cast<float>(Box.GetSize().Z), 1.f);
+
+		UMaterialInterface* BodyMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sofra/Materials/M_Sofra_Body.M_Sofra_Body"));
+		UMaterialInstanceDynamic* OrigMat = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(0));
+		if (BodyMaster && OrigMat)
+		{
+			UTexture* BaseTex = nullptr;
+			UTexture* NormalTex = nullptr;
+			float Metallic = 0.f;
+			float Roughness = 0.9f;
+			OrigMat->GetTextureParameterValue(TEXT("BaseTex"), BaseTex);
+			OrigMat->GetTextureParameterValue(TEXT("NormalTex"), NormalTex);
+			OrigMat->GetScalarParameterValue(TEXT("Metallic"), Metallic);
+			OrigMat->GetScalarParameterValue(TEXT("Roughness"), Roughness);
+			if (UMaterialInstanceDynamic* ClipMat = Comp->CreateDynamicMaterialInstance(0, BodyMaster))
+			{
+				if (BaseTex) { ClipMat->SetTextureParameterValue(TEXT("BaseTex"), BaseTex); }
+				if (NormalTex) { ClipMat->SetTextureParameterValue(TEXT("NormalTex"), NormalTex); }
+				ClipMat->SetVectorParameterValue(TEXT("Tint"), Tint);
+				ClipMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+				ClipMat->SetScalarParameterValue(TEXT("Metallic"), Metallic);
+				ClipMat->SetScalarParameterValue(TEXT("Roughness"), Roughness);
+				ClipMat->SetScalarParameterValue(TEXT("ClipY"), 100000.f);
+				ClipMat->SetScalarParameterValue(TEXT("ClipZMin"), FracMin <= 0.f ? (Box.Min.Z - 10.f) : (Box.Min.Z + OutZSpan * FracMin));
+				ClipMat->SetScalarParameterValue(TEXT("ClipZMax"), FracMax >= 1.f ? (Box.Max.Z + 10.f) : (Box.Min.Z + OutZSpan * FracMax));
+			}
+		}
+		return true;
+	}
+
+	/** Kirpilmis kol dilimini StartPt (FracStart) -> EndPt (FracEnd) arasina yerlestirir (+Z StartPt -> EndPt). */
+	FTransform ClippedSleeveTransform(const FVector& StartPt, const FVector& EndPt, float WidthCm, float ZMin, float ZSpan, float FracStart, float FracEnd)
+	{
+		const FVector Delta = EndPt - StartPt;
+		const float Len = FMath::Max(static_cast<float>(Delta.Size()), 1.f);
+		const FVector AxisZ = Delta / Len;
+		const float LocalStart = ZMin + ZSpan * FracStart;
+		const float SliceUnits = FMath::Max(ZSpan * (FracEnd - FracStart), 1.f);
+		const float ScaleZ = Len / SliceUnits;
+		const float Width = WidthCm / SleeveCuffUnits;
+		const FVector Origin = StartPt - AxisZ * (LocalStart * ScaleZ);
+		return FTransform(FRotationMatrix::MakeFromZ(AxisZ).ToQuat(), Origin, FVector(Width, Width, ScaleZ));
+	}
 }
 
 ASofraGuest::ASofraGuest()
@@ -230,8 +296,20 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 			for (UStaticMeshComponent* Part : CuffTrimParts) { SofraGraybox::Paint(Part, CuffTrim, 0.f, 0.92f); }
 			for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, HandSkin, 0.f, 0.78f); }
 			// Kaftan kolu modeli: dokudaki kirmizi (0.245, 0.056, 0.052) x Tint = yukaridaki kumas rengi.
+			// Ust kol ve on kol ayni modelin kirpilmis iki parcasi; dirsek kuresi eklem boslugunu kapatir.
 			const FLinearColor SleeveTint = bElder ? FLinearColor(0.53f, 0.21f, 0.2f) : FLinearColor(0.19f, 0.23f, 0.27f);
-			bSleeveModels = SofraLimbs::SetupSleeve(ArmLeft, true, SleeveTint) && SofraLimbs::SetupSleeve(ArmRight, true, SleeveTint);
+			const bool bUpperOk = SetupClippedSleeve(ArmLeft, true, SleeveTint, UpperClipMin, 1.f, SleeveZMin, SleeveZSpan)
+				&& SetupClippedSleeve(ArmRight, true, SleeveTint, UpperClipMin, 1.f, SleeveZMin, SleeveZSpan);
+			const bool bForearmOk = SetupClippedSleeve(ForearmLeft, true, SleeveTint, 0.f, ForearmClipMax, SleeveZMin, SleeveZSpan)
+				&& SetupClippedSleeve(ForearmRight, true, SleeveTint, 0.f, ForearmClipMax, SleeveZMin, SleeveZSpan);
+			bSleeveModels = bUpperOk && bForearmOk;
+			if (bHandModels && bSleeveModels)
+			{
+				ForearmLeft->SetVisibility(true, false);
+				ForearmRight->SetVisibility(true, false);
+				ElbowLeft->SetVisibility(true, false);
+				ElbowRight->SetVisibility(true, false);
+			}
 
 			// Kafa: donus ekseni boyunda olsun diye HeadPivot boyna iner; maske ayni kadar yukari kayar.
 			HeadLift = 120.f - NeckZ;
@@ -472,11 +550,56 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			const FRotator GripRot = Forward.Rotation();
 			GripComps[Index]->SetRelativeLocationAndRotation(Show, FRotator(FMath::Clamp(GripRot.Pitch * 0.45f, -25.f, 25.f), GripRot.Yaw, 0.f));
 
-			// Kaftan kolu omuzdan bilege duz uzanir (model tek parca, dirsek yok); manset bilegi biraz orter.
+			// Gercek kol modeli: iki kemikli IK (omuz -> dirsek -> bilek); sabit parca boylari, dirsek disa ve asagi.
 			const FVector WristAt = SofraLimbs::Wrist(bRight, HandXf) + Forward * 1.5f;
 			if (bSleeveModels)
 			{
-				ArmComps[Index]->SetRelativeTransform(SofraLimbs::SleeveTransform(Shoulder, WristAt, 10.5f));
+				constexpr float UpperLen = 34.5f;
+				constexpr float ForearmLen = 32.5f;
+				constexpr float MaxLen = UpperLen + ForearmLen;
+				constexpr float MaxStretch = 1.08f;
+
+				// Omuz baslangici ShoulderCap icinde; uzak uzanmalarda omuz yuvasi icinde en fazla 6 cm one kayar.
+				FVector DrawShoulder(0.f, 16.0f * Side, 95.0f);
+				FVector Delta = WristAt - DrawShoulder;
+				float Dist = FMath::Max(static_cast<float>(Delta.Size()), 1.f);
+				const FVector BaseDir = Delta / Dist;
+				if (Dist > MaxLen * MaxStretch)
+				{
+					const float Protract = FMath::Min(Dist - MaxLen * MaxStretch, 6.f);
+					DrawShoulder += BaseDir * Protract;
+					Delta = WristAt - DrawShoulder;
+					Dist = FMath::Max(static_cast<float>(Delta.Size()), 1.f);
+				}
+				const FVector Dir = Delta / Dist;
+				// Normal uzanmalarda en fazla %8 esner; hedef daha uzaksa el kopmasin diye kol duz uzanir.
+				const float RawScale = Dist > MaxLen * 0.985f ? Dist / (MaxLen * 0.985f) : 1.f;
+				const float FinalScale = (Dist > MaxLen * MaxStretch) ? (Dist / MaxLen) : FMath::Min(RawScale, MaxStretch);
+				const float L1 = UpperLen * FinalScale;
+				const float L2 = ForearmLen * FinalScale;
+				const float ClampedDist = FMath::Clamp(Dist, FMath::Abs(L1 - L2) + 0.5f, L1 + L2);
+				const float Along = (L1 * L1 + ClampedDist * ClampedDist - L2 * L2) / (2.f * ClampedDist);
+				const float Bend = FMath::Sqrt(FMath::Max(L1 * L1 - Along * Along, 0.f));
+
+				const FVector PoleHint(-0.22f, 0.52f * Side, -0.82f);
+				FVector PoleDir = PoleHint - Dir * FVector::DotProduct(PoleHint, Dir);
+				if (!PoleDir.Normalize())
+				{
+					PoleDir = FVector(0.f, Side, -1.f).GetSafeNormal();
+				}
+				const FVector Elbow = DrawShoulder + Dir * Along + PoleDir * Bend;
+
+				// Ust kolun genis ucu omuz kapagina gomulur, dar ucu dirsekte on kolla bindirilir; kucuk kure eklemi kapatir.
+				const FVector UpperDir = (Elbow - DrawShoulder).GetSafeNormal();
+				const FVector ForearmDir = (WristAt - Elbow).GetSafeNormal();
+				const FVector ShoulderStart = DrawShoulder - UpperDir * 4.0f;
+				const FVector UpperEnd = Elbow + UpperDir * 3.2f;
+				const FVector ForearmStart = Elbow - ForearmDir * 3.2f;
+
+				ArmComps[Index]->SetRelativeTransform(ClippedSleeveTransform(ShoulderStart, UpperEnd, 14.5f, SleeveZMin, SleeveZSpan, UpperClipMin, 1.f));
+				ForearmComps[Index]->SetRelativeTransform(ClippedSleeveTransform(WristAt, ForearmStart, 11.2f, SleeveZMin, SleeveZSpan, 0.f, ForearmClipMax));
+				ElbowComps[Index]->SetRelativeLocation(Elbow);
+				ElbowComps[Index]->SetRelativeScale3D(FVector(0.078f));
 			}
 			else
 			{

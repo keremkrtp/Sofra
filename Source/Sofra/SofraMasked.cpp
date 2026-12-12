@@ -10,6 +10,69 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
+namespace
+{
+	const float MaskedSleeveCuffUnits = 41.f;
+	const float MaskedUpperClipMin = 0.34f;
+	const float MaskedForearmClipMax = 0.58f;
+
+	bool SetupMaskedClippedSleeve(UStaticMeshComponent* Comp, const FLinearColor& Tint, float FracMin, float FracMax, float& OutZMin, float& OutZSpan)
+	{
+		if (!SofraLimbs::SetupSleeve(Comp, false, Tint))
+		{
+			return false;
+		}
+		const UStaticMesh* Mesh = Comp->GetStaticMesh();
+		if (!Mesh)
+		{
+			return false;
+		}
+		const FBox Box = Mesh->GetBoundingBox();
+		OutZMin = Box.Min.Z;
+		OutZSpan = FMath::Max(static_cast<float>(Box.GetSize().Z), 1.f);
+
+		UMaterialInterface* BodyMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sofra/Materials/M_Sofra_Body.M_Sofra_Body"));
+		UMaterialInstanceDynamic* OrigMat = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(0));
+		if (BodyMaster && OrigMat)
+		{
+			UTexture* BaseTex = nullptr;
+			UTexture* NormalTex = nullptr;
+			float Metallic = 0.f;
+			float Roughness = 0.9f;
+			OrigMat->GetTextureParameterValue(TEXT("BaseTex"), BaseTex);
+			OrigMat->GetTextureParameterValue(TEXT("NormalTex"), NormalTex);
+			OrigMat->GetScalarParameterValue(TEXT("Metallic"), Metallic);
+			OrigMat->GetScalarParameterValue(TEXT("Roughness"), Roughness);
+			if (UMaterialInstanceDynamic* ClipMat = Comp->CreateDynamicMaterialInstance(0, BodyMaster))
+			{
+				if (BaseTex) { ClipMat->SetTextureParameterValue(TEXT("BaseTex"), BaseTex); }
+				if (NormalTex) { ClipMat->SetTextureParameterValue(TEXT("NormalTex"), NormalTex); }
+				ClipMat->SetVectorParameterValue(TEXT("Tint"), Tint);
+				ClipMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+				ClipMat->SetScalarParameterValue(TEXT("Metallic"), Metallic);
+				ClipMat->SetScalarParameterValue(TEXT("Roughness"), Roughness);
+				ClipMat->SetScalarParameterValue(TEXT("ClipY"), 100000.f);
+				ClipMat->SetScalarParameterValue(TEXT("ClipZMin"), FracMin <= 0.f ? (Box.Min.Z - 10.f) : (Box.Min.Z + OutZSpan * FracMin));
+				ClipMat->SetScalarParameterValue(TEXT("ClipZMax"), FracMax >= 1.f ? (Box.Max.Z + 10.f) : (Box.Min.Z + OutZSpan * FracMax));
+			}
+		}
+		return true;
+	}
+
+	FTransform MaskedClippedSleeveTransform(const FVector& StartPt, const FVector& EndPt, float WidthCm, float ZMin, float ZSpan, float FracStart, float FracEnd)
+	{
+		const FVector Delta = EndPt - StartPt;
+		const float Len = FMath::Max(static_cast<float>(Delta.Size()), 1.f);
+		const FVector AxisZ = Delta / Len;
+		const float LocalStart = ZMin + ZSpan * FracStart;
+		const float SliceUnits = FMath::Max(ZSpan * (FracEnd - FracStart), 1.f);
+		const float ScaleZ = Len / SliceUnits;
+		const float Width = WidthCm / MaskedSleeveCuffUnits;
+		const FVector Origin = StartPt - AxisZ * (LocalStart * ScaleZ);
+		return FTransform(FRotationMatrix::MakeFromZ(AxisZ).ToQuat(), Origin, FVector(Width, Width, ScaleZ));
+	}
+}
+
 ASofraMasked::ASofraMasked()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -101,6 +164,8 @@ ASofraMasked::ASofraMasked()
 	Hand = MakePart(TEXT("Hand"), nullptr);
 	Hand->SetWorldScale3D(FVector::OneVector);
 	Arm = MakePart(TEXT("Arm"), CylinderMesh.Object);
+	Forearm = MakePart(TEXT("Forearm"), CylinderMesh.Object);
+	Elbow = MakePart(TEXT("Elbow"), SphereMesh.Object);
 
 	// Omzun ustunden inen uzun, soluk el ve koyu pelerin manseti (kol ucunun golgeledigi alandan one cikar).
 	CloakParts.Add(MakeChild(Hand, TEXT("ReachCuffFlare"), ConeMesh.Object, FVector(1.5f, 0.f, 0.3f), FRotator(80.f, 0.f, 0.f), FVector(0.088f, 0.088f, 0.14f)));
@@ -152,14 +217,18 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(EyeLeft, FLinearColor::Black);
 		SofraGraybox::Paint(EyeRight, FLinearColor::Black);
 		SofraGraybox::Paint(Arm, Cloak, 0.f, 0.96f);
+		SofraGraybox::Paint(Forearm, Cloak, 0.f, 0.96f);
+		SofraGraybox::Paint(Elbow, Cloak, 0.f, 0.96f);
 		for (UStaticMeshComponent* Part : CloakParts) { SofraGraybox::Paint(Part, Cloak, 0.f, 0.96f); }
 		for (UStaticMeshComponent* Part : CloakTrimParts) { SofraGraybox::Paint(Part, CloakTrim, 0.f, 0.92f); }
 		// Omzun ustunden inen uzun el: soluk kemik rengi, cok hafif isima (parlayan beyaz leke olmasin).
 		for (UStaticMeshComponent* Part : PaleHandParts) { SofraGraybox::Paint(Part, PaleBone, 0.14f, 0.64f); }
-		// Gercek el: soluk, kemik rengine yakin ve hafif isiyan (dokudaki ten x Tint). Kol koyu kaftan.
+		// Gercek el: soluk, kemik rengine yakin ve hafif isiyan (dokudaki ten x Tint). Kol koyu kaftan (iki parca).
 		// Isima dusuk tutulur: los masada parlayan beyaz leke olmasin, parmaklar secilsin.
 		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(1.f, 1.8f, 2.9f), 0.14f);
-		bSleeveModel = SofraLimbs::SetupSleeve(Arm, false, FLinearColor(0.9f, 0.85f, 1.1f));
+		const FLinearColor SleeveTint(0.9f, 0.85f, 1.1f);
+		bSleeveModel = SetupMaskedClippedSleeve(Arm, SleeveTint, MaskedUpperClipMin, 1.f, SleeveZMin, SleeveZSpan)
+			&& SetupMaskedClippedSleeve(Forearm, SleeveTint, 0.f, MaskedForearmClipMax, SleeveZMin, SleeveZSpan);
 		if (bHandModel)
 		{
 			// Gercek el varken koddan kurulan el ve manset parcalari cikar (cift el olmasin).
@@ -276,6 +345,8 @@ void ASofraMasked::ResetWalk()
 	ReachAlpha = 0.f;
 	Hand->SetVisibility(false, true);
 	Arm->SetVisibility(false);
+	Forearm->SetVisibility(false);
+	Elbow->SetVisibility(false);
 	SetActorHiddenInGame(true);
 }
 
@@ -304,6 +375,8 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 	const bool bShow = ReachAlpha > 0.01f && State == EState::Walking;
 	Hand->SetVisibility(bShow, true);
 	Arm->SetVisibility(bShow);
+	Forearm->SetVisibility(bShow && bSleeveModel);
+	Elbow->SetVisibility(bShow && bSleeveModel);
 	if (!bShow)
 	{
 		return;
@@ -330,7 +403,39 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 	}
 	if (bSleeveModel)
 	{
-		Arm->SetWorldTransform(SofraLimbs::SleeveTransform(Shoulder, ArmEnd, 12.f));
+		// Uzun kol icin iki kemikli IK; yakinda dirsek disa ve asagi bukulur, uzakta duz uzanir.
+		constexpr float UpperLen = 46.f;
+		constexpr float ForearmLen = 44.f;
+		constexpr float MaxLen = UpperLen + ForearmLen;
+		constexpr float MaxStretch = 1.08f;
+
+		const FVector Delta = ArmEnd - Shoulder;
+		const float Dist = FMath::Max(static_cast<float>(Delta.Size()), 1.f);
+		const FVector Dir = Delta / Dist;
+		const float RawScale = Dist > MaxLen * 0.985f ? Dist / (MaxLen * 0.985f) : 1.f;
+		const float FinalScale = (Dist > MaxLen * MaxStretch) ? (Dist / MaxLen) : FMath::Min(RawScale, MaxStretch);
+		const float L1 = UpperLen * FinalScale;
+		const float L2 = ForearmLen * FinalScale;
+		const float ClampedDist = FMath::Clamp(Dist, FMath::Abs(L1 - L2) + 0.5f, L1 + L2);
+		const float Along = (L1 * L1 + ClampedDist * ClampedDist - L2 * L2) / (2.f * ClampedDist);
+		const float Bend = FMath::Sqrt(FMath::Max(L1 * L1 - Along * Along, 0.f));
+
+		const FVector PoleHint = (GetActorRightVector() * 0.45f + FVector(0.f, 0.f, -0.89f)).GetSafeNormal();
+		FVector PoleDir = PoleHint - Dir * FVector::DotProduct(PoleHint, Dir);
+		if (!PoleDir.Normalize())
+		{
+			PoleDir = FVector(0.f, 0.f, -1.f);
+		}
+		const FVector ElbowAt = Shoulder + Dir * Along + PoleDir * Bend;
+		const FVector UpperDir = (ElbowAt - Shoulder).GetSafeNormal();
+		const FVector ForearmDir = (ArmEnd - ElbowAt).GetSafeNormal();
+		const FVector UpperEnd = ElbowAt + UpperDir * 3.2f;
+		const FVector ForearmStart = ElbowAt - ForearmDir * 3.2f;
+
+		Arm->SetWorldTransform(MaskedClippedSleeveTransform(Shoulder, UpperEnd, 15.5f, SleeveZMin, SleeveZSpan, MaskedUpperClipMin, 1.f));
+		Forearm->SetWorldTransform(MaskedClippedSleeveTransform(ArmEnd, ForearmStart, 12.5f, SleeveZMin, SleeveZSpan, 0.f, MaskedForearmClipMax));
+		Elbow->SetWorldLocation(ElbowAt);
+		Elbow->SetWorldScale3D(FVector(0.088f));
 	}
 	else
 	{

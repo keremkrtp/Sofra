@@ -122,6 +122,8 @@ private:
 	// Gercek el ve koyu kaftan kolu takildi mi (yoksa kure ve silindir).
 	bool bHandModel = false;
 	bool bSleeveModel = false;
+	float SleeveZMin = 0.f;
+	float SleeveZSpan = 100.f;
 	enum class EState : uint8 { Idle, Walking, Finished };
 
 	void EnsurePath();
@@ -145,6 +147,12 @@ private:
 	FVector HoldFacePoint = FVector::ZeroVector;
 
 	/** Pelerin, manset ve uzun soluk el icin yalnizca gorsel alt bilesenler. */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Forearm;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Elbow;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> CloakParts;
 
