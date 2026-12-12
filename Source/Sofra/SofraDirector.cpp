@@ -1145,9 +1145,8 @@ void ASofraDirector::TickDark(float DeltaSeconds)
 		TableDim = DarkLevel;
 		if (!bDarkRaid && DarkClock >= DarkRaidAfter && !bRaid && !bInViolation && !bFailed && !bServiceDone)
 		{
-			// Bu baskinda da bir misafir goturulur (servisin ilk baskinindan ayri).
+			// Bu baskinda da bir misafir goturulur (servisin ilk baskinindan ayri sayilir, bkz. PickVictim).
 			bDarkRaid = true;
-			TakenInService.Remove(static_cast<int32>(Service));
 			UE_LOG(LogSofra, Log, TEXT("Karanlik tur: baskin (karanlik basladiktan %.1f sn sonra)."), DarkClock);
 			RaidOmen();
 		}
@@ -1688,7 +1687,8 @@ void ASofraDirector::PickVictim()
 	Victim.Reset();
 	TakePhase = 0;
 	TakeClock = 0.f;
-	if (!bTakeGuests || TakenInService.Contains(static_cast<int32>(Service)))
+	// Karanlik turun baskini ayri sayilir (anahtar 100): servis yanip bastan baslarsa ikisi de yeniden goturmez.
+	if (!bTakeGuests || TakenInService.Contains(DarkPhase == 2 ? 100 : static_cast<int32>(Service)))
 	{
 		return;
 	}
@@ -1804,7 +1804,7 @@ void ASofraDirector::FinishTake()
 				MoveProp(Chair, Taken.Last().ChairHome.GetLocation(), Taken.Last().ChairHome.Rotator(), 1.4f, 0.8f);
 			}
 		}
-		TakenInService.Add(static_cast<int32>(Service));
+		TakenInService.Add(DarkPhase == 2 ? 100 : static_cast<int32>(Service));
 		if (Marked.Get() == Guest) { Marked.Reset(); }
 		if (Liar.Get() == Guest) { Liar.Reset(); LiarPhase = 0; }
 		BuildSeating();
