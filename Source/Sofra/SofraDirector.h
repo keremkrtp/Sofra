@@ -431,6 +431,11 @@ public:
 	FString GetControlsHintText() const;
 	/** Kasik kalkarken fare kamerayi degil kasigi oynatir. */
 	bool WantsSpoonMouse() const { return bSpoonOn; }
+	/** Gorsel okuma: kasik dengesi aktif mi, mevcut egim (-1..1), ilerleme (0..1) ve el tarafi. */
+	bool IsSpoonActive() const { return bSpoonOn; }
+	float GetSpoonTilt() const { return SpoonTilt; }
+	float GetSpoonProgress() const { return SpoonP; }
+	bool IsSpoonLeft() const { return bSpoonLeft; }
 	/** Kasik egimi icin yatay fare hareketi (bakis derecesi cinsinden). */
 	void AddSpoonMouse(float Degrees) { SpoonMouse += Degrees; SpoonMouseAbs += FMath::Abs(Degrees); }
 

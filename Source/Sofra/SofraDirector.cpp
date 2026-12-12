@@ -307,23 +307,25 @@ void ASofraDirector::BeginPlay()
 	const bool bTitleShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraTitleShot"));
 	const bool bModelShotsTest = FParse::Param(FCommandLine::Get(), TEXT("SofraModelShots"));
 	const bool bAnimShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraAnimShot"));
+	const bool bSpoonShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraSpoonShot"));
 	bInputLog = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
 	const bool bNoAutoPause = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest;
+		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest;
 	if (!bNoAutoPause && FSlateApplication::IsInitialized())
 	{
 		AppActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ASofraDirector::OnAppActivationChanged);
 	}
-	if (bShotTest || bAnimShotTest)
+	if (bShotTest || bAnimShotTest || bSpoonShotTest)
 	{
 		// Test boyunca can calmasin ki ihlal ve yanma denenebilsin.
 		BellTime = 600.f;
 		BellDelayMin = BellDelayMax = 600.f;
+		if (bSpoonShotTest) { SoupBellTime = SoupDemoTime = ElderTime = 600.f; }
 	}
 	// Rastgele gecikmeler: test kosularinda sabit tohum (deterministik).
-	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
+	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest || bSpoonShotTest) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
 	if (bFlowTest && !FParse::Param(FCommandLine::Get(), TEXT("SofraFull")))
 	{
 		// Akis testi servis surelerini kisaltir (kurallar ayni yoldan isler). -SofraFull: gercek sureler.
@@ -341,7 +343,7 @@ void ASofraDirector::BeginPlay()
 	bIsAutoRun = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest
+		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest
 		|| FParse::Param(FCommandLine::Get(), TEXT("SofraFull"))
 		|| (bInputLog && !FParse::Param(FCommandLine::Get(), TEXT("SofraTitle"))) || ServiceIndex > 0;
 
@@ -359,7 +361,7 @@ void ASofraDirector::BeginPlay()
 
 	// Acilis karti: sahne arkada hazir bekler, kart gecince servis bastan baslar.
 	// Testlerde ve -SofraService ile baslatilan kosularda atlanir; tam akis testinde kisa tutulur.
-	const float Intro = (bShotTest || bPauseShotTest || bAnimShotTest || ServiceIndex > 0) ? 0.f : (bFlowTest ? 2.f : IntroTime);
+	const float Intro = (bShotTest || bPauseShotTest || bAnimShotTest || bSpoonShotTest || ServiceIndex > 0) ? 0.f : (bFlowTest ? 2.f : IntroTime);
 	// Kart acikken servis yalniz hazirlanir (EndIntro gercekten baslatir).
 	bIntro = Intro > 0.f;
 	StartService(true);

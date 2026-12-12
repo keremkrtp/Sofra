@@ -21,6 +21,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "UnrealClient.h"
 #include "UObject/ConstructorHelpers.h"
@@ -111,6 +112,42 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 	SpoonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SpoonMesh->SetCastShadow(false);
 	SpoonMesh->SetVisibility(false);
+
+	// Kasik icindeki corba yuzeyi, parlama, dokulme damlalari, ince buhar ve ortudeki sicrama lekesi.
+	SpoonSoupMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SpoonSoupMesh"));
+	SpoonSoupMesh->SetupAttachment(SpoonPivot);
+	SpoonSoupMesh->SetStaticMesh(CylinderMesh.Object);
+	SpoonSoupMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SpoonSoupMesh->SetCastShadow(false);
+	SpoonSoupMesh->SetVisibility(false);
+
+	SpoonSoupSheen = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SpoonSoupSheen"));
+	SpoonSoupSheen->SetupAttachment(SpoonPivot);
+	SpoonSoupSheen->SetStaticMesh(CylinderMesh.Object);
+	SpoonSoupSheen->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SpoonSoupSheen->SetCastShadow(false);
+	SpoonSoupSheen->SetVisibility(false);
+
+	SpoonDripStream = MakePart(TEXT("SpoonDripStream"), CylinderMesh.Object, FVector(0.005f, 0.005f, 0.08f));
+	SpoonDripStream->SetVisibility(false);
+	for (int32 I = 0; I < 4; ++I)
+	{
+		UStaticMeshComponent* Drop = MakePart(*FString::Printf(TEXT("SpoonDripDrop_%d"), I), SphereMesh.Object, FVector(0.008f, 0.008f, 0.015f));
+		Drop->SetVisibility(false);
+		SpoonDripDrops.Add(Drop);
+	}
+	for (int32 I = 0; I < 5; ++I)
+	{
+		UStaticMeshComponent* Steam = MakePart(*FString::Printf(TEXT("SpoonSteam_%d"), I), SphereMesh.Object, FVector(0.002f, 0.002f, 0.012f));
+		Steam->SetVisibility(false);
+		SpoonSteamMotes.Add(Steam);
+	}
+	for (int32 I = 0; I < 10; ++I)
+	{
+		UStaticMeshComponent* Stain = MakePart(*FString::Printf(TEXT("SpillStain_%d"), I), CylinderMesh.Object, FVector(0.06f, 0.05f, 0.002f));
+		Stain->SetVisibility(false);
+		SpillStainParts.Add(Stain);
+	}
 
 	auto MakeChild = [this](USceneComponent* Parent, const FString& Name, UStaticMesh* MeshAsset, const FVector& Loc, const FRotator& Rot, const FVector& Scale)
 	{
@@ -227,8 +264,9 @@ void ASofraPlayerPawn::BeginPlay()
 		for (UStaticMeshComponent* Part : SkinParts) { Part->SetVisibility(false, false); }
 	}
 
-	// Corba ve yahni servisinde eldeki kasik: SM_Kasik modeli (+Y cukur -> -90 yaw ile +X ileri).
-	bHasSpoonModel = SofraModels::Fit(SpoonMesh, TEXT("Kasik"), SofraModels::EFit::Longest, 20.f, FRotator(0.f, -90.f, 0.f), FVector::ZeroVector, true) != nullptr;
+	// Corba ve yahni servisinde eldeki kasik: SM_Kasik modeli (+Y cukur -> -90 yaw ile +X ileri, sap tutma ekseninde).
+	SpoonMat = SofraModels::Fit(SpoonMesh, TEXT("Kasik"), SofraModels::EFit::Longest, 21.f, FRotator(0.f, -90.f, 0.f), FVector(4.2f, 0.f, 0.f), true);
+	bHasSpoonModel = SpoonMat != nullptr;
 	SpoonMesh->SetVisibility(false);
 	SetupHandVisuals();
 
@@ -677,11 +715,15 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	const FVector RestRight = Body.TransformPosition(HandRest);
 	const FVector RestLeft = Body.TransformPosition(FVector(HandRest.X, -HandRest.Y, HandRest.Z));
 	// Hangi el is goruyor: tutan, lokma alan ya da uzanan el. Digeri masada bekler.
-	const bool bUseLeft = HeldActor.IsValid() ? bHeldLeft : (bBiteHand ? bBiteLeft : (ReachLeft > 0.f && bReachLeftHand));
+	bool bUseLeft = HeldActor.IsValid() ? bHeldLeft : (bBiteHand ? bBiteLeft : (ReachLeft > 0.f && bReachLeftHand));
 	FVector Want = bUseLeft ? RestLeft : RestRight;
 	float Speed = 9.f;
 
-	if (const AActor* Item = HeldActor.Get())
+	if (bVisualPreview)
+	{
+		ApplyVisualPreviewOverride(Want, bUseLeft, Speed);
+	}
+	else if (const AActor* Item = HeldActor.Get())
 	{
 		// Nesnenin hemen altindan, dis yanindan kavrar.
 		Want = Item->GetActorLocation() + Camera->GetRightVector() * (bUseLeft ? -5.f : 5.f) - Camera->GetUpVector() * 5.f - Camera->GetForwardVector() * 2.f;
@@ -750,7 +792,7 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	{
 		const bool bLeftSide = Side == 1;
 		const float SideSign = bLeftSide ? -1.f : 1.f;
-		const bool bMoving = (HeldActor.IsValid() || bBiteHand || ReachLeft > 0.f) && (bUseLeft == bLeftSide);
+		const bool bMoving = (HeldActor.IsValid() || bBiteHand || ReachLeft > 0.f || (bVisualPreview && VisualPreviewMode != 2)) && (bUseLeft == bLeftSide);
 		FVector At = bLeftSide ? LeftHandLocation : HandLocation;
 		UStaticMeshComponent* SideHand = bLeftSide ? LeftHandMesh.Get() : HandMesh.Get();
 		UStaticMeshComponent* SideArm = bLeftSide ? LeftArmMesh.Get() : ArmMesh.Get();
@@ -833,41 +875,10 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 		SideArm->SetWorldScale3D(FVector(0.045f, 0.045f, SleeveLen / 100.f));
 	}
 
-	// Corba ve yahni servisinde elde SM_Kasik gorunur; agza giderken kasik cukurunda corba/yahni damlasi durur.
+	// Corba ve yahni servisinde elde SM_Kasik gorunur; egim, corba yuzeyi, damlama ve dokulme lekesi guncellenir.
 	const ASofraDirector* ActiveDirector = GetDirector();
 	const ESofraService ActiveService = ActiveDirector ? ActiveDirector->GetService() : ESofraService::Bread;
-	const bool bUseSpoon = bBiteHand && bHasSpoonModel && (ActiveService == ESofraService::Soup || ActiveService == ESofraService::Salt);
-	SpoonMesh->SetVisibility(bUseSpoon);
-	if (UStaticMeshComponent* LyingSpoon = TableSpoonMesh.Get())
-	{
-		// Kasik eldeyken masadaki yatan kasik gorunmesin.
-		LyingSpoon->SetVisibility(!bUseSpoon);
-	}
-	if (bUseSpoon)
-	{
-		const float ActiveSide = bUseLeft ? -1.f : 1.f;
-		const FRotator SpoonRot(-4.f, ActiveHandRot.Yaw - 24.f * ActiveSide, 0.f);
-		const FVector SpoonAt = ActiveHand + ActiveHandRot.RotateVector(FVector(5.2f, -2.0f * ActiveSide, 1.0f));
-		SpoonPivot->SetWorldLocationAndRotation(SpoonAt, SpoonRot);
-
-		MorselMesh->SetVisibility(bBiteMorsel);
-		if (bBiteMorsel)
-		{
-			MorselMesh->SetWorldScale3D(FVector(0.040f, 0.030f, 0.010f));
-			MorselMesh->SetWorldLocationAndRotation(SpoonAt + SpoonRot.RotateVector(FVector(7.2f, 0.f, 0.3f)), SpoonRot);
-		}
-	}
-	else
-	{
-		// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.
-		MorselMesh->SetVisibility(bBiteMorsel);
-		if (bBiteMorsel)
-		{
-			MorselMesh->SetWorldScale3D(FVector(0.055f, 0.048f, 0.04f));
-			const FVector FingerTip = ActiveHand + ActiveHandRot.RotateVector(FVector(4.6f, bUseLeft ? 0.6f : -0.6f, 1.2f));
-			MorselMesh->SetWorldLocationAndRotation(FingerTip, ActiveHandRot);
-		}
-	}
+	UpdateSpoonAndMorselVisuals(DeltaSeconds, ActiveHand, ActiveHandRot, bUseLeft, ActiveDirector, static_cast<int32>(ActiveService));
 
 	// Sarap: kadeh egildikten biraz sonra akmaya baslar.
 	bool bStream = false;
@@ -988,6 +999,334 @@ void ASofraPlayerPawn::SetupHandVisuals()
 	{
 		MatL->SetScalarParameterValue(TEXT("Emissive"), 0.025f);
 	}
+	// Kasik: koyu yenin onunde temiz secilsin diye acik oymali ahsap tonu.
+	if (SpoonMat)
+	{
+		SpoonMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(2.55f, 2.05f, 1.42f));
+		SpoonMat->SetScalarParameterValue(TEXT("Roughness"), 0.50f);
+		SpoonMat->SetScalarParameterValue(TEXT("Emissive"), 0.06f);
+	}
+	// Corba yuzeyi, damlalar, ince buhar ve ortudeki dokulme lekesi materyalleri.
+	const FLinearColor LentilSoup(0.56f, 0.155f, 0.020f);
+	const FLinearColor LentilSheen(0.74f, 0.28f, 0.045f);
+	const FLinearColor LentilDrip(0.64f, 0.18f, 0.022f);
+	const FLinearColor LentilSoak(0.06f, 0.022f, 0.008f);
+	const FLinearColor LentilStain(0.34f, 0.092f, 0.015f);
+	SpoonSoupMat = SofraGraybox::Paint(SpoonSoupMesh, LentilSoup, 0.055f, 0.15f);
+	SpoonSheenMat = SofraGraybox::Paint(SpoonSoupSheen, LentilSheen, 0.08f, 0.08f);
+	SofraGraybox::Paint(SpoonDripStream, LentilDrip, 0.10f, 0.12f);
+	for (UStaticMeshComponent* Drop : SpoonDripDrops)
+	{
+		SofraGraybox::Paint(Drop, LentilDrip, 0.12f, 0.12f);
+	}
+	for (UStaticMeshComponent* Steam : SpoonSteamMotes)
+	{
+		SofraGraybox::Paint(Steam, FLinearColor(0.85f, 0.78f, 0.68f), 0.55f, 0.95f);
+	}
+	for (int32 I = 0; I < SpillStainParts.Num(); ++I)
+	{
+		// Ilk iki parca ortuye emilen mat koyu islak halka, kalanlar ustteki parlak mercimek sicramalari.
+		const bool bRing = I < 2;
+		SofraGraybox::Paint(SpillStainParts[I], bRing ? LentilSoak : LentilStain, bRing ? 0.f : 0.022f, bRing ? 0.88f : 0.22f);
+	}
+}
+
+void ASofraPlayerPawn::SetVisualPreview(bool bEnable, int32 Mode, float Tilt, bool bLeftHand)
+{
+	bVisualPreview = bEnable;
+	VisualPreviewMode = Mode;
+	VisualPreviewTilt = Tilt;
+	bVisualPreviewLeft = bLeftHand;
+	if (bEnable && Mode == 2)
+	{
+		// Dokulmus kare onizlemesi: corba ortuye sicramis halde gorunsun.
+		const FTransform Body = GetActorTransform();
+		const FVector DropSpot = Body.TransformPosition(FVector(58.f, bLeftHand ? -13.f : 13.f, -35.f));
+		TriggerSpillStain(DropSpot, Tilt >= 0.f ? 1.f : -1.f);
+	}
+	else if (!bEnable || Mode == 1)
+	{
+		SpillStainLeft = 0.f;
+	}
+}
+
+void ASofraPlayerPawn::ApplyVisualPreviewOverride(FVector& InOutWant, bool& InOutUseLeft, float& InOutSpeed)
+{
+	InOutUseLeft = bVisualPreviewLeft;
+	InOutSpeed = 60.f;
+	const FTransform Body = GetActorTransform();
+	const float SideSign = bVisualPreviewLeft ? -1.f : 1.f;
+	if (VisualPreviewMode == 1)
+	{
+		// Kasik dengesi ortasi (SpoonP ~ 0.55): kaseden agza giden yayin tam ortasi.
+		const FVector PlateSpot = Body.TransformPosition(FVector(73.f, 0.f, -38.f));
+		const FVector Mouth = Camera->GetComponentLocation() + Camera->GetForwardVector() * 32.f - Camera->GetUpVector() * 21.f + Camera->GetRightVector() * (bVisualPreviewLeft ? -13.f : 13.f);
+		const float A = FMath::SmoothStep(0.f, 1.f, 0.55f);
+		const FVector SpoonPos = FMath::Lerp(PlateSpot + FVector(0.f, 0.f, 6.f), Mouth, A) + FVector(0.f, 0.f, 8.f * FMath::Sin(PI * A));
+		const FVector BodyRight = Body.GetUnitAxis(EAxis::Y);
+		const FVector BodyForward = Body.GetUnitAxis(EAxis::X);
+		InOutWant = SpoonPos + BodyRight * (SideSign * 10.5f) - BodyForward * 3.5f - Camera->GetUpVector() * 5.0f;
+	}
+	else if (VisualPreviewMode == 2)
+	{
+		// Dokuldukten hemen sonra: el masaya inerken, kasik masada/bos.
+		InOutWant = Body.TransformPosition(FVector(HandRest.X, HandRest.Y * SideSign, HandRest.Z));
+	}
+}
+
+void ASofraPlayerPawn::TriggerSpillStain(const FVector& SpoonWorldPos, float TiltSign)
+{
+	// Dokulme lekesi: ortu ustunde (TableTop=75 + 0.36), kaseyi (merkez -152,0, r~11) kapatmadan gorunur yerde.
+	const FTransform Body = GetActorTransform();
+	FVector Local = Body.InverseTransformPosition(SpoonWorldPos);
+	// Ortu sinirlari icinde (oyuncu gozune gore X ~ 54..88, Y ~ -22..22), tabak merkezinden (73, 0) disari it.
+	Local.X = FMath::Clamp(Local.X, 55.f, 70.f);
+	if (FMath::Abs(Local.Y) < 11.f)
+	{
+		Local.Y = (TiltSign >= 0.f ? 1.f : -1.f) * 14.5f;
+	}
+	Local.Y = FMath::Clamp(Local.Y, -21.f, 21.f);
+	const FVector WorldSpot = Body.TransformPosition(Local);
+	SpillStainCenter = FVector(WorldSpot.X, WorldSpot.Y, 75.38f);
+	SpillStainLeft = 6.0f;
+}
+
+void ASofraPlayerPawn::UpdateSpoonAndMorselVisuals(float DeltaSeconds, const FVector& ActiveHand, const FRotator& ActiveHandRot, bool bUseLeft, const ASofraDirector* ActiveDirector, int32 ActiveServiceInt)
+{
+	const ESofraService ActiveService = static_cast<ESofraService>(ActiveServiceInt);
+
+	// Yonetmendeki yedek kasigi gizle (cift ust uste binen kasik olmasin; oynanis mantigina dokunmaz).
+	if (ActiveDirector)
+	{
+		if (!DirectorSpoonHidden.IsValid())
+		{
+			TArray<UStaticMeshComponent*> DirComps;
+			ActiveDirector->GetComponents<UStaticMeshComponent>(DirComps);
+			for (UStaticMeshComponent* Comp : DirComps)
+			{
+				if (Comp && Comp->GetFName() == TEXT("HandWorkSpoon"))
+				{
+					DirectorSpoonHidden = Comp;
+					break;
+				}
+			}
+		}
+		if (UStaticMeshComponent* DupSpoon = DirectorSpoonHidden.Get())
+		{
+			DupSpoon->SetHiddenInGame(true);
+			DupSpoon->SetVisibility(false);
+		}
+	}
+
+	// Yonetmenin mevcut degiskenlerinden tek okuma: kasik aktifligi ve egimi.
+	const bool bDirectorSpoonOn = ActiveDirector ? ActiveDirector->IsSpoonActive() : false;
+	const float DirectorTilt = ActiveDirector ? ActiveDirector->GetSpoonTilt() : 0.f;
+	const int32 DirectorBites = ActiveDirector ? ActiveDirector->GetBitesLeft() : -1;
+	const float DirectorHurt = ActiveDirector ? ActiveDirector->GetHurt() : 0.f;
+
+	// Gercek oynanista dokulme algilama: bSpoonOn aciktan kapaliya gecti, lokma azalmadi ve egim/kizarma yuksek.
+	if (!bVisualPreview)
+	{
+		if (bPrevSpoonOn && !bDirectorSpoonOn)
+		{
+			const bool bNotEaten = (PrevSpoonBites < 0 || DirectorBites == PrevSpoonBites);
+			const bool bSpillTilt = FMath::Abs(PrevSpoonTilt) > 0.78f || FMath::Abs(DirectorTilt) > 0.78f;
+			const bool bSpillHurt = DirectorHurt > PrevSpoonHurt + 0.12f;
+			if (bNotEaten && (bSpillTilt || bSpillHurt))
+			{
+				const float Sign = (FMath::Abs(DirectorTilt) > 0.05f ? DirectorTilt : PrevSpoonTilt) >= 0.f ? 1.f : -1.f;
+				TriggerSpillStain(LastSpoonBowlWorld.IsNearlyZero() ? ActiveHand : LastSpoonBowlWorld, Sign);
+			}
+		}
+		bPrevSpoonOn = bDirectorSpoonOn;
+		PrevSpoonTilt = DirectorTilt;
+		PrevSpoonBites = DirectorBites;
+		PrevSpoonHurt = DirectorHurt;
+	}
+
+	const bool bPreviewSpoon = bVisualPreview && VisualPreviewMode == 1;
+	const bool bPreviewSpilled = bVisualPreview && VisualPreviewMode == 2;
+	const bool bIsStew = !bVisualPreview && ActiveService == ESofraService::Salt;
+	const bool bUseSpoon = bHasSpoonModel && !bPreviewSpilled && (bPreviewSpoon || (bBiteHand && (ActiveService == ESofraService::Soup || ActiveService == ESofraService::Salt)));
+	const float Tilt = bPreviewSpoon ? VisualPreviewTilt : (bDirectorSpoonOn ? DirectorTilt : 0.f);
+	const bool bShowSoup = bUseSpoon && (bPreviewSpoon || bDirectorSpoonOn || bBiteMorsel);
+
+	SpoonMesh->SetVisibility(bUseSpoon);
+	if (UStaticMeshComponent* LyingSpoon = TableSpoonMesh.Get())
+	{
+		LyingSpoon->SetVisibility(!bUseSpoon);
+	}
+
+	const float Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (bUseSpoon)
+	{
+		const float ActiveSide = bUseLeft ? -1.f : 1.f;
+		// Kasik sapindan kavranir; cukur one ve ortaya dogru doner ki kamera icine rahatca baksin.
+		const float RollDeg = FMath::Clamp(Tilt, -1.25f, 1.25f) * 38.f;
+		const float SpoonYaw = BaseYaw - 32.f * ActiveSide;
+		const FRotator SpoonRot(4.f, SpoonYaw, RollDeg);
+		const FVector SpoonAt = ActiveHand + FRotator(0.f, BaseYaw, 0.f).RotateVector(FVector(2.8f, -2.5f * ActiveSide, 1.8f));
+		SpoonPivot->SetWorldLocationAndRotation(SpoonAt, SpoonRot);
+
+		// Yahni servisinde daha koyu et suyu, corbada sicak turuncu-kirmizi mercimek rengi.
+		if (bSpoonSoupIsStew != bIsStew && SpoonSoupMat && SpoonSheenMat)
+		{
+			bSpoonSoupIsStew = bIsStew;
+			SpoonSoupMat->SetVectorParameterValue(TEXT("Color"), bIsStew ? FLinearColor(0.20f, 0.07f, 0.022f) : FLinearColor(0.56f, 0.155f, 0.020f));
+			SpoonSheenMat->SetVectorParameterValue(TEXT("Color"), bIsStew ? FLinearColor(0.32f, 0.13f, 0.045f) : FLinearColor(0.74f, 0.28f, 0.045f));
+		}
+
+		const FVector BowlCenter(10.6f, 0.f, 0.42f);
+		LastSpoonBowlWorld = SpoonPivot->GetComponentTransform().TransformPosition(BowlCenter);
+
+		SpoonSoupMesh->SetVisibility(bShowSoup);
+		SpoonSoupSheen->SetVisibility(bShowSoup);
+		if (bShowSoup)
+		{
+			// Corba yuzeyi duz sivi diski olarak egimle alcak kenara kayar ve yatay kalmaya calisarak dudaga tirmanir.
+			const float ClampedTilt = FMath::Clamp(Tilt, -1.1f, 1.1f);
+			const float AbsTilt = FMath::Abs(ClampedTilt);
+			const float SlideY = ClampedTilt * 0.85f;
+			const float LiftZ = AbsTilt * 0.42f;
+			const FVector SoupLoc = BowlCenter + FVector(0.f, SlideY, LiftZ);
+			const FRotator CounterRoll(0.f, 0.f, -RollDeg * 0.60f);
+			SpoonSoupMesh->SetRelativeLocationAndRotation(SoupLoc, CounterRoll);
+			SpoonSoupMesh->SetRelativeScale3D(FVector(0.056f, 0.037f * (1.f + AbsTilt * 0.08f), 0.0030f));
+
+			SpoonSoupSheen->SetRelativeLocationAndRotation(SoupLoc + FVector(0.30f, SlideY * 0.30f, 0.16f), CounterRoll);
+			SpoonSoupSheen->SetRelativeScale3D(FVector(0.023f, 0.014f, 0.0010f));
+		}
+
+		// Dokulme sinirina yakinken (|Tilt| >= 0.68) alcak kenardan ince corba akisi ve dusen damlalar.
+		const float AbsTilt = FMath::Abs(Tilt);
+		const float DripAlpha = (bShowSoup && !bIsStew) ? FMath::Clamp((AbsTilt - 0.68f) / 0.24f, 0.f, 1.f) : 0.f;
+		const bool bShowDrip = DripAlpha > 0.02f;
+		SpoonDripStream->SetVisibility(bShowDrip);
+		if (bShowDrip)
+		{
+			const float TiltSign = Tilt >= 0.f ? 1.f : -1.f;
+			const FVector RimLocal = BowlCenter + FVector(0.4f, TiltSign * 2.55f, 0.55f);
+			const FVector RimWorld = SpoonPivot->GetComponentTransform().TransformPosition(RimLocal);
+			const float StreamLen = FMath::Lerp(3.5f, 14.5f, DripAlpha);
+			const float StreamRad = FMath::Lerp(0.0034f, 0.0060f, DripAlpha);
+			SpoonDripStream->SetWorldLocationAndRotation(RimWorld - FVector(0.f, 0.f, StreamLen * 0.5f), FRotator::ZeroRotator);
+			SpoonDripStream->SetWorldScale3D(FVector(StreamRad, StreamRad, StreamLen / 100.f));
+
+			for (int32 I = 0; I < SpoonDripDrops.Num(); ++I)
+			{
+				UStaticMeshComponent* Drop = SpoonDripDrops[I];
+				if (!Drop) { continue; }
+				const float Phase = FMath::Frac(Time * 2.1f + I * 0.25f);
+				const float FallZ = 3.0f + Phase * FMath::Lerp(11.f, 25.f, DripAlpha);
+				const float WobbleX = FMath::Sin(Time * 9.f + I * 1.7f) * 0.35f;
+				const float DropScale = FMath::Lerp(0.0065f, 0.0105f, DripAlpha) * (1.f - Phase * 0.25f);
+				Drop->SetVisibility(true);
+				Drop->SetWorldLocationAndRotation(RimWorld + FVector(WobbleX, TiltSign * Phase * 1.2f, -FallZ), FRotator::ZeroRotator);
+				Drop->SetWorldScale3D(FVector(DropScale, DropScale, DropScale * 1.85f));
+			}
+		}
+		else
+		{
+			for (UStaticMeshComponent* Drop : SpoonDripDrops)
+			{
+				if (Drop) { Drop->SetVisibility(false); }
+			}
+		}
+
+		// Sicak corbadan yukselen cok ince sicak buhar cizgileri.
+		const bool bShowSteam = bShowSoup && !bIsStew;
+		for (int32 I = 0; I < SpoonSteamMotes.Num(); ++I)
+		{
+			UStaticMeshComponent* Steam = SpoonSteamMotes[I];
+			if (!Steam) { continue; }
+			Steam->SetVisibility(bShowSteam);
+			if (bShowSteam)
+			{
+				const float Phase = FMath::Frac(Time * 0.55f + I * 0.2f);
+				const float Angle = Time * 2.0f + I * 1.4f;
+				const FVector Pos = LastSpoonBowlWorld + FVector(FMath::Sin(Angle) * (0.5f + Phase * 1.3f), FMath::Cos(Angle * 0.8f) * (0.5f + Phase * 1.1f), 2.2f + Phase * 9.5f);
+				const float Fade = FMath::Sin(PI * Phase);
+				const float S = 0.0016f * (0.4f + 0.6f * Fade);
+				Steam->SetWorldLocationAndRotation(Pos, FRotator(FMath::Sin(Angle) * 14.f, 0.f, FMath::Cos(Angle) * 12.f));
+				Steam->SetWorldScale3D(FVector(S, S, S * 6.5f));
+			}
+		}
+
+		// Corba servisinde eski duz kure MorselMesh gizli (yerine SpoonSoupMesh var).
+		MorselMesh->SetVisibility(false);
+	}
+	else
+	{
+		SpoonSoupMesh->SetVisibility(false);
+		SpoonSoupSheen->SetVisibility(false);
+		SpoonDripStream->SetVisibility(false);
+		for (UStaticMeshComponent* Drop : SpoonDripDrops) { if (Drop) { Drop->SetVisibility(false); } }
+		for (UStaticMeshComponent* Steam : SpoonSteamMotes) { if (Steam) { Steam->SetVisibility(false); } }
+
+		// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.
+		MorselMesh->SetVisibility(bBiteMorsel && !bPreviewSpilled);
+		if (bBiteMorsel && !bPreviewSpilled)
+		{
+			MorselMesh->SetWorldScale3D(FVector(0.055f, 0.048f, 0.04f));
+			const FVector FingerTip = ActiveHand + ActiveHandRot.RotateVector(FVector(4.6f, bUseLeft ? 0.6f : -0.6f, 1.2f));
+			MorselMesh->SetWorldLocationAndRotation(FingerTip, ActiveHandRot);
+		}
+	}
+
+	// Ortudeki dokulme lekesi: dokulmeden sonra birkac saniye kalir ve yavasca kaybolur.
+	if (SpillStainLeft > 0.f)
+	{
+		if (!bPreviewSpilled)
+		{
+			SpillStainLeft = FMath::Max(SpillStainLeft - DeltaSeconds, 0.f);
+		}
+		const float Fade = FMath::Clamp(SpillStainLeft / 1.5f, 0.f, 1.f);
+		static const FVector2D StainOffsets[10] = {
+			FVector2D(0.f, 0.f),
+			FVector2D(1.8f, 1.4f),
+			FVector2D(-0.4f, 0.2f),
+			FVector2D(2.6f, 1.7f),
+			FVector2D(-3.4f, 2.5f),
+			FVector2D(2.9f, -3.5f),
+			FVector2D(-4.6f, -1.6f),
+			FVector2D(5.5f, -0.7f),
+			FVector2D(-1.9f, 4.4f),
+			FVector2D(4.2f, 3.3f),
+		};
+		static const FVector2D StainSizes[10] = {
+			FVector2D(0.095f, 0.072f),
+			FVector2D(0.068f, 0.044f),
+			FVector2D(0.068f, 0.048f),
+			FVector2D(0.042f, 0.025f),
+			FVector2D(0.026f, 0.015f),
+			FVector2D(0.024f, 0.013f),
+			FVector2D(0.018f, 0.011f),
+			FVector2D(0.016f, 0.009f),
+			FVector2D(0.014f, 0.010f),
+			FVector2D(0.012f, 0.008f),
+		};
+		static const float StainYaws[10] = { 18.f, -32.f, 22.f, -26.f, 48.f, -55.f, 12.f, -14.f, 70.f, 35.f };
+		for (int32 I = 0; I < SpillStainParts.Num() && I < 10; ++I)
+		{
+			UStaticMeshComponent* Stain = SpillStainParts[I];
+			if (!Stain) { continue; }
+			Stain->SetVisibility(Fade > 0.02f);
+			if (Fade > 0.02f)
+			{
+				const float LayerZ = (I < 2) ? 0.f : (0.06f + 0.015f * (I - 2));
+				const FVector Pos = SpillStainCenter + FVector(StainOffsets[I].X, StainOffsets[I].Y, LayerZ);
+				Stain->SetWorldLocationAndRotation(Pos, FRotator(0.f, StainYaws[I], 0.f));
+				Stain->SetWorldScale3D(FVector(StainSizes[I].X * Fade, StainSizes[I].Y * Fade, 0.0018f));
+			}
+		}
+	}
+	else
+	{
+		for (UStaticMeshComponent* Stain : SpillStainParts)
+		{
+			if (Stain) { Stain->SetVisibility(false); }
+		}
+	}
 }
 
 void ASofraPlayerPawn::UpdateHandFillLight(float DeltaSeconds, float RightLiftCm, float LeftLiftCm)
@@ -1016,13 +1355,13 @@ void ASofraPlayerPawn::UpdateHandFillLight(float DeltaSeconds, float RightLiftCm
 
 	// Hangi el masadan kalkmissa (kasik, ekmek, tuzluk, kadeh) dolgu isigi o yone hafifce kayip acilir.
 	const float MaxLift = FMath::Max(RightLiftCm, LeftLiftCm);
-	const bool bTaskActive = bBiteHand || HeldActor.IsValid() || ReachLeft > 0.f;
+	const bool bTaskActive = bBiteHand || HeldActor.IsValid() || ReachLeft > 0.f || (bVisualPreview && VisualPreviewMode != 2);
 	const float LiftFactor = FMath::Clamp((MaxLift - 1.5f) / 10.f, 0.f, 1.f);
 	const float TargetAlpha = FMath::Max(LiftFactor, bTaskActive ? 0.85f : 0.f);
 	HandFillAlpha = FMath::FInterpTo(HandFillAlpha, TargetAlpha, DeltaSeconds, 10.f);
 
 	float TargetSideY = 0.f;
-	if (LeftLiftCm > RightLiftCm + 1.5f || (bTaskActive && ((HeldActor.IsValid() && bHeldLeft) || (bBiteHand && bBiteLeft) || (ReachLeft > 0.f && bReachLeftHand))))
+	if (LeftLiftCm > RightLiftCm + 1.5f || (bTaskActive && ((HeldActor.IsValid() && bHeldLeft) || (bBiteHand && bBiteLeft) || (ReachLeft > 0.f && bReachLeftHand) || (bVisualPreview && bVisualPreviewLeft))))
 	{
 		TargetSideY = -8.f;
 	}

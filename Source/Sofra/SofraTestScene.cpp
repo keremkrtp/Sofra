@@ -4,6 +4,7 @@
 #include "SofraGuest.h"
 #include "SofraInteractable.h"
 #include "SofraMasked.h"
+#include "SofraPlayerPawn.h"
 #include "SofraTypes.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -1007,6 +1008,81 @@ namespace
 			FPlatformMisc::RequestExit(false);
 		}), LeanCamTime + 3.60f, false);
 	}
+
+	/**
+	 * -SofraSpoonShot: birinci sahis kasik gorunumu (s1 duz, s2 sola egik, s3 saga egik,
+	 * s4 dokulmek uzere, s5 dokuldu) ve sol el kontrol karesini Saved/Shots altina kaydedip cikar.
+	 */
+	void StartSpoonShots(UWorld* World)
+	{
+		struct FSpoonCase { const TCHAR* File; int32 Mode; float Tilt; bool bLeft; };
+		static const FSpoonCase Cases[] = {
+			{ TEXT("s1.png"), 1,  0.00f, false },
+			{ TEXT("s2.png"), 1, -0.52f, false },
+			{ TEXT("s3.png"), 1,  0.52f, false },
+			{ TEXT("s4.png"), 1,  0.94f, false },
+			{ TEXT("s5.png"), 2,  0.94f, false },
+			{ TEXT("s6_sol_el.png"), 1, -0.35f, true },
+		};
+		const int32 Count = UE_ARRAY_COUNT(Cases);
+
+		// t=5.0 sn: corba servisine gec, kamerayi oyuncunun kasesine dogru eg.
+		const float SetupTime = 5.0f;
+		{
+			FTimerHandle SetupHandle;
+			World->GetTimerManager().SetTimer(SetupHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (ASofraDirector* Dir = ASofraDirector::Get(World))
+				{
+					Dir->JumpToService(ESofraService::Soup);
+					Dir->SetFlag(TEXT("BellRung"));
+					Dir->SetFlag(TEXT("ElderDrank"));
+				}
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					PC->SetControlRotation(FRotator(-28.f, 0.f, 0.f));
+				}
+			}), SetupTime, false);
+		}
+
+		// Baslik karti (~1.5 sn) bittikten sonra her kare icin onizlemeyi kur ve goruntule.
+		const float FirstCaseTime = 7.4f;
+		const float StepSec = 1.15f;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const float ApplyAt = FirstCaseTime + Index * StepSec;
+			const float ShotAt = ApplyAt + 0.65f;
+			const FSpoonCase Case = Cases[Index];
+			{
+				FTimerHandle ApplyHandle;
+				World->GetTimerManager().SetTimer(ApplyHandle, FTimerDelegate::CreateWeakLambda(World, [World, Case]()
+				{
+					if (APlayerController* PC = World->GetFirstPlayerController())
+					{
+						PC->SetControlRotation(FRotator(-28.f, 0.f, 0.f));
+						if (ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(PC->GetPawn()))
+						{
+							Pawn->SetVisualPreview(true, Case.Mode, Case.Tilt, Case.bLeft);
+						}
+					}
+				}), ApplyAt, false);
+			}
+			{
+				FTimerHandle ShotHandle;
+				World->GetTimerManager().SetTimer(ShotHandle, FTimerDelegate::CreateWeakLambda(World, [Case]()
+				{
+					UE_LOG(LogSofraAnimShot, Log, TEXT("SpoonShot %s: mode=%d tilt=%.2f left=%d"), Case.File, Case.Mode, Case.Tilt, Case.bLeft ? 1 : 0);
+					FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Case.File, false, false);
+				}), ShotAt, false);
+			}
+		}
+
+		FTimerHandle ExitHandle;
+		World->GetTimerManager().SetTimer(ExitHandle, FTimerDelegate::CreateWeakLambda(World, []()
+		{
+			FPlatformMisc::RequestExit(false);
+		}), FirstCaseTime + Count * StepSec + 0.6f, false);
+	}
 }
 
 void SofraTestScene::Build(UWorld* World)
@@ -1335,5 +1411,9 @@ void SofraTestScene::Build(UWorld* World)
 	else if (FParse::Param(FCommandLine::Get(), TEXT("SofraAnimShot")))
 	{
 		StartAnimShots(World);
+	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("SofraSpoonShot")))
+	{
+		StartSpoonShots(World);
 	}
 }
