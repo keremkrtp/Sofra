@@ -736,6 +736,12 @@ private:
 	float HumanReactAt = -1.f;
 	float HumanNextTap = 0.f;
 	TArray<FVector2D> HumanTilts;
+	/** Akis testi: komsu jesti kareleri (baslangic, temas, bitis). */
+	FString NudgeShotKind;
+	float NudgeShotT0 = -1.f;
+	int32 NudgeShotK = 0;
+	uint8 NudgeShotDone = 0;
+	void NudgeShots(const TCHAR* Kind, uint8 Bit);
 	/** Son erken-tik cezasinin dalgasi (ardindan bir dalga yalniz itilir). */
 	int32 WaveEarlyFaultK = -10;
 	void TickPauseShotTest();

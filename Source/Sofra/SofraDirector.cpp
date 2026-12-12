@@ -3406,6 +3406,7 @@ bool ASofraDirector::WarnWrongHand(const FVector& HandAt, bool bWrongLeft)
 		return false;
 	}
 	bHandWarned = true;
+	NudgeShots(TEXT("yanlis_el"), 1);
 	bHoldInput[0] = bHoldInput[1] = false;
 	BitePhase = 0;
 	EndHint();
@@ -3426,12 +3427,15 @@ bool ASofraDirector::WarnWrongHand(const FVector& HandAt, bool bWrongLeft)
 	ASofraGuest* Near = Seating[0].Get();
 	ASofraGuest* Left = Seating.Last().Get();
 	const FTransform Seat = GetSeat();
-	const FVector Wrist = FMath::Lerp(Seat.GetLocation(), HandAt, 0.55f) + FVector(0.f, 0.f, 6.f);
+	// Komsu oyuncunun GERCEK eline uzanir (havadaki bir noktaya degil); bilek masa hizasinda.
+	FVector Wrist = FMath::Lerp(Seat.GetLocation(), HandAt, 0.55f);
+	if (const ASofraPlayerPawn* P = GetPawn(); P && !P->GetHandWorld(bWrongLeft).IsNearlyZero()) { Wrist = FMath::Lerp(P->GetHandWorld(bWrongLeft), HandAt, 0.25f); }
+	Wrist.Z = HandAt.Z + 3.f;
 	ASofraGuest* Grabber = bShowRight ? Left : Near;
 	ASofraGuest* Shower = bShowRight ? Near : Left;
 	if (Grabber)
 	{
-		Grabber->SetHandWorld(bShowRight, Wrist, 16.f);
+		Grabber->SetHandWorld(FVector::DotProduct(Wrist - Grabber->GetActorLocation(), Grabber->GetActorRightVector()) > 0.f, Wrist, 16.f);
 		HintGuests.AddUnique(Grabber);
 	}
 	if (Shower && Shower != Grabber)
@@ -3441,8 +3445,9 @@ bool ASofraDirector::WarnWrongHand(const FVector& HandAt, bool bWrongLeft)
 	}
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
-		// El geri itilir: bos ele cekilir, bakis bir an iten ele kayar.
-		Pawn->SetBiteHand(bWrongLeft, false, HandAt, false);
+		// El isinde uzanan el 0.6 sn yerinde kalir (komsu bilegini tutar), sonra cekilir; baska yerde hemen cekilir.
+		if (IsHandWork()) { HandPokeUntil = WorkClock + 0.6f; bHandPokeLeft = bWrongLeft; }
+		else { Pawn->SetBiteHand(bWrongLeft, false, HandAt, false); }
 		Pawn->FocusOn(Wrist, 0.6f, 0.2f);
 	}
 	GetWorldTimerManager().SetTimer(HintTimer, this, &ASofraDirector::EndHint, 1.6f, false);
@@ -4925,6 +4930,7 @@ void ASofraDirector::WavePoke(bool bLeft)
 {
 	// Erken tik: el aninda tabaga uzanir, komsu bilegi geri iter.
 	HandPokeUntil = WorkClock + 0.45f;
+	NudgeShots(TEXT("itis"), 8);
 	bHandPokeLeft = bLeft;
 	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.25f, 1.5f); }
 	ASofraGuest* Near = Seating.Num() == 0 ? nullptr : (bLeft ? Seating.Last().Get() : Seating[0].Get());
@@ -4932,7 +4938,10 @@ void ASofraDirector::WavePoke(bool bLeft)
 	if (Near && FoodItem)
 	{
 		const FTransform Seat = GetSeat();
-		const FVector Wrist = FMath::Lerp(Seat.GetLocation(), FoodItem->GetActorLocation(), 0.55f) + FVector(0.f, 0.f, 6.f);
+		// Erken uzanan elin bilegine (yolun ~%60'i, tabak hizasi) uzanir.
+		FVector Wrist = FMath::Lerp(Seat.GetLocation(), FoodItem->GetActorLocation(), 0.75f);
+		if (const ASofraPlayerPawn* P = GetPawn(); P && !P->GetHandWorld(bLeft).IsNearlyZero()) { Wrist = FMath::Lerp(P->GetHandWorld(bLeft), Wrist, 0.6f); }
+		Wrist.Z = FoodItem->GetActorLocation().Z + 4.f;
 		const bool bRightHand = FVector::DotProduct(Wrist - Near->GetActorLocation(), Near->GetActorRightVector()) > 0.f;
 		Near->SetHandWorld(bRightHand, Wrist, 16.f);
 		Near->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 9.f, 0.f);
@@ -4980,6 +4989,7 @@ void ASofraDirector::WorkFault(FName Rule, const TCHAR* Why)
 	}
 	// Ilk hata bedava: komsu durter, oyuncuya bakar ve dogrusunu bir kez yapar.
 	bWorkWarned = true;
+	NudgeShots(Rule == Rule_Spill ? TEXT("dokme") : TEXT("erken"), Rule == Rule_Spill ? 4 : 2);
 	Hurt = FMath::Max(Hurt, 0.4f);
 	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.6f, 1.35f); }
 	if (ASofraGuest* Near = Seating.Num() > 0 ? Seating[0].Get() : nullptr)
@@ -5224,6 +5234,16 @@ void ASofraDirector::TestShot(const TCHAR* Name)
 	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Name, false, false);
 }
 
+void ASofraDirector::NudgeShots(const TCHAR* Kind, uint8 Bit)
+{
+	// Akis testinde her jest turunun ilk seferinde uc kare (TickFlowTest alir).
+	if (!GetWorldTimerManager().IsTimerActive(TestTimer) || (NudgeShotDone & Bit) || NudgeShotT0 >= 0.f) { return; }
+	NudgeShotDone |= Bit;
+	NudgeShotKind = Kind;
+	NudgeShotT0 = GetWorld()->GetTimeSeconds();
+	NudgeShotK = 0;
+}
+
 void ASofraDirector::TickHumanTest()
 {
 	// Insan olcutu: tepki gecikmeli/hatali oyuncular. Sonuc 'INSAN TESTI <mod>: ...' satirinda.
@@ -5306,6 +5326,16 @@ void ASofraDirector::TickFlowTest()
 	};
 
 	const float SeatYaw = GetSeat().Rotator().Yaw;
+	if (NudgeShotT0 >= 0.f)
+	{
+		const float Times[] = { 0.f, 0.3f, 0.9f };
+		const TCHAR* ShotTags[] = { TEXT("a_baslangic"), TEXT("b_temas"), TEXT("c_bitis") };
+		if (Now - NudgeShotT0 >= Times[NudgeShotK])
+		{
+			TestShot(*FString::Printf(TEXT("k3_%s_%s.png"), *NudgeShotKind, ShotTags[NudgeShotK]));
+			if (++NudgeShotK >= 3) { NudgeShotT0 = -1.f; }
+		}
+	}
 	if (HumanMode > 0) { TickHumanTest(); return; }
 
 	if (Now > 900.f)
