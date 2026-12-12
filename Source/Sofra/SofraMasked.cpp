@@ -237,8 +237,23 @@ FVector ASofraMasked::GetGazePoint() const
 	return GetActorLocation() + FVector(0.f, 0.f, GazeHeight);
 }
 
+void ASofraMasked::HoldFor(float Seconds, const FVector& FacePoint)
+{
+	PauseLeft = Seconds;
+	PauseElapsed = 0.f;
+	bAtReach = false;
+	bHoldFacing = true;
+	HoldFacePoint = FacePoint;
+}
+
 void ASofraMasked::FaceCamera(float DeltaSeconds)
 {
+	if (bHoldFacing && !bHalted)
+	{
+		const FRotator Want(0.f, (HoldFacePoint - GetActorLocation()).Rotation().Yaw, 0.f);
+		SetActorRotation(FMath::RInterpTo(GetActorRotation(), Want, DeltaSeconds, 6.f));
+		return;
+	}
 	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
 	{
 		const FRotator Want(0.f, (Camera->GetCameraLocation() - GetActorLocation()).Rotation().Yaw, 0.f);
@@ -267,6 +282,7 @@ void ASofraMasked::Tick(float DeltaSeconds)
 		return;
 	}
 	bAtReach = false;
+	bHoldFacing = false;
 
 	const FVector Location = GetActorLocation();
 	const FVector Goal = WorldPath[Index];

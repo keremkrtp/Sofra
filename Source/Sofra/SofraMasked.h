@@ -89,6 +89,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void SetHalted(bool bInHalted);
 
+	/** Oldugu yerde su kadar saniye durur ve verilen noktaya doner (goturme). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void HoldFor(float Seconds, const FVector& FacePoint);
+
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsWalking() const { return State == EState::Walking; }
 
@@ -133,4 +137,7 @@ private:
 	int32 Index = 0;
 	float PauseLeft = 0.f;
 	bool bHalted = false;
+	/** Yolda bir noktaya donup bekleme (kural bozan misafirin arkasinda). */
+	bool bHoldFacing = false;
+	FVector HoldFacePoint = FVector::ZeroVector;
 };

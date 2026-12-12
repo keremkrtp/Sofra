@@ -172,6 +172,50 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
 	float ElderDelayMax = 6.f;
 
+	// ---- Maskeli baskinlari (servis 4-5: rastgele) ve kural bozan misafirin goturulmesi ----
+
+	/** Servis 4-5: yasli basladiktan su kadar saniye sonra (rastgele aralik) Maskeli yeniden gelir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
+	float RaidDelayMin = 10.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
+	float RaidDelayMax = 30.f;
+
+	/** Baskinin habercisi (muzik kisilir, ayak sesi, misafirler egilir) ile girisi arasi. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
+	float RaidOmenLead = 1.2f;
+
+	/** Rastgele baskinlarda ensede bekleme ve yurume hizi (kisa baskin). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
+	float RaidNeckPause = 3.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
+	float RaidWalkSpeed = 230.f;
+
+	/** Her baskinda kurali bozan bir misafir goturulur (yeri bos kalir). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
+	bool bTakeGuests = true;
+
+	/** Maskeli kurali bozan misafirin arkasinda bu kadar durur. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
+	float TakePause = 2.6f;
+
+	/** Misafir sandalyesiyle birlikte bu kadar (cm) geri, karanliga cekilir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
+	float TakePullBack = 140.f;
+
+	/** Maskeli bu kadar (cm) yaklasinca secilen misafir kurali bozar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
+	float TakeNoticeDistance = 280.f;
+
+	/** Zorluk: her serviste can/yasli gecikme araligi bu kadar (sn) genisler. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float DelaySpreadPerService = 0.6f;
+
+	/** Zorluk: her serviste ipucu suresi bu oranda kisalir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float HintShrinkPerService = 0.12f;
+
 	/** Servis 3: yasli basladiktan kac saniye sonra Maskeli'nin habercisi gelir. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
 	float MaskedMealDelay = 8.f;
@@ -391,6 +435,32 @@ private:
 	bool bRaid = false;
 	/** Servisin ozel isi (tuzu gecirmek, kadehi dokmek) yapildi. */
 	bool bDutyDone = false;
+	/** Ilk (ogretici) baskin mi: yandakiler once oyuncuya bakar. */
+	bool bTutorialRaid = false;
+	/** Bu servisin baskini henuz gelmedi: yasli tabagini bitirmeden once gelir (servis saati onu bekler). */
+	bool bRaidPending = false;
+	/** Bu baskinda kurali bozacak misafir ve goturme asamasi (0 bekliyor, 1 kurali bozdu, 2 Maskeli arkasinda, 3 geri cekiliyor). */
+	TWeakObjectPtr<ASofraGuest> Victim;
+	int32 TakePhase = 0;
+	float TakeClock = 0.f;
+	struct FTakenSeat
+	{
+		TWeakObjectPtr<ASofraGuest> Guest;
+		TWeakObjectPtr<AActor> Chair;
+		FTransform GuestHome;
+		FTransform ChairHome;
+	};
+	TArray<FTakenSeat> Taken;
+	/** Goturmenin yapildigi servisler: servis bastan baslarsa ikinci kez goturulmez. */
+	TSet<int32> TakenInService;
+	void RaidOmen();
+	void PickVictim();
+	void TickTake(float DeltaSeconds);
+	void FinishTake();
+	void RestoreTaken();
+	float BellDelayNow();
+	float ElderDelayNow();
+	float HintTime() const;
 	/** Son bozulan kural: ipucu buna gore gosterilir. */
 	FName LastRule;
 	/** Can ve yasli gecikmeleri; test kosularinda sabit tohum. */
@@ -537,6 +607,10 @@ private:
 	/** -SofraService=2 kosusu: sol el ve baskinda lokma ihlallerini dener. */
 	bool bTestAlt = false;
 	int32 TestMark = 0;
+	/** Goturme goruntuleri: 0 bekle, 1-2 goturulene bak ve goruntule, 3 baskin bitsin, 4 bos sandalyeye bak. */
+	int32 TestTake = 0;
+	float TestTakeTime = 0.f;
+	int32 TestRaidShot = -1;
 	float HandDemoCaughtAt = 0.f;
 	float TestStepTime = 0.f;
 };
