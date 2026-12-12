@@ -5362,6 +5362,11 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 			else { GetWorldTimerManager().SetTimer(MaskedTimer, this, &ASofraDirector::MaskedOmen, 0.6f, false); }
 			UE_LOG(LogSofra, Log, TEXT("Tempo: tabak bos, baskin one alindi."));
 		}
+		// Yasli once bitirdiyse (oyuncu yavas): oyuncunun son lokmasindan sonra kapanis da kisa.
+		if (bElderFinished && !bBusy && GetWorldTimerManager().GetTimerRemaining(MealTimer) > 1.2f)
+		{
+			GetWorldTimerManager().SetTimer(MealTimer, this, &ASofraDirector::CloseMeal, 1.2f, false);
+		}
 		const bool bDarkOwed = Service == ESofraService::Goblet && !bDarkDone && Masked != nullptr;
 		if (!bRushed && !bElderFinished && !bBusy && !bRaidOwed && !bDarkOwed && GetWorld()->GetTimeSeconds() - PlateDoneAt > 0.8f)
 		{
