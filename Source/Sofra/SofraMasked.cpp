@@ -275,10 +275,7 @@ ASofraMasked::ASofraMasked()
 	CloseAboveBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CloseAboveBody->SetCastShadow(false);
 	CloseAboveBody->SetVisibility(false);
-	CloseAboveParts.Add(MakeChild(CloseAboveRoot, TEXT("CloseAboveMantle"), ConeMesh.Object, FVector(-5.5f, 0.f, -29.f), FRotator(16.f, 0.f, 0.f), FVector(0.32f, 1.08f, 0.80f)));
-	CloseAboveParts.Add(MakeChild(CloseAboveRoot, TEXT("CloseAboveNeckFill"), SphereMesh.Object, FVector(-5.8f, 0.f, -12.5f), FRotator(10.f, 0.f, 0.f), FVector(0.16f, 0.28f, 0.22f)));
-	CloseAboveParts.Add(MakeChild(CloseAboveRoot, TEXT("CloseAboveShoulderL"), SphereMesh.Object, FVector(-2.0f, -20.f, -31.f), FRotator(12.f, 0.f, -22.f), FVector(0.28f, 0.44f, 0.52f)));
-	CloseAboveParts.Add(MakeChild(CloseAboveRoot, TEXT("CloseAboveShoulderR"), SphereMesh.Object, FVector(-2.0f, 20.f, -31.f), FRotator(12.f, 0.f, 22.f), FVector(0.28f, 0.44f, 0.52f)));
+	CloseAboveParts.Add(MakeChild(CloseAboveRoot, TEXT("CloseAboveNeckFill"), SphereMesh.Object, FVector(-8.5f, 0.f, -12.5f), FRotator(10.f, 0.f, 0.f), FVector(0.12f, 0.22f, 0.18f)));
 	CloseAboveParts.Add(MakeChild(CloseAboveRoot, TEXT("CloseAboveBrowDrop"), SphereMesh.Object, FVector(-3.6f, 0.f, 11.8f), FRotator(-18.f, 0.f, 0.f), FVector(0.115f, 0.165f, 0.085f)));
 	auto MakeAboveLimb = [this](const TCHAR* Name)
 	{
@@ -426,10 +423,10 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		CloseHoodBack->SetVisibility(bCloseFaceHood);
 
 		// Ustten egilme pelerini: genisletilmis Maskeli_Govde + kesintisiz omuz/baslik kutlesi + kenardaki eldivenli eller.
-		if (UMaterialInstanceDynamic* OrigAboveBody = SofraModels::Fit(CloseAboveBody, TEXT("Maskeli_Govde"), SofraModels::EFit::Height, 142.f, FRotator::ZeroRotator, FVector(-11.8f, 0.f, -124.5f)))
+		if (UMaterialInstanceDynamic* OrigAboveBody = SofraModels::Fit(CloseAboveBody, TEXT("Maskeli_Govde"), SofraModels::EFit::Height, 146.f, FRotator::ZeroRotator, FVector(-11.2f, 0.f, -127.5f)))
 		{
 			const FVector AboveScale = CloseAboveBody->GetRelativeScale3D();
-			CloseAboveBody->SetRelativeScale3D(FVector(AboveScale.X, AboveScale.Y * 1.15f, AboveScale.Z));
+			CloseAboveBody->SetRelativeScale3D(FVector(AboveScale.X, AboveScale.Y * 1.42f, AboveScale.Z));
 			UMaterialInstanceDynamic* AboveBodyMat = OrigAboveBody;
 			if (SharedBodyMaster)
 			{
@@ -437,27 +434,27 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 				{
 					if (CloakBaseTex) { ClipMat->SetTextureParameterValue(TEXT("BaseTex"), CloakBaseTex); }
 					if (CloakNormalTex) { ClipMat->SetTextureParameterValue(TEXT("NormalTex"), CloakNormalTex); }
-					ClipMat->SetScalarParameterValue(TEXT("Roughness"), 0.98f);
+					ClipMat->SetScalarParameterValue(TEXT("Roughness"), 1.0f);
 					ClipMat->SetScalarParameterValue(TEXT("Metallic"), 0.f);
 					if (const UStaticMesh* AboveMesh = CloseAboveBody->GetStaticMesh())
 					{
 						const FBox Box = AboveMesh->GetBoundingBox();
 						const float ModelHeight = Box.GetSize().Z;
-						ClipMat->SetScalarParameterValue(TEXT("ClipY"), ModelHeight * 0.24f);
+						ClipMat->SetScalarParameterValue(TEXT("ClipY"), ModelHeight * 0.30f);
 						ClipMat->SetScalarParameterValue(TEXT("ClipZMin"), Box.Min.Z + ModelHeight * 0.22f);
 						ClipMat->SetScalarParameterValue(TEXT("ClipZMax"), Box.Max.Z + 10.f);
 					}
 					AboveBodyMat = ClipMat;
 				}
 			}
-			AboveBodyMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.011f, 0.009f, 0.012f));
+			AboveBodyMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.006f, 0.005f, 0.007f));
 			AboveBodyMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
 		}
 		for (UStaticMeshComponent* Part : CloseAboveParts)
 		{
 			if (!Part) { continue; }
-			// Duz mat komur kumas: kure/koni UV'lerinde kaftan etek seridi cizgisi olusmasin.
-			SofraGraybox::Paint(Part, FLinearColor(0.008f, 0.007f, 0.009f), 0.f, 0.99f);
+			// Derin mat komur siyah: kure kenarinda soluk cizgi olusmadan maskenin ustunde tek yumusak koyu kutle.
+			SofraGraybox::Paint(Part, FLinearColor(0.0012f, 0.0010f, 0.0014f), 0.f, 1.0f);
 		}
 		// Ustten egilirken ekranin iki yan kenarindan oyuncunun omuzlarina inen siyah eldivenli eller ve kollar.
 		const FLinearColor AboveGloveTint(0.06f, 0.06f, 0.08f);
