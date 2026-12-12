@@ -1054,9 +1054,11 @@ void ASofraDirector::ApplySettings()
 			AudioDevice->SetTransientPrimaryVolume(VolumePercent / 100.f);
 		}
 	}
-	if (!bQualityFromCVarCmdLine)
+	// Kalite yalniz DEGISINCE uygulanir (fare hizi/ses kaydirici her adimda butun goruntu ayarini yeniden kurmasin).
+	if (!bQualityFromCVarCmdLine && AppliedQualityLevel != QualityLevel)
 	{
 		ApplyQualitySettings();
+		AppliedQualityLevel = QualityLevel;
 	}
 }
 
@@ -1395,6 +1397,7 @@ void ASofraDirector::AdjustSetting(int32 SettingIndex, int32 Delta, bool bCycleQ
 		bQualityFromCmdLine = false;
 		bQualityFromCVarCmdLine = false;
 		ApplyQualitySettings();
+		AppliedQualityLevel = QualityLevel;
 		SaveSettings();
 		UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s"), QualityName(QualityLevel));
 	}
@@ -4377,7 +4380,7 @@ void ASofraDirector::SaltHop()
 	}
 	SetFlag(Flag_SaltOffered);
 	GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, SaltPatience, false);
-	ShowTimingRing(SaltOfferSpot + FVector(0.f, 0.f, 8.f), SaltPatience);
+	ShowTimingRing(SaltOfferSpot, SaltPatience, FindItem(Item_Salt));
 	UE_LOG(LogSofra, Log, TEXT("Tuzluk oyuncuya uzatildi."));
 }
 
@@ -4539,7 +4542,7 @@ void ASofraDirector::ToastWait()
 	if (!bServiceDone && !bDutyDone)
 	{
 		GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, ToastPatience, false);
-		if (const ASofraInteractable* Goblet = FindItem(Item_Goblet)) { ShowTimingRing(RingPoint(Goblet), ToastPatience); }
+		if (const ASofraInteractable* Goblet = FindItem(Item_Goblet)) { ShowTimingRing(RingPoint(Goblet), ToastPatience, Goblet); }
 	}
 }
 
@@ -5661,9 +5664,10 @@ float ASofraDirector::GetRingNow() const
 	return GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 }
 
-void ASofraDirector::ShowTimingRing(const FVector& WorldPos, float Duration)
+void ASofraDirector::ShowTimingRing(const FVector& WorldPos, float Duration, const AActor* Follow)
 {
 	bTimingRing = true;
+	TimingFollow = Follow;
 	TimingAt = WorldPos;
 	TimingT0 = GetRingNow();
 	TimingDur = FMath::Max(Duration, 0.2f);
@@ -5675,7 +5679,7 @@ void ASofraDirector::ResolveRing(int32 Result, const FVector* At)
 	if (!At && !bTimingRing) { return; }
 	const float Left = bTimingRing ? TimingDur - (GetRingNow() - TimingT0) : 0.f;
 	FSofraRingFx Fx;
-	Fx.At = At ? *At : TimingAt;
+	Fx.At = At ? *At : (TimingFollow.IsValid() ? RingPoint(TimingFollow.Get()) : TimingAt);
 	Fx.T0 = GetRingNow();
 	Fx.Kind = FMath::Clamp(Result, 1, 3);
 	RingFx.Add(Fx);
@@ -5708,7 +5712,7 @@ void ASofraDirector::ShowBalanceArc(bool bOn, const FVector& WorldPos, float Til
 bool ASofraDirector::GetTimingRing(FVector& OutAt, float& OutFrac) const
 {
 	if (!bTimingRing) { return false; }
-	OutAt = TimingAt;
+	OutAt = TimingFollow.IsValid() ? RingPoint(TimingFollow.Get()) : TimingAt;
 	OutFrac = FMath::Clamp((GetRingNow() - TimingT0) / TimingDur, 0.f, 1.f);
 	return true;
 }

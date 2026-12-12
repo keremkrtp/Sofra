@@ -9,7 +9,10 @@ param(
     [switch]$Title,
     # -IntroWatch: BASLA sonrasi acilis sahnesine hic dokunulmaz (yalniz ortada ESC ile duraklat/devam);
     #  sahne kendiliginden bitmeli. Yoksa sahne 2. saniyede gercek tikla atlanir.
-    [switch]$IntroWatch
+    [switch]$IntroWatch,
+    # -ExtraArgs: oyuna ek arguman (or. '-ExecCmds="scalability 0"'); scalability verilirse menudeki Grafik secimi
+    #  geri alinmaz ve komut satiri degerinin onu sonradan EZMEDIGI dogrulanir.
+    [string]$ExtraArgs = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -209,7 +212,7 @@ function Stop-Own { Own-Procs | ForEach-Object { try { Stop-Process -Id $_.Id -F
 Stop-Own
 if (Test-Path $log) { Remove-Item $log -Force -ErrorAction SilentlyContinue }
 # Acilis karti ile baslar (-SofraService yok): ilk tik karti gecmeli.
-$proc = Start-Process -FilePath $Exe -ArgumentList "-windowed -ResX=1280 -ResY=720 -WinX=80 -WinY=60 -nosound -SofraInputLog -FORCELOGFLUSH$(if ($Title) { ' -SofraTitle' })" -PassThru
+$proc = Start-Process -FilePath $Exe -ArgumentList "-windowed -ResX=1280 -ResY=720 -WinX=80 -WinY=60 -nosound -SofraInputLog -FORCELOGFLUSH$(if ($Title) { ' -SofraTitle' }) $ExtraArgs" -PassThru
 function Last-Yaw {
     $l = Read-Log | Where-Object { $_ -match 'GIRDI bakis: yaw' } | Select-Object -Last 1
     if ($l -match 'yaw (-?[0-9.]+) pitch (-?[0-9.]+)') { return [double]$Matches[1] }
@@ -530,17 +533,16 @@ try {
     Start-Sleep -Milliseconds 600
     Note "geri donunce fare tusu calisti" ((Count-Log 'GIRDI sol tus basildi') -gt $pressBefore)
 
-    # 8) BASTAN BASLA: ESC, DEVAM'dan W x2 (0 -> 3 ANA MENU -> 2 BASTAN BASLA), Enter -> acilis karti; Bosluk karti gecer.
-    $skipBefore = Count-Log 'Acilis karti tusla gecildi'
+    # 8) BASTAN BASLA: ESC, DEVAM'dan W x2 (0 -> 3 ANA MENU -> 2 BASTAN BASLA), Enter -> dogrudan ekmek servisi
+    #    (acilis sahnesi bir kez oynar; bastan baslayinca ne sahne ne eski acilis karti gelir).
+    $srvBefore = Count-Log 'Servis basladi: ekmek'
     Tap 0x1B; Start-Sleep -Milliseconds 400; Menu-Home
     for ($i = 0; $i -lt 2; $i++) { Tap 0x57; Start-Sleep -Milliseconds 150 }
     Tap 0x0D
     $sc0 = Count-Log 'Acilis sahnesi: basladi'
     Note "BASTAN BASLA acilis kartina dondu" (Wait-Log 'Duraklat: bastan baslandi' 3)
-    Start-Sleep -Milliseconds 1200
-    Tap 0x20
-    Note "acilis karti klavyeyle (Bosluk) gecildi" (Wait-Log 'Acilis karti tusla gecildi' 3 ($skipBefore + 1))
-    Start-Sleep -Milliseconds 1500
+    Note "BASTAN BASLA ekmek servisini yeniden baslatti" (Wait-Log 'Servis basladi: ekmek' 5 ($srvBefore + 1))
+    Start-Sleep -Milliseconds 2500
     Note "BASTAN BASLA sonrasi acilis sahnesi YENIDEN OYNAMADI" ((Count-Log 'Acilis sahnesi: basladi') -eq $sc0) ""
 
     # 9) GERCEK FAREYLE AYARLAR: ESC; fareyle AYARLAR; fare kaydiricisina tik + SURUKLEME; Grafik secenegine tik;
@@ -580,10 +582,15 @@ try {
     $other = 0; if ($qi -eq 0) { $other = 2 }
     $g0 = Count-Log 'Ayar: goruntu='
     [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' ('grafik_' + $other)))
+    $gOk = Wait-Log 'Ayar: goruntu=' 4 ($g0 + 1)
     $g1 = Read-Log | Where-Object { $_ -match 'Ayar: goruntu=' } | Select-Object -Last 1
-    Note "fareyle GRAFIK secenegine tik" ((Count-Log 'Ayar: goruntu=') -gt $g0) ("" + $g1)
+    Note "fareyle GRAFIK secenegine tik" $gOk ("" + $g1)
     Start-Sleep -Milliseconds 600
-    [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' ('grafik_' + $qi)))
+    $qNames = @('dusuk', 'orta', 'yuksek')
+    $keepQ = $ExtraArgs -match 'scalability'
+    $ku = Read-Log | Where-Object { $_ -match 'Ayar: kalite uygulandi' } | Select-Object -Last 1
+    Note "menuden Grafik: kalite ayni yoldan uygulandi" ($ku -match ('goruntu=' + $qNames[$other])) ("" + $ku)
+    if (-not $keepQ) { [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' ('grafik_' + $qi))) }
     Start-Sleep -Milliseconds 600
     $b0 = Count-Log 'Ayarlar: geri'
     [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' 'geri'))
@@ -601,6 +608,11 @@ try {
     [void](Wait-Log 'Kart: acilis' 30 ($kc0 + 1))
     Start-Sleep -Milliseconds 1500
     Note "ANA MENU -> BASLA sonrasi acilis sahnesi YENIDEN OYNAMADI" ((Count-Log 'Acilis sahnesi: basladi') -eq $sc1) ""
+    if ($keepQ) {
+        $ku2 = Read-Log | Where-Object { $_ -match 'Ayar: kalite uygulandi' } | Select-Object -Last 1
+        $cmdN = @(Read-Log | Where-Object { $_ -match 'komut satiri scalability' }).Count
+        Note "komut satiri scalability menudeki secimi EZMEDI (ana menu + BASLA sonrasi)" (($ku2 -match ('goruntu=' + $qNames[$other])) -and $cmdN -le 1) ("" + $ku2 + " / komut satiri satiri=" + $cmdN)
+    }
     # Yeniden acilis ekranina don ve oradan CIK (duraklatmada CIK yok).
     Tap 0x1B; Start-Sleep -Milliseconds 500
     $t0 = Count-Log 'Acilis ekrani: acildi'

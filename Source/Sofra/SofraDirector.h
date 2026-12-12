@@ -411,7 +411,7 @@ public:
 
 	// --- El isi geri bildirim halkasi (ortak sistem; ekmek, corba, tuz, kadeh) ---
 	/** Hedef nesnenin ustunde daralan zaman halkasi: Duration sn sonra dis halka ic cembere deger. */
-	void ShowTimingRing(const FVector& WorldPos, float Duration);
+	void ShowTimingRing(const FVector& WorldPos, float Duration, const AActor* Follow = nullptr);
 	/** Halkayi sonuclandir: 1 basari (altin parlama), 2 hata (kirmizi titreyip kirilir), 3 uyari (kehribar titreme). At verilmezse acik halkanin yeri. */
 	void ResolveRing(int32 Result, const FVector* At = nullptr);
 	/** Kucuk halka 'pop'u: bWave = dalganin sirasi gelen misafirin ekmeginde sonuk; degilse gri (bos tik). */
@@ -1016,6 +1016,8 @@ private:
 	FVector TimingAt = FVector::ZeroVector;
 	float TimingT0 = 0.f;
 	float TimingDur = 1.f;
+	/** Halka bu nesneyi izler (uzatilan tuzluk elde hareket ederken). */
+	TWeakObjectPtr<const AActor> TimingFollow;
 	TArray<FSofraRingFx> RingFx;
 	bool bBalanceArc = false;
 	FVector BalanceAt = FVector::ZeroVector;
@@ -1030,6 +1032,7 @@ private:
 	double FpsTime = 0.0, FpsBucketT = 0.0;
 	int32 FpsFrames = 0, FpsBucketN = 0;
 	float FpsMin = 0.f;
+	int32 AppliedQualityLevel = -1;
 	bool bWaveDemo = true;
 	int32 WaveBreakerState = 0;
 	float WaveBreakerAt = 0.f;
