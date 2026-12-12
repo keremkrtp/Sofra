@@ -170,6 +170,8 @@ private:
 		float Roll = 18.f;
 		/** Parmaklarin gosterdigi yon (misafire gore). Iskelette el kemigi buna bakar. */
 		FVector Dir = FVector::ForwardVector;
+		/** Iskelette elin kendi ekseni etrafinda donusu (derece): agza giderken avuc yuze doner. */
+		float Twist = 0.f;
 	};
 
 	// Gercek el ve kaftan kolu modelleri takildi mi (yoksa kure ve silindir).

@@ -3925,6 +3925,33 @@ void ASofraDirector::RunShotTest()
 		}), Time, false);
 	};
 
+	if (FParse::Param(FCommandLine::Get(), TEXT("SofraShotEat")))
+	{
+		// -SofraShotEat: once yeme hareketi goruntulenir (lokma tabaktan agza), sonra test olagan sirayla surer.
+		Delay = FMath::Max(Delay, 14.f);
+		FTimerHandle EatHandle;
+		GetWorldTimerManager().SetTimer(EatHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			for (ASofraGuest* Guest : Guests)
+			{
+				if (!Guest) { continue; }
+				Guest->SetWatchTarget(nullptr);
+				Guest->SetEatStyle(ESofraEatStyle::Bread);
+				Guest->RestartEat(2.4f);
+				Guest->SetEating(true);
+			}
+		}), 2.f, false);
+		for (int32 Index = 0; Index < 6; ++Index)
+		{
+			Shot(*FString::Printf(TEXT("0_yeme_%d.png"), Index), 4.f + Index * 0.6f);
+		}
+		FTimerHandle StopHandle;
+		GetWorldTimerManager().SetTimer(StopHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->SetEating(false); Guest->SetEatStyle(ESofraEatStyle::None); } }
+		}), Delay - 3.f, false);
+	}
+
 	Shot(TEXT("1_bekleme.png"), Delay);
 	Touch(Delay + 0.5f);
 	Shot(TEXT("2_ihlal.png"), Delay + 2.f);

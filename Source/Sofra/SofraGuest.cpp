@@ -25,7 +25,7 @@ namespace
 	const TCHAR* SkelMeshPackage = TEXT("/Game/Sofra/Characters/Guest/SK_Misafir/SK_Misafir");
 	const FVector SkelOffset(0.f, 0.f, -34.f);
 	const float SkelPalm = 7.f;                  // bilekten avuc ortasina
-	const FVector SkelMouthFromHead(11.8f, 0.f, 3.6f); // kafa ekleminden agza (dinlenme pozunda)
+	const FVector SkelMouthFromHead(11.f, 0.f, 0.5f); // kafa ekleminden agza (dinlenme pozunda)
 
 	/** Kalcadan one egilme: yukari ekseni +X'e dogru Angle (radyan) kadar yatirir. */
 	FQuat SkelTilt(float Angle)
@@ -494,7 +494,8 @@ void ASofraGuest::TickSkeleton(float DeltaSeconds)
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		const FVector RestShoulder = ArmBones[Index]->RefPos + SkelOffset;
-		const float Excess = FVector::Dist(Hands[Index].Local, RestShoulder) - Reach * 0.93f;
+		// Kol dumduz gerilmesin: uzanilabilen boyun %82'sinden otesi icin one egilir (dirsek bukuk kalir).
+		const float Excess = FVector::Dist(Hands[Index].Local, RestShoulder) - Reach * 0.82f;
 		if (Excess > 0.f)
 		{
 			const float Torso = FMath::Max(ArmBones[Index]->RefPos.Z - HipsBone->RefPos.Z, 10.f);
@@ -572,7 +573,8 @@ void ASofraGuest::TickSkeleton(float DeltaSeconds)
 		const FVector Wrist = Shoulder + Dir * Dist;
 		AimSkelBone(ArmNames[Index], Elbow - Shoulder, Pole, -FVector::ForwardVector);
 		AimSkelBone(ForeNames[Index], Wrist - Elbow, Pole, -FVector::ForwardVector);
-		AimSkelBone(HandNames[Index], HandDir, Pole, -FVector::ForwardVector);
+		const FVector HandPole = FQuat(HandDir, FMath::DegreesToRadians(Hands[Index].Twist * Out)).RotateVector(Pole);
+		AimSkelBone(HandNames[Index], HandDir, HandPole, -FVector::ForwardVector);
 		SkelShoulder[Index] = Shoulder + SkelOffset;
 	}
 
@@ -650,8 +652,8 @@ FVector ASofraGuest::PoseLocation(bool bRight, ESofraHandPose Pose) const
 		switch (Pose)
 		{
 		case ESofraHandPose::Lap: return FVector(28.f, 12.f * Side, 62.f);
-		case ESofraHandPose::Plate: return FVector(62.f, 6.f * Side, 81.f);
-		case ESofraHandPose::Mouth: return SkelMouth + FVector(7.f, 2.5f * Side, -5.f);
+		case ESofraHandPose::Plate: return FVector(57.f, 5.f * Side, 80.f);
+		case ESofraHandPose::Mouth: return SkelMouth + FVector(8.f, 1.5f * Side, -4.f);
 		case ESofraHandPose::Center: return FVector(42.f, 4.f * Side, 90.f);
 		case ESofraHandPose::Raise: return FVector(36.f, 17.f * Side, 117.f);
 		case ESofraHandPose::PourSide: return FVector(6.f, 50.f * Side, 104.f);
@@ -774,8 +776,18 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			const FVector ArmDir = Hand.Local - SkelShoulder[Index];
 			FVector Forward = FVector(ArmDir.X, ArmDir.Y, ArmDir.Z * 0.3f).GetSafeNormal();
 			Forward = (Forward + (bMouth ? FVector(0.f, bRight ? -0.35f : 0.35f, 0.5f) : FVector(0.f, 0.f, -0.25f))).GetSafeNormal();
+			float WantTwist = 0.f;
+			if (bMouth)
+			{
+				// Agza yaklastikca bilek bukulur ve avuc yuze doner: parmak uclari (lokma) agza gelir.
+				const FVector ToMouth = SkelMouth - Hand.Local;
+				const float Near = FMath::Clamp(1.f - (ToMouth.Size() - 10.f) / 30.f, 0.f, 1.f);
+				Forward = FMath::Lerp(Forward, ToMouth.GetSafeNormal(), Near).GetSafeNormal(UE_SMALL_NUMBER, Forward);
+				WantTwist = 150.f * Near;
+			}
 			if (!bHold)
 			{
+				Hand.Twist = FMath::FInterpTo(Hand.Twist, WantTwist, DeltaSeconds, 6.f);
 				Hand.Dir = (Hand.Dir + (Forward - Hand.Dir) * FMath::Min(DeltaSeconds * 8.f, 1.f)).GetSafeNormal(UE_SMALL_NUMBER, Forward);
 			}
 			const FRotator GripRot = Hand.Dir.Rotation();
