@@ -34,6 +34,13 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> ArmMesh;
 
+	/** Sol el ve kol: sag fare tusuyla uzanir (ekranin solunda). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> LeftHandMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UStaticMeshComponent> LeftArmMesh;
+
 	/** Kadehten yere dokulen sarap. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> PourStream;
@@ -109,7 +116,10 @@ public:
 
 	/** El bir kez o noktaya uzanir ve geri doner. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
-	void ReachTo(const FVector& WorldPoint);
+	void ReachTo(const FVector& WorldPoint, bool bLeft = false);
+
+	/** Tutulan nesne hangi elde (true: sol). SetHeldActor'dan once cagrilir. */
+	void SetHeldLeft(bool bLeft) { bHeldLeft = bLeft; }
 
 	/** El bu nesneyi tutar (nullptr: birak). ReleaseAfter > 0 ise o kadar saniye sonra kendiliginden birakir. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
@@ -159,6 +169,8 @@ private:
 	void OnLook(const FInputActionValue& Value);
 	void OnInteract(const FInputActionValue& Value);
 	void OnInteractReleased(const FInputActionValue& Value);
+	void OnInteractLeft(const FInputActionValue& Value);
+	void OnInteractLeftReleased(const FInputActionValue& Value);
 	void OnAnyKey();
 	ASofraDirector* GetDirector();
 
@@ -167,6 +179,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> InteractAction;
+
+	/** Sag fare tusu: sol el. */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> InteractLeftAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
@@ -180,6 +196,9 @@ private:
 	float LookPitch = -8.f;
 
 	FVector HandLocation = FVector::ZeroVector;
+	FVector LeftHandLocation = FVector::ZeroVector;
+	bool bHeldLeft = false;
+	bool bReachLeftHand = false;
 	FVector ReachPoint = FVector::ZeroVector;
 	float ReachLeft = 0.f;
 	float HeldRelease = 0.f;

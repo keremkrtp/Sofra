@@ -357,11 +357,13 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	}
 
 	// Yere dokulen sarap: el yana uzanmisken, elden zemine inen ince kirmizi cizgi.
-	const bool bStream = bPouring && Hands[1].Local.Y > 38.f;
+	// Hangi el yana uzanmissa o doker (kadeh sol elde, eski ipuclari sag elde olabilir).
+	const int32 PourHand = FMath::Abs(Hands[0].Local.Y) > FMath::Abs(Hands[1].Local.Y) ? 0 : 1;
+	const bool bStream = bPouring && FMath::Abs(Hands[PourHand].Local.Y) > 38.f;
 	PourStream->SetVisibility(bStream);
 	if (bStream)
 	{
-		const FVector Top = Hands[1].Local + FVector(0.f, 10.f, -2.f);
+		const FVector Top = Hands[PourHand].Local + FVector(0.f, PourHand == 0 ? -10.f : 10.f, -2.f);
 		PourStream->SetRelativeLocation(FVector(Top.X, Top.Y, Top.Z * 0.5f));
 		PourStream->SetRelativeScale3D(FVector(0.022f, 0.022f, Top.Z / 100.f));
 	}

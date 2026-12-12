@@ -51,6 +51,8 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 	};
 	HandMesh = MakePart(TEXT("HandMesh"), SphereMesh.Object, FVector(0.14f, 0.11f, 0.07f));
 	ArmMesh = MakePart(TEXT("ArmMesh"), CylinderMesh.Object, FVector(0.075f, 0.075f, 0.5f));
+	LeftHandMesh = MakePart(TEXT("LeftHandMesh"), SphereMesh.Object, FVector(0.14f, 0.11f, 0.07f));
+	LeftArmMesh = MakePart(TEXT("LeftArmMesh"), CylinderMesh.Object, FVector(0.075f, 0.075f, 0.5f));
 	PourStream = MakePart(TEXT("PourStream"), CylinderMesh.Object, FVector(0.022f, 0.022f, 0.8f));
 	PourStream->SetVisibility(false);
 	MorselMesh = MakePart(TEXT("MorselMesh"), SphereMesh.Object, FVector(0.07f, 0.06f, 0.05f));
@@ -79,6 +81,10 @@ void ASofraPlayerPawn::EnsureInputAssets()
 	MappingContext->MapKey(LookAction, EKeys::Mouse2D);
 	MappingContext->MapKey(InteractAction, EKeys::LeftMouseButton);
 	MappingContext->MapKey(InteractAction, EKeys::E);
+	// Iki el: sol tus (ve E) sag el, sag tus sol el.
+	InteractLeftAction = NewObject<UInputAction>(this, TEXT("IA_InteractLeft"));
+	InteractLeftAction->ValueType = EInputActionValueType::Boolean;
+	MappingContext->MapKey(InteractLeftAction, EKeys::RightMouseButton);
 }
 
 void ASofraPlayerPawn::BeginPlay()
@@ -87,6 +93,8 @@ void ASofraPlayerPawn::BeginPlay()
 	// El: ten rengi, kol: koyu kumas.
 	SofraGraybox::Paint(HandMesh, FLinearColor(0.78f, 0.6f, 0.46f), 0.05f, 0.6f);
 	SofraGraybox::Paint(ArmMesh, FLinearColor(0.1f, 0.08f, 0.12f));
+	SofraGraybox::Paint(LeftHandMesh, FLinearColor(0.78f, 0.6f, 0.46f), 0.05f, 0.6f);
+	SofraGraybox::Paint(LeftArmMesh, FLinearColor(0.1f, 0.08f, 0.12f));
 	SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
 
 	// Muma odakta alan derinligi: ayarlar hazir, agirligi odakla birlikte acilir.
@@ -108,6 +116,9 @@ void ASofraPlayerPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		// Basili tutma: tus birakilinca lokma yarida kesilir.
 		Input->BindAction(InteractAction, ETriggerEvent::Completed, this, &ASofraPlayerPawn::OnInteractReleased);
 		Input->BindAction(InteractAction, ETriggerEvent::Canceled, this, &ASofraPlayerPawn::OnInteractReleased);
+		Input->BindAction(InteractLeftAction, ETriggerEvent::Started, this, &ASofraPlayerPawn::OnInteractLeft);
+		Input->BindAction(InteractLeftAction, ETriggerEvent::Completed, this, &ASofraPlayerPawn::OnInteractLeftReleased);
+		Input->BindAction(InteractLeftAction, ETriggerEvent::Canceled, this, &ASofraPlayerPawn::OnInteractLeftReleased);
 	}
 	// Herhangi bir tus: acilis kartini gecer. Tusu tuketmez ki diger baglamalar calissin.
 	if (PlayerInputComponent)
@@ -220,6 +231,29 @@ void ASofraPlayerPawn::OnInteractReleased(const FInputActionValue& Value)
 	}
 }
 
+void ASofraPlayerPawn::OnInteractLeft(const FInputActionValue& Value)
+{
+	// Sag fare tusu: sol el. Ayni yol, el bilgisi yonetmene gider.
+	if (ASofraDirector* D = GetDirector())
+	{
+		if (D->IsIntro())
+		{
+			D->SkipIntro();
+			return;
+		}
+		D->SetHoldInput(true, true);
+		D->PlayerInteract(Focus.Get());
+	}
+}
+
+void ASofraPlayerPawn::OnInteractLeftReleased(const FInputActionValue& Value)
+{
+	if (ASofraDirector* D = GetDirector())
+	{
+		D->SetHoldInput(false, true);
+	}
+}
+
 void ASofraPlayerPawn::SetBiteHand(bool bLeft, bool bActive, const FVector& WorldPoint, bool bMorsel)
 {
 	bBiteHand = bActive;
@@ -258,8 +292,9 @@ ASofraDirector* ASofraPlayerPawn::GetDirector()
 	return Director.Get();
 }
 
-void ASofraPlayerPawn::ReachTo(const FVector& WorldPoint)
+void ASofraPlayerPawn::ReachTo(const FVector& WorldPoint, bool bLeft)
 {
+	bReachLeftHand = bLeft;
 	ReachPoint = WorldPoint;
 	ReachLeft = ReachDuration;
 }
@@ -367,13 +402,17 @@ void ASofraPlayerPawn::TickLook(float DeltaSeconds)
 void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 {
 	const FTransform Body = GetActorTransform();
-	FVector Want = Body.TransformPosition(HandRest);
+	const FVector RestRight = Body.TransformPosition(HandRest);
+	const FVector RestLeft = Body.TransformPosition(FVector(HandRest.X, -HandRest.Y, HandRest.Z));
+	// Hangi el is goruyor: tutan, lokma alan ya da uzanan el. Digeri masada bekler.
+	const bool bUseLeft = HeldActor.IsValid() ? bHeldLeft : (bBiteHand ? bBiteLeft : (ReachLeft > 0.f && bReachLeftHand));
+	FVector Want = bUseLeft ? RestLeft : RestRight;
 	float Speed = 9.f;
 
 	if (const AActor* Item = HeldActor.Get())
 	{
-		// Nesnenin hemen altindan, sagindan kavrar.
-		Want = Item->GetActorLocation() + Camera->GetRightVector() * 5.f - Camera->GetUpVector() * 5.f - Camera->GetForwardVector() * 2.f;
+		// Nesnenin hemen altindan, dis yanindan kavrar.
+		Want = Item->GetActorLocation() + Camera->GetRightVector() * (bUseLeft ? -5.f : 5.f) - Camera->GetUpVector() * 5.f - Camera->GetForwardVector() * 2.f;
 		Speed = 30.f;
 		if (HeldRelease > 0.f)
 		{
@@ -396,7 +435,7 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 		ReachLeft -= DeltaSeconds;
 		if (ReachLeft > ReachDuration * 0.4f)
 		{
-			Want = ReachPoint + FVector(0.f, 3.f, 3.f);
+			Want = ReachPoint + FVector(0.f, bUseLeft ? -3.f : 3.f, 3.f);
 			Speed = 24.f;
 		}
 	}
@@ -404,21 +443,32 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	if (!bHandPlaced)
 	{
 		bHandPlaced = true;
-		HandLocation = Want;
+		HandLocation = RestRight;
+		LeftHandLocation = RestLeft;
 	}
-	HandLocation = FMath::VInterpTo(HandLocation, Want, DeltaSeconds, Speed);
-	HandMesh->SetWorldLocationAndRotation(HandLocation, FRotator(0.f, BaseYaw, 0.f));
+	HandLocation = FMath::VInterpTo(HandLocation, bUseLeft ? RestRight : Want, DeltaSeconds, bUseLeft ? 9.f : Speed);
+	LeftHandLocation = FMath::VInterpTo(LeftHandLocation, bUseLeft ? Want : RestLeft, DeltaSeconds, bUseLeft ? Speed : 9.f);
+	const FVector ActiveHand = bUseLeft ? LeftHandLocation : HandLocation;
 
-	const FVector Shoulder = Body.TransformPosition(ShoulderOffset);
-	const FVector Delta = HandLocation - Shoulder;
-	ArmMesh->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
-	ArmMesh->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+	// Iki el, iki kol: sag el sag omuzdan, sol el sol omuzdan cikar.
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const bool bLeftSide = Side == 1;
+		const FVector At = bLeftSide ? LeftHandLocation : HandLocation;
+		UStaticMeshComponent* SideHand = bLeftSide ? LeftHandMesh.Get() : HandMesh.Get();
+		UStaticMeshComponent* SideArm = bLeftSide ? LeftArmMesh.Get() : ArmMesh.Get();
+		SideHand->SetWorldLocationAndRotation(At, FRotator(0.f, BaseYaw, 0.f));
+		const FVector Shoulder = Body.TransformPosition(FVector(ShoulderOffset.X, bLeftSide ? -ShoulderOffset.Y : ShoulderOffset.Y, ShoulderOffset.Z));
+		const FVector Delta = At - Shoulder;
+		SideArm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+		SideArm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+	}
 
 	// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.
 	MorselMesh->SetVisibility(bBiteMorsel);
 	if (bBiteMorsel)
 	{
-		MorselMesh->SetWorldLocationAndRotation(HandLocation + FVector(0.f, 0.f, 5.f) + Camera->GetForwardVector() * 4.f, FRotator(0.f, BaseYaw, 0.f));
+		MorselMesh->SetWorldLocationAndRotation(ActiveHand + FVector(0.f, 0.f, 5.f) + Camera->GetForwardVector() * 4.f, FRotator(0.f, BaseYaw, 0.f));
 	}
 
 	// Sarap: kadeh egildikten biraz sonra akmaya baslar.

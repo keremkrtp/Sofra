@@ -180,6 +180,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
 	float SaltMealDelay = 6.f;
 
+	/** Corba: yasli basladiktan kac saniye sonra bir misafir sol eliyle kasiga uzanip yakalanir (0: gosteri yok). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
+	float HandDemoDelay = 4.f;
+
 	/** Servis 5: yasli basladiktan kac saniye sonra can iki kez calar ve kadehler kalkar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
 	float ToastMealDelay = 12.f;
@@ -391,6 +395,16 @@ private:
 	FName LastRule;
 	/** Can ve yasli gecikmeleri; test kosularinda sabit tohum. */
 	FRandomStream Rng;
+	/** Son basilan tus hangi elin (true: sol el = sag fare tusu). */
+	bool bInteractLeft = false;
+	/** Tutulan nesne sol elde. */
+	bool bHeldLeft = false;
+	/** Sol elle uzanip yakalanan misafir gosterisi (corba). */
+	TWeakObjectPtr<ASofraGuest> HandDemoGuest;
+	FTimerHandle HandDemoTimer;
+	void HandDemoReach();
+	void HandDemoCaught();
+	void HandDemoEnd();
 	void ToastBell();
 	void EndRaid();
 	void DutyDone();
@@ -520,5 +534,9 @@ private:
 	FTimerHandle TestTimer;
 	int32 TestStep = 0;
 	int32 TestSub = 0;
+	/** -SofraService=2 kosusu: sol el ve baskinda lokma ihlallerini dener. */
+	bool bTestAlt = false;
+	int32 TestMark = 0;
+	float HandDemoCaughtAt = 0.f;
 	float TestStepTime = 0.f;
 };

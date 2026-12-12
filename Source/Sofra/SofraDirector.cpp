@@ -46,6 +46,7 @@ namespace
 	const FName Rule_ElderFirst(TEXT("ElderDrinksFirst"));
 	const FName Rule_LeftFood(TEXT("LeftFood"));
 	const FName Flag_ToastRung(TEXT("ToastRung"));
+	const FName Rule_WrongHand(TEXT("WrongHand"));
 
 	FName ServiceTag(ESofraService Service)
 	{
@@ -272,7 +273,8 @@ void ASofraDirector::BeginPlay()
 	{
 		// Tuzdan ya da kadehten baslatilan testte can tam oldugu icin once bilerek yanlis yapilir.
 		bTestWrong = Service >= ESofraService::Salt;
-		TestStep = Service == ESofraService::Goblet ? 23 : (Service == ESofraService::Salt ? 15 : 0);
+		TestStep = Service == ESofraService::Goblet ? 23 : (Service == ESofraService::Salt ? 15 : (Service == ESofraService::Masked ? 10 : (Service == ESofraService::Soup ? 3 : 0)));
+		bTestAlt = Service == ESofraService::Soup;
 		TestStepTime = GetWorld()->GetTimeSeconds();
 		// -SofraService ile baslatilan test, 1-5 tuslarinin cagirdigi atlama yolunu kullanir (baslik karti cikar).
 		if (ServiceIndex > 0) { JumpToService(Service); }
@@ -324,7 +326,8 @@ void ASofraDirector::Tick(float DeltaSeconds)
 		{
 			const FRotator View = Camera->GetCameraRotation();
 			const FRotationMatrix Axes(View);
-			const FVector Want = Camera->GetCameraLocation() + Axes.GetUnitAxis(EAxis::X) * 42.f + Axes.GetUnitAxis(EAxis::Y) * 15.f - Axes.GetUnitAxis(EAxis::Z) * 13.f;
+			// Sol eldeyse sol altta.
+			const FVector Want = Camera->GetCameraLocation() + Axes.GetUnitAxis(EAxis::X) * 42.f + Axes.GetUnitAxis(EAxis::Y) * (bHeldLeft ? -15.f : 15.f) - Axes.GetUnitAxis(EAxis::Z) * 13.f;
 			Item->SetActorLocationAndRotation(FMath::VInterpTo(Item->GetActorLocation(), Want, DeltaSeconds, 18.f), FRotator(0.f, View.Yaw, 0.f));
 		}
 	}
@@ -389,13 +392,16 @@ void ASofraDirector::StartService(bool bRelight)
 	WarningGuest.Reset();
 
 	FTimerManager& Timers = GetWorldTimerManager();
-	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &BellHandTimer, &MealTimer })
+	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &BellHandTimer, &MealTimer, &HandDemoTimer })
 	{
 		Timers.ClearTimer(*Handle);
 	}
 	bQuietClose = false;
 	bRaid = false;
 	bDutyDone = false;
+	bHeldLeft = false;
+	HandDemoGuest.Reset();
+	HandDemoCaughtAt = 0.f;
 	LastRule = NAME_None;
 	DemoGuest.Reset();
 	HintGuests.Reset();
@@ -680,6 +686,11 @@ void ASofraDirector::ElderBegins()
 	{
 		GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastBell, ToastMealDelay, false);
 	}
+	else if (Service == ESofraService::Soup && HandDemoDelay > 0.f)
+	{
+		// El kurali burada ogretilir: biri sol eliyle uzanir ve yakalanir.
+		GetWorldTimerManager().SetTimer(HandDemoTimer, this, &ASofraDirector::HandDemoReach, HandDemoDelay, false);
+	}
 	UE_LOG(LogSofra, Log, TEXT("Yasli ilk lokmayi aldi (%s, servis basindan %.1f sn sonra): artik yenebilir."), ServiceName(Service), GetWorld()->GetTimeSeconds() - ServiceStartTime);
 }
 
@@ -821,6 +832,74 @@ void ASofraDirector::SoupDemoEnd()
 		if (Guest && Guest != Elder && Guest != DemoGuest.Get()) { Guest->SetWatchTarget(Elder); }
 	}
 	if (Elder) { Elder->SetWatchTarget(nullptr); }
+}
+
+void ASofraDirector::HandDemoReach()
+{
+	if (bFailed || bServiceDone)
+	{
+		return;
+	}
+	if (bInViolation || bRaid)
+	{
+		GetWorldTimerManager().SetTimer(HandDemoTimer, this, &ASofraDirector::HandDemoReach, 1.f, false);
+		return;
+	}
+	// Oyuncunun gorebilecegi biri: iki komsu, yasli ve az once yakalanan sabirsiz olmaz.
+	ASofraGuest* Pick = nullptr;
+	ASofraGuest* Elder = FindElder();
+	for (int32 Index = 1; Index < Seating.Num() - 1 && !Pick; ++Index)
+	{
+		ASofraGuest* Guest = Seating[Index].Get();
+		if (Guest && Guest != Elder && Guest != DemoGuest.Get() && !Guest->IsHidden()) { Pick = Guest; }
+	}
+	if (!Pick)
+	{
+		return;
+	}
+	HandDemoGuest = Pick;
+	// Kasigi birakir, SOL eliyle kaseye uzanir.
+	Pick->SetEating(false);
+	Pick->SetHandWorld(false, GuestTableSpot(Pick) - Pick->GetActorRightVector() * 22.f + FVector(0.f, 0.f, 9.f), 7.f);
+	GetWorldTimerManager().SetTimer(HandDemoTimer, this, &ASofraDirector::HandDemoCaught, 0.9f, false);
+	UE_LOG(LogSofra, Log, TEXT("Bir misafir sol eliyle kaseye uzandi."));
+}
+
+void ASofraDirector::HandDemoCaught()
+{
+	ASofraGuest* Offender = HandDemoGuest.Get();
+	if (!Offender || bFailed)
+	{
+		return;
+	}
+	// Ceza dili ayni: sert ses, herkes ona doner, yasli eliyle gosterir.
+	ASofraGuest* Elder = FindElder();
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+	}
+	if (Elder) { Elder->SetHandWorld(false, Offender->GetActorLocation() + FVector(0.f, 0.f, 110.f), 9.f); }
+	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.55f); }
+	HandDemoCaughtAt = GetWorld()->GetTimeSeconds();
+	GetWorldTimerManager().SetTimer(HandDemoTimer, this, &ASofraDirector::HandDemoEnd, 2.f, false);
+	UE_LOG(LogSofra, Log, TEXT("Sol elle uzanan misafir yakalandi: herkes ona dondu."));
+}
+
+void ASofraDirector::HandDemoEnd()
+{
+	// Elini geri ceker, sag eliyle yemeye doner; digerleri isine bakar.
+	if (ASofraGuest* Offender = HandDemoGuest.Get())
+	{
+		Offender->ReleaseHand(false);
+		if (!bRaid && !bServiceDone) { Offender->SetEating(true); }
+	}
+	if (ASofraGuest* Elder = FindElder()) { Elder->ReleaseHand(false); }
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest && Guest != WarningGuest.Get()) { RestoreWatch(Guest); }
+	}
+	HandDemoGuest.Reset();
+	HandDemoCaughtAt = 0.f;
 }
 
 void ASofraDirector::ApplyServiceProps()
@@ -1273,6 +1352,23 @@ void ASofraDirector::ShowHint()
 	else if (LastRule == Rule_SaltWrongWay || LastRule == Rule_SaltRefused) { Kind = ESofraService::Salt; }
 	else if (LastRule == Rule_Drank || LastRule == Rule_DidNotPour) { Kind = ESofraService::Goblet; }
 
+	if (LastRule == Rule_WrongHand)
+	{
+		// Dogru el: yandakiler o eli kaldirip gosterir (yemek ve tuz sag, kadeh sol).
+		const bool bShowRight = !(Service == ESofraService::Goblet && HasFlag(Flag_ToastRung) && !bDutyDone);
+		if (!bShowRight && bGobletHands) { return; }
+		for (ASofraGuest* Guest : { Near, Left })
+		{
+			if (!Guest) { continue; }
+			Guest->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 6.f, 0.f);
+			Guest->SetHandPose(bShowRight, ESofraHandPose::Raise, 7.f, 1.5f);
+			HintGuests.Add(Guest);
+		}
+		GetWorldTimerManager().SetTimer(HintTimer, this, &ASofraDirector::EndHint, HintDuration, false);
+		UE_LOG(LogSofra, Log, TEXT("Ipucu: yandakiler %s ellerini kaldirip gosteriyor."), bShowRight ? TEXT("sag") : TEXT("sol"));
+		return;
+	}
+
 	switch (Kind)
 	{
 	case ESofraService::Bread:
@@ -1331,7 +1427,7 @@ void ASofraDirector::ShowHint()
 		{
 			if (!Guest) { continue; }
 			Guest->SetWatchTarget(nullptr);
-			Guest->SetHandPose(true, ESofraHandPose::Raise, 7.f);
+			Guest->SetHandPose(false, ESofraHandPose::Raise, 7.f);
 			HintGuests.Add(Guest);
 		}
 		GetWorldTimerManager().SetTimer(HintTimer, this, &ASofraDirector::HintStep, 0.9f, false);
@@ -1351,7 +1447,7 @@ void ASofraDirector::HintStep()
 	{
 		if (ASofraGuest* Guest = Entry.Get())
 		{
-			Guest->SetHandPose(true, ESofraHandPose::PourSide, 7.f);
+			Guest->SetHandPose(false, ESofraHandPose::PourSide, 7.f);
 			Guest->SetPouring(true);
 		}
 	}
@@ -1366,8 +1462,8 @@ void ASofraDirector::EndHint()
 		if (ASofraGuest* Guest = Entry.Get())
 		{
 			Guest->SetPouring(false);
-			Guest->ReleaseHand(false);
-			if (!bGobletHands) { Guest->ReleaseHand(true); }
+			Guest->ReleaseHand(true);
+			if (!bGobletHands) { Guest->ReleaseHand(false); }
 			RestoreWatch(Guest);
 		}
 	}
@@ -1412,7 +1508,7 @@ void ASofraDirector::TickHands()
 		}
 	}
 
-	// Kadehler kalkarken ve dokulurken misafirlerin sag elindedir.
+	// Kadehler kalkarken ve dokulurken misafirlerin SOL elindedir (yemek sag, kadeh sol).
 	if (bGobletHands)
 	{
 		for (ASofraGuest* Guest : Guests)
@@ -1420,7 +1516,7 @@ void ASofraDirector::TickHands()
 			if (!Guest) { continue; }
 			if (const AActor* Goblet = GuestGoblets.FindRef(Guest).Get())
 			{
-				Guest->SetHandWorld(true, Goblet->GetActorLocation() - FVector(0.f, 0.f, 5.f), 18.f);
+				Guest->SetHandWorld(false, Goblet->GetActorLocation() - FVector(0.f, 0.f, 5.f), 18.f);
 			}
 		}
 	}
@@ -1451,7 +1547,7 @@ void ASofraDirector::Fail()
 {
 	bFailed = true;
 	FTimerManager& Timers = GetWorldTimerManager();
-	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &MealTimer })
+	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &MealTimer, &HandDemoTimer })
 	{
 		Timers.ClearTimer(*Handle);
 	}
@@ -1525,7 +1621,8 @@ void ASofraDirector::BuildSeating()
 		float NearestDistance = FMath::Square(160.f);
 		for (AActor* Prop : ServiceProps)
 		{
-			if (!Prop || !Prop->ActorHasTag(Tag_Goblet)) { continue; }
+			// Son servisin ekmegi de bu etiketi tasir: kadeh degildir.
+			if (!Prop || !Prop->ActorHasTag(Tag_Goblet) || Prop->ActorHasTag(TEXT("Service.Bread"))) { continue; }
 			const float Distance = FVector::DistSquared2D(Prop->GetActorLocation(), Guest->GetActorLocation());
 			if (Distance < NearestDistance)
 			{
@@ -1653,7 +1750,15 @@ void ASofraDirector::PlayerInteract(ASofraInteractable* Focus)
 		// El nesneye uzanir: tiklamanin bir karsiligi oldugu gorulsun.
 		if (ASofraPlayerPawn* Pawn = GetPawn())
 		{
-			Pawn->ReachTo(Focus->GetActorLocation());
+			Pawn->ReachTo(Focus->GetActorLocation(), bInteractLeft);
+		}
+		// El kurali (corbadan beri): tuzluk sag elle, kadeh sol elle alinir.
+		if (Focus->bCarry && Service >= ESofraService::Soup && Focus->Service == Service && !bServiceDone
+			&& !FindViolatedRule(Focus->Action, Focus->ItemId) && bInteractLeft != (Focus->ItemId == Item_Goblet))
+		{
+			UE_LOG(LogSofra, Log, TEXT("Yanlis el: %s %s elle alinmak istendi."), *Focus->ItemId.ToString(), bInteractLeft ? TEXT("sol") : TEXT("sag"));
+			TriggerViolation(Rule_WrongHand);
+			return;
 		}
 		ReportAction(Focus->Action, Focus->ItemId, Focus);
 	}
@@ -1668,8 +1773,10 @@ void ASofraDirector::PickUp(ASofraInteractable* Item)
 	HeldSince = GetWorld()->GetTimeSeconds();
 	StopWarning();
 	EndHint();
+	bHeldLeft = bInteractLeft;
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
+		Pawn->SetHeldLeft(bHeldLeft);
 		Pawn->SetHeldActor(Item);
 	}
 	if (Item->ItemId == Item_Salt)
@@ -1681,7 +1788,7 @@ void ASofraDirector::PickUp(ASofraInteractable* Item)
 		// Elde bekletmek de reddetmek sayilir.
 		GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, SaltPatience, false);
 	}
-	UE_LOG(LogSofra, Log, TEXT("Ele alindi: %s"), *Item->ItemId.ToString());
+	UE_LOG(LogSofra, Log, TEXT("Ele alindi: %s (%s el)"), *Item->ItemId.ToString(), bHeldLeft ? TEXT("sol") : TEXT("sag"));
 }
 
 void ASofraDirector::DropHeld(const FVector& Location)
@@ -1765,7 +1872,7 @@ void ASofraDirector::UseHeld()
 		{
 			const FRotator View = Camera->GetCameraRotation();
 			const FVector Tip = Camera->GetCameraLocation() + View.Vector() * 46.f - FVector(0.f, 0.f, 14.f);
-			MoveProp(Item, Tip, FRotator(0.f, View.Yaw, 115.f), 0.35f);
+			MoveProp(Item, Tip, FRotator(0.f, View.Yaw, bHeldLeft ? -115.f : 115.f), 0.35f);
 		}
 		const FTransform* HomeTransform = Home.Find(Item);
 		MoveProp(Item, HomeLocation(Item), HomeTransform ? HomeTransform->Rotator() : FRotator::ZeroRotator, 0.5f, 1.5f);
@@ -1906,12 +2013,12 @@ void ASofraDirector::ToastRaise()
 		Guest->SetEating(false);
 		if (AActor* Goblet = GuestGoblets.FindRef(Guest).Get())
 		{
-			const FVector Up = Guest->GetActorLocation() + Guest->GetActorForwardVector() * 46.f + Guest->GetActorRightVector() * 16.f + FVector(0.f, 0.f, 118.f);
+			const FVector Up = Guest->GetActorLocation() + Guest->GetActorForwardVector() * 46.f - Guest->GetActorRightVector() * 16.f + FVector(0.f, 0.f, 118.f);
 			MoveProp(Goblet, Up, Goblet->GetActorRotation(), 0.8f, Guest == Elder ? 0.f : FMath::FRandRange(0.5f, 0.9f));
 		}
 		if (Guest != Elder) { Guest->SetWatchTarget(Elder, 4.f); }
 	}
-	// Kadehler sag elde kalkar (TickHands).
+	// Kadehler sol elde kalkar (TickHands).
 	bGobletHands = true;
 	GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastPour, ToastHold, false);
 	UE_LOG(LogSofra, Log, TEXT("Can caldi (kadeh): kadehler kalkti."));
@@ -1929,8 +2036,8 @@ void ASofraDirector::ToastPour()
 		if (!Guest) { continue; }
 		if (AActor* Goblet = GuestGoblets.FindRef(Guest).Get())
 		{
-			const FVector Side = Guest->GetActorLocation() + Guest->GetActorRightVector() * 56.f + Guest->GetActorForwardVector() * 6.f + FVector(0.f, 0.f, 104.f);
-			MoveProp(Goblet, Side, FRotator(0.f, Guest->GetActorRotation().Yaw, 115.f), 0.6f);
+			const FVector Side = Guest->GetActorLocation() - Guest->GetActorRightVector() * 56.f + Guest->GetActorForwardVector() * 6.f + FVector(0.f, 0.f, 104.f);
+			MoveProp(Goblet, Side, FRotator(0.f, Guest->GetActorRotation().Yaw, -115.f), 0.6f);
 			Guest->SetWatchTarget(Goblet, 5.f, 0.f);
 			// Egilen kadehten yere sarap akar.
 			Guest->SetPouring(true);
@@ -1968,7 +2075,7 @@ void ASofraDirector::ToastWait()
 		for (ASofraGuest* Guest : Guests)
 		{
 			if (!Guest) { continue; }
-			Guest->ReleaseHand(true);
+			Guest->ReleaseHand(false);
 			if (!bServiceDone && (Guest != Elder || !bElderFinished)) { Guest->SetEating(true); }
 		}
 	}), 0.7f, false);
@@ -2110,6 +2217,7 @@ float ASofraDirector::MealLengthNow() const
 void ASofraDirector::SetHoldInput(bool bDown, bool bLeftHand)
 {
 	bHoldInput[bLeftHand ? 1 : 0] = bDown;
+	if (bDown) { bInteractLeft = bLeftHand; }
 }
 
 void ASofraDirector::StartMeal()
@@ -2147,6 +2255,8 @@ FName ASofraDirector::MealViolation(bool bLeftHand) const
 	// Kurallar birikir: can (ekmekten beri), yasli (corbadan beri).
 	if (!HasFlag(Flag_BellRung)) { return Rule_BeforeBell; }
 	if (Service >= ESofraService::Soup && !HasFlag(Flag_ElderDrank)) { return Rule_ElderFirst; }
+	// El kurali (corbadan beri): yemek ve kasik sag elle. El yemege varinca yakalanir.
+	if (Service >= ESofraService::Soup && bLeftHand && (BitePhase == 2 || BiteTime >= BiteReachTime - 0.06f)) { return Rule_WrongHand; }
 	return NAME_None;
 }
 
@@ -2397,6 +2507,21 @@ void ASofraDirector::TickFlowTest()
 		return false;
 	};
 
+	// Tek tik: hangi elle basildigi da bildirilir (sol tus = sag el, sag tus = sol el).
+	auto Click = [this](ASofraInteractable* Item, bool bLeftHand)
+	{
+		SetHoldInput(true, bLeftHand);
+		PlayerInteract(Item);
+		SetHoldInput(false, bLeftHand);
+	};
+	// Sol elle uzanan misafir gosterisi: yakalandigi an goruntulenir.
+	if (TestMark == 0 && HandDemoGuest.IsValid() && HandDemoCaughtAt > 0.f && Now - HandDemoCaughtAt > 1.f)
+	{
+		UE_LOG(LogSofra, Log, TEXT("TEST sol el gosterisi: yakalanan=%s"), *HandDemoGuest->GetName());
+		TestShot(TEXT("f4g_sol_el_gosterisi.png"));
+		TestMark = 1;
+	}
+
 	switch (TestStep)
 	{
 	case 0: // acilis karti, sonra servis basligi karti; sonra ekmek: cani bekle
@@ -2466,6 +2591,7 @@ void ASofraDirector::TickFlowTest()
 		if (InStep > 1.2f) { TestShot(TEXT("f2_corba_gosteri.png")); Next(); }
 		break;
 	case 5: // yasli hala baslamadi: tuzaga dus
+		if (bTestAlt) { Next(); break; }
 		AimAtFood();
 		if (TestSub == 0 && InStep > 1.f) { SetHoldInput(true, false); TestSub = 1; }
 		else if (TestSub == 1 && bInViolation) { UE_LOG(LogSofra, Log, TEXT("TEST yaslidan once uzanildi: ihlal=1")); Next(); }
@@ -2479,9 +2605,34 @@ void ASofraDirector::TickFlowTest()
 		else if (TestSub == 2 && HasFlag(Flag_ElderDrank) && !bInViolation) { Next(); }
 		break;
 	case 8:
-		if (InStep > 3.4f) { TestShot(TEXT("f4_corba_yasli.png")); Next(); }
+		if (TestSub == 0 && InStep < 0.3f && PC) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); }
+		if (TestSub == 0 && InStep > 3.4f) { TestShot(TEXT("f4_corba_yasli.png")); TestSub = 1; }
+		// Sol el gosterisini izle (one bakarak), sonra ye.
+		else if (TestSub == 1 && (TestMark >= 1 || InStep > 9.f)) { Next(); }
 		break;
 	case 9:
+		if (bTestAlt && TestSub < 6)
+		{
+			// El kurali: sol elle (sag fare tusu) yemege uzan.
+			if (TestSub < 4) { AimAtFood(); }
+			if (TestSub == 0 && InStep > 0.8f) { SetHoldInput(true, true); TestSub = 1; }
+			else if (TestSub == 1 && BitePhase == 1 && BiteTime > 0.18f) { TestShot(TEXT("f4d_sol_el_uzandi.png")); TestSub = 2; }
+			else if ((TestSub == 1 || TestSub == 2) && bInViolation)
+			{
+				SetHoldInput(false, true);
+				UE_LOG(LogSofra, Log, TEXT("TEST sol elle uzanildi: ihlal=1 kural=%s tabakta %d/%d"), *LastRule.ToString(), BitesLeft, BitesTotal);
+				TestSub = 3; TestStepTime = Now;
+			}
+			else if (TestSub == 3 && InStep > 1.2f) { TestShot(TEXT("f4e_sol_el_ihlal.png")); TestSub = 4; }
+			else if (TestSub == 4 && !bInViolation) { TestSub = 5; TestStepTime = Now; if (PC) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); } }
+			else if (TestSub == 5 && InStep > 1.3f)
+			{
+				UE_LOG(LogSofra, Log, TEXT("TEST sag el ipucu: gosteren misafir %d"), HintGuests.Num());
+				TestShot(TEXT("f4f_sag_el_ipucu.png"));
+				TestSub = 6; TestStepTime = Now;
+			}
+			break;
+		}
 		if ((TestSub >= 100 || InStep > 0.5f) && EatAll(TEXT("f4c_corba_lokma.png"), false)) { Next(); }
 		break;
 	case 10: // maskeli: misafirler basini egdi
@@ -2558,7 +2709,7 @@ void ASofraDirector::TickFlowTest()
 		}
 		break;
 	case 16:
-		if (InStep > 1.2f) { TestShot(TEXT("f7_tuz_uzatildi.png")); PlayerInteract(FindItem(Item_Salt)); Next(); }
+		if (InStep > 1.2f) { TestShot(TEXT("f7_tuz_uzatildi.png")); Click(FindItem(Item_Salt), false); Next(); }
 		break;
 	case 17: // can tamsa once yanlis yone (sola) ver
 		if (InStep > 0.6f && PC)
@@ -2577,7 +2728,7 @@ void ASofraDirector::TickFlowTest()
 			if (bTestWrong) { UE_LOG(LogSofra, Log, TEXT("TEST ipucu gosteren misafir: %d"), HintGuests.Num()); TestShot(TEXT("f7b_tuz_ipucu.png")); }
 			TestSub = 2;
 		}
-		else if (TestSub == 2 && InStep > 1.8f) { if (!Held.IsValid()) { PlayerInteract(FindItem(Item_Salt)); } Next(); }
+		else if (TestSub == 2 && InStep > 1.8f) { if (!Held.IsValid()) { Click(FindItem(Item_Salt), false); } Next(); }
 		break;
 	case 20: // saga bak
 		if (InStep > 0.4f && PC) { PC->SetControlRotation(FRotator(-10.f, SeatYaw + 60.f, 0.f)); Next(); }
@@ -2612,7 +2763,7 @@ void ASofraDirector::TickFlowTest()
 		if (HasFlag(Flag_ToastPoured) && InStep > ToastHold - 1.f) { TestShot(TEXT("f10_kadeh_dokuldu.png")); Next(); }
 		break;
 	case 26:
-		if (InStep > 1.4f) { PlayerInteract(FindItem(Item_Goblet)); Next(); }
+		if (InStep > 1.4f) { Click(FindItem(Item_Goblet), true); Next(); }
 		break;
 	case 27: // can yeterliyse once ic (duz bakarken tikla)
 		if (InStep > 0.6f) { if (bTestWrong && GetCandlesLeft() >= 2) { PlayerInteract(nullptr); } Next(); }
@@ -2624,10 +2775,11 @@ void ASofraDirector::TickFlowTest()
 			if (HintGuests.Num() > 0) { UE_LOG(LogSofra, Log, TEXT("TEST ipucu gosteren misafir: %d"), HintGuests.Num()); TestShot(TEXT("f10b_kadeh_ipucu.png")); }
 			TestSub = 2;
 		}
-		else if (TestSub == 2 && InStep > 2.4f) { if (!Held.IsValid()) { PlayerInteract(FindItem(Item_Goblet)); } Next(); }
+		else if (TestSub == 2 && InStep > 2.4f) { if (!Held.IsValid()) { Click(FindItem(Item_Goblet), true); } Next(); }
 		break;
 	case 29: // yana ve asagi bak
-		if (InStep > 0.4f && PC) { PC->SetControlRotation(FRotator(-38.f, SeatYaw + 50.f, 0.f)); Next(); }
+		// Kadeh sol elde: sola ve asagi.
+		if (InStep > 0.4f && PC) { PC->SetControlRotation(FRotator(-38.f, SeatYaw - 50.f, 0.f)); Next(); }
 		break;
 	case 30:
 		if (InStep > 0.6f) { PlayerInteract(nullptr); Next(); }
