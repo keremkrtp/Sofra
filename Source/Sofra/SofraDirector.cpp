@@ -63,6 +63,14 @@ namespace
 	// El isleri: ekmekte sirasiz alma/kacirma, corbada dokme ya da kasigi iki kez dusurme.
 	const FName Rule_OutOfTurn(TEXT("OutOfTurn"));
 	const FName Rule_Spill(TEXT("SpilledSoup"));
+
+	// Kisa govde + bas donusu hedefe (PlayGlance): "herkes ona doner" anlarinda ve soguk isaretlerde.
+	void GlanceToward(ASofraGuest* Guest, const AActor* Target)
+	{
+		if (!Guest || !Target) { return; }
+		const FVector To = Target->GetActorLocation() - Guest->GetActorLocation();
+		Guest->PlayGlance(FVector::DotProduct(To, Guest->GetActorRightVector()) > 0.f);
+	}
 	const FName Rule_MovedWhileMasked(TEXT("MovedWhileMasked"));
 
 	FName ServiceTag(ESofraService Service)
@@ -1626,7 +1634,7 @@ void ASofraDirector::LiarCaught()
 	ASofraGuest* Elder = FindElder();
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); GlanceToward(Guest, Offender); }
 	}
 	Offender->SetFrozen(true);
 	if (Elder) { Elder->SetHandWorld(false, Offender->GetActorLocation() + FVector(0.f, 0.f, 110.f), 9.f); }
@@ -2086,7 +2094,7 @@ void ASofraDirector::SoupDemoCaught()
 	// Herkes (yasli dahil) ona doner; o kasik agzinda donup kalir. Yasli eliyle onu gosterir.
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); GlanceToward(Guest, Offender); }
 	}
 	Offender->SetFrozen(true);
 	if (ASofraGuest* Elder = FindElder())
@@ -2200,7 +2208,7 @@ void ASofraDirector::HandDemoCaught()
 	ASofraGuest* Elder = FindElder();
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); }
+		if (Guest && Guest != Offender) { Guest->SetWatchTarget(Offender, 16.f); GlanceToward(Guest, Offender); }
 	}
 	if (Elder) { Elder->SetHandWorld(false, Offender->GetActorLocation() + FVector(0.f, 0.f, 110.f), 9.f); }
 	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.55f); }
@@ -2893,15 +2901,21 @@ void ASofraDirector::StageDemo(ASofraGuest* Guest, int32 Side)
 	const FVector MaskAt = Head + Right * Side * 28.f + Fwd * 4.f + FVector(0.f, 0.f, 6.f);
 	const float Floor = Masked->GetActorLocation().Z;
 	const float H = Masked->GetMaskHeight();
-	const float Up = FMath::Clamp(static_cast<float>(MaskAt.Z - Floor) / H, 0.85f, 1.f);
-	const float Lean = FMath::RadiansToDegrees(FMath::Acos(Up));
-	// Govde misafirin yuzune doner (kukuleta maskeyi ortmesin: maske yandan gorunur).
-	const float Yaw = Fwd.Rotation().Yaw - Side * 35.f;
-	const FVector Dir = FRotator(0.f, Yaw, 0.f).Vector();
-	const float Reach = H * FMath::Sin(FMath::DegreesToRadians(Lean)) + 14.f;
+	// Omurgadan ~30 derece one, misafire dogru 15 derece yana (iskelet yoksa ayni aci butun govdeden).
+	const float Lean = 30.f;
+	const float Pivot = Masked->HasSkeletalBody() ? 95.f : 0.f; // bel yuksekligi
+	// Govde misafirin basi ile oyuncunun arasina doner: misafirin yuzune egilir ama maske oyuncudan
+	// en kotu yandan (profil) gorunur, kukuleta sirtini donmez.
+	FVector ToHead = Head - MaskAt; ToHead.Z = 0.f;
+	FVector ToCam = FVector::ForwardVector;
+	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0)) { ToCam = Camera->GetCameraLocation() - MaskAt; ToCam.Z = 0.f; }
+	FVector Dir = ToHead.GetSafeNormal() + ToCam.GetSafeNormal();
+	Dir = Dir.IsNearlyZero() ? ToHead.GetSafeNormal() : Dir.GetSafeNormal();
+	const float Yaw = Dir.Rotation().Yaw;
+	const float Reach = (H - Pivot) * FMath::Sin(FMath::DegreesToRadians(Lean)) + 14.f;
 	FVector Feet = MaskAt - Dir * Reach;
 	Feet.Z = Floor;
-	Masked->StageAt(Feet, Yaw, Lean);
+	Masked->StageAt(Feet, Yaw, Lean, -Side * 15.f);
 	UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi: Maskeli %s tarafa, egim %.0f derece."), Side < 0 ? TEXT("sol") : TEXT("sag"), Lean);
 }
 
@@ -4687,7 +4701,7 @@ void ASofraDirector::TickWave(float DeltaSeconds, bool bClick, bool bLeft)
 			Guest->RestartEat(FMath::Max(WaveStep * 1.6f, 0.6f));
 			if (BiteSound) { UGameplayStatics::PlaySound2D(this, BiteSound, 0.12f, 1.2f + 0.03f * J); }
 			// Soguk isaret: siradan onceki komsu aldiginda oyuncuya doner (simdi sen).
-			if (J == WavePlayerJ - 1) { Guest->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 8.f, 0.f); }
+			if (J == WavePlayerJ - 1) { Guest->SetWatchTarget(UGameplayStatics::GetPlayerPawn(this, 0), 8.f, 0.f); GlanceToward(Guest, UGameplayStatics::GetPlayerPawn(this, 0)); }
 		}
 		if (J >= 2 && WaveOrder[J - 2].IsValid()) { WaveOrder[J - 2]->SetEating(false); }
 		if (J == WavePlayerJ + 1 && WavePlayerJ >= 1 && WaveOrder[WavePlayerJ - 1].IsValid()) { WaveOrder[WavePlayerJ - 1]->SetWatchTarget(nullptr); }
@@ -4751,7 +4765,7 @@ void ASofraDirector::WaveBreaker()
 	Breaker->RestartEat(1.1f);
 	for (ASofraGuest* Guest : Guests)
 	{
-		if (Guest && Guest != Breaker) { Guest->SetEating(false); Guest->SetWatchTarget(Breaker, 7.f); }
+		if (Guest && Guest != Breaker) { Guest->SetEating(false); Guest->SetWatchTarget(Breaker, 7.f); GlanceToward(Guest, Breaker); }
 	}
 	// Yanindaki durter: yanlis yapildi.
 	const int32 Index = Seating.IndexOfByKey(Breaker);

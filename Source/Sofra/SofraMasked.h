@@ -146,8 +146,8 @@ public:
 
 	/** Gosteri: govdesiyle verilen ayak noktasina yurur, Yaw'a doner ve oraya varinca Lean derece one egilir.
 	 *  Yol beklemede kalir; EndStage sonrasi dogrulur ve yoluna kaldigi yerden doner.
-	 *  (Simdilik butun aktor dondurulur; omurga egimi SetBodyLean gelince ona baglanir.) */
-	void StageAt(const FVector& Feet, float Yaw, float Lean);
+	 *  Iskelet varsa egilme omurgadan (SetBodyLean, Side derece yana); yoksa butun aktor dondurulur. */
+	void StageAt(const FVector& Feet, float Yaw, float Lean, float Side = 0.f);
 	void EndStage() { bStaged = false; }
 	bool IsStaged() const { return bStaged || StageLeanNow > 0.5f; }
 	/** Egilmesini tamamladi mi (gosteri buna gore zamanlanir). */
@@ -225,6 +225,10 @@ private:
 	FVector StageFeet = FVector::ZeroVector;
 	float StageYaw = 0.f;
 	float StageLean = 0.f;
+	float StageSide = 0.f;
+	float StageLeanSent = -1.f;
+	/** Oyuncunun omzuna uzanirken omurga egimi (derece). */
+	float ReachLeanDeg = 28.f;
 	float StageLeanNow = 0.f;
 	mutable float UprightMaskHeight = 180.f;
 
