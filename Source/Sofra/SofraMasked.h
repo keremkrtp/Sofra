@@ -141,6 +141,8 @@ private:
 	/** Maskenin kafa kemigine gore yeri (dinlenme pozunda olculur); her karede kafayi izler. */
 	FTransform MaskFromHead = FTransform::Identity;
 	bool bMaskFollowsHead = false;
+	/** Uzanirken sag dirsegin yeri (bilesen uzayi): ust kol iskeletten buraya, uzun on kol buradan masaya. */
+	FVector ReachElbow = FVector::ZeroVector;
 
 	TArray<FVector> WorldPath;
 	/** Yolun ve hizin ilk hali: her servis basinda buna donulur. */

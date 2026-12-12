@@ -376,14 +376,26 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 	{
 		Hand->SetWorldLocationAndRotation(At, FRotator(0.f, Flat.Rotation().Yaw, 0.f));
 	}
+	// Iskelette kol dirsekten kirilir: ust kol omuzdan disa ve yukari kalkar, uzun on kol dirsekten masaya iner.
+	FVector ArmStart = Shoulder;
+	if (Skeleton.IsValid())
+	{
+		const float Upper = Skeleton.Find(TEXT("RightArm"))->Length;
+		const float Blend = FMath::SmoothStep(0.f, 1.f, ReachAlpha);
+		const FVector ToTarget = (ArmEnd - Shoulder).GetSafeNormal();
+		const FVector Raised = (ToTarget + GetActorRightVector() * 0.7f + FVector(0.f, 0.f, 0.55f)).GetSafeNormal();
+		const FVector ElbowDir = FMath::Lerp(FVector(0.f, 0.f, -1.f), Raised, Blend).GetSafeNormal();
+		ArmStart = Shoulder + ElbowDir * Upper;
+		ReachElbow = Skel->GetComponentTransform().InverseTransformPosition(ArmStart);
+	}
 	if (bSleeveModel)
 	{
-		Arm->SetWorldTransform(SofraLimbs::SleeveTransform(Shoulder, ArmEnd, 12.f));
+		Arm->SetWorldTransform(SofraLimbs::SleeveTransform(ArmStart, ArmEnd, 12.f));
 	}
 	else
 	{
-		const FVector Delta = ArmEnd - Shoulder;
-		Arm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+		const FVector Delta = ArmEnd - ArmStart;
+		Arm->SetWorldLocationAndRotation(ArmStart + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
 		Arm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
 	}
 }
@@ -473,8 +485,14 @@ void ASofraMasked::TickSkeleton(float DeltaSeconds)
 		Mask->SetRelativeTransform(MaskFromHead * S.Transform(TEXT("Head")));
 	}
 
-	// Uzun el masaya uzanirken iskeletin sag kolu omuzda toplanir (iki sag kol gorunmesin).
-	S.SetScale(TEXT("RightArm"), ReachAlpha > 0.01f ? 0.02f : 1.f);
+	// Uzun el masaya uzanirken iskeletin sag ust kolu dirsege uzanir, on kol ve el dirsekte toplanir
+	// (uzun on kol ve soluk el oradan devam eder; iki sag el gorunmesin).
+	const bool bReaching = ReachAlpha > 0.01f && !IsHidden();
+	if (bReaching)
+	{
+		S.Aim(TEXT("RightArm"), ReachElbow - S.Location(TEXT("RightArm")), -FVector::ForwardVector, -FVector::ForwardVector);
+	}
+	S.SetScale(TEXT("RightForeArm"), bReaching ? 0.02f : 1.f);
 }
 
 void ASofraMasked::SetHalted(bool bInHalted)

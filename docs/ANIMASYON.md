@@ -26,7 +26,8 @@ Anim Blueprint ve Mixamo klipleri gerekmedi.
   - Yürürken adım atar: uyluk ±24°, öne salınan bacakta diz bükülür, kalça her adımda iner, kalça ve omuzlar ters döner.
   - Kollar yanda asılı, adımların tersine sallanır; gövde hafif kambur, nefes alır.
   - Kafa oyuncuyu yavaşça izler (boyun yarısını alır); maske kafa kemiğine bağlı.
-  - Uzun soluk el masaya uzanırken iskeletin sağ omzundan çıkar, iskeletin kendi sağ kolu omuzda toplanır.
+  - Uzun soluk el masaya uzanırken kol dirsekten kırılır: iskeletin sağ üst kolu omuzdan dışa ve yukarı kalkar,
+    uzun ön kol dirsekten masaya iner (iskeletin kendi ön kolu ve eli dirsekte toplanır).
   - Test: `Scripts\run_shot_test.bat -SofraShotMasked` (`Saved/Shots/0_maskeli_*.png`).
 
 ## Kodun bugün yaptığı
