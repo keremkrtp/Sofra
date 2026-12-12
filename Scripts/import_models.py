@@ -34,6 +34,11 @@ MODELS = [
     ("Characters", "Maske_Yasli", 8000, 0.0, 0.6),
     ("Characters", "Misafir_Govde", 12000, 0.0, 0.85),
     ("Characters", "Maskeli_Govde", 16000, 0.0, 0.85),
+    # Eller ve kaftan kollari: kuresel el ve silindir kol yerine (oyuncu ve misafirler).
+    ("Characters", "El_Sag", 3000, 0.0, 0.6),
+    ("Characters", "El_Sol", 3000, 0.0, 0.6),
+    ("Characters", "Kol_Koyu", 1500, 0.0, 0.9),
+    ("Characters", "Kol_Kirmizi", 1500, 0.0, 0.9),
 ]
 
 

@@ -34,6 +34,10 @@ Tripo dışa aktarmada modeller yaklaşık 1 birim boyunda gelir, gerçek ölç�
 | Çan | Props/Can | 18 cm yükseklik | 10k |
 | Kilim (duvar) | Props/Kilim | 160 cm yükseklik | 10k |
 | Sini (duvar) | Props/Sini | Ø60 cm | 10k |
+| Sağ el | Characters/El_Sag | 19 cm uzunluk | 6k |
+| Sol el | Characters/El_Sol | 19 cm uzunluk | 6k |
+| Kaftan kolu, koyu | Characters/Kol_Koyu | 30 cm boy, ağız Ø11 cm | 3k |
+| Kaftan kolu, kırmızı | Characters/Kol_Kirmizi | 30 cm boy, ağız Ø11 cm | 3k |
 
 ## Notlar
 
@@ -41,3 +45,14 @@ Tripo dışa aktarmada modeller yaklaşık 1 birim boyunda gelir, gerçek ölç�
 - Figürlerin yüzünde sakal var. Yarım maske takılınca sadece alt kısmı görünür.
 - Maskeli, misafirle aynı kalıpta; koyu cübbesiyle ayrılıyor. Ayakta yürüyecek.
 - Rig için figürler A pozunda, kollar gövdeden ayrık (Mixamo otomatik rig için uygun).
+
+## Eller ve kollar (koda bağlanacak)
+
+Şu an kodda eller basık küre, kollar esneyen silindir. Bu dört model onların yerine geçmek için:
+
+- **El_Sag / El_Sol:** Avuç aşağı, parmaklar bitişik ve hafif kıvrık, bilekte düz kesik. Oyuncunun `HandMesh` / `LeftHandMesh` küreleri ve misafirlerin `HandRight` / `HandLeft` küreleri yerine.
+- **Kol_Koyu:** Koyu kaftan kolu. Oyuncunun `ArmMesh` / `LeftArmMesh` silindirleri (şu an koyu kumaş rengi) ve Maskeli için.
+- **Kol_Kirmizi:** Kırmızı kaftan kolu. Misafirler ve yaşlı için `ArmLeft` / `ArmRight` silindirleri yerine.
+- Kollar dik duran, iki ucu açık bir tüp; manşet (sırma şeritli geniş uç) altta. Silindir gibi boyuna esnetilebilir; manşet ele bakacak şekilde çevrilmeli.
+- Ellerin parmak yönü Tripo'dan geldiği gibi; içe aktarınca `IMPORT_ROTATION` ile ya da kodda döndürülmesi gerekebilir.
+- Bu modeller tek tek dışa aktarıldığı için dokular `<Ad>_basecolor.jpg` ve `<Ad>_normal.jpg` adıyla geliyor. `make_model_textures.py` bu adları da tanıyacak şekilde güncellendi; `import_models.py` listesine eklendiler.

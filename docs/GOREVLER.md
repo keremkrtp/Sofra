@@ -57,20 +57,21 @@ Kafa dönmesi kodla yapılır, animasyonu gerekmez.
 
 Öncelik sırasıyla:
 
-- [ ] Cübbeli, maskeli misafir figürü (tek model, 6-7 kez kopyalanacak)
-- [ ] Masa
-- [ ] Sandalye
-- [ ] Tabak
-- [ ] Ekmek
-- [ ] Mum ve şamdan
-- [ ] Çan
-- [ ] Çorba kasesi ve kaşık
-- [ ] Kadeh
-- [ ] Tuzluk
-- [ ] Maskeli (misafirden farklı maske, ayakta)
-- [ ] Yaşlı için ayırt edici bir parça (farklı maske ya da başlık)
-- [ ] Kapı
-- [ ] Duvar süsleri (zaman kalırsa)
+- [x] Cübbeli, maskeli misafir figürü (tek model, 6-7 kez kopyalanacak)
+- [x] Masa
+- [x] Sandalye
+- [x] Tabak
+- [x] Ekmek
+- [x] Mum ve şamdan
+- [x] Çan
+- [x] Çorba kasesi ve kaşık
+- [x] Kadeh
+- [x] Tuzluk
+- [x] Maskeli (misafirden farklı maske, ayakta)
+- [x] Yaşlı için ayırt edici bir parça (farklı maske ya da başlık)
+- [x] Kapı
+- [x] Duvar süsleri (zaman kalırsa)
+- [x] Eller (sağ, sol) ve kaftan kolları (kırmızı, koyu): küre el ve silindir kol yerine. Koda bağlanması Kerem'de, bkz. `docs/MODELLER.md`
 
 Teslim kuralları:
 
