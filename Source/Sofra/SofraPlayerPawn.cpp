@@ -821,10 +821,12 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	const FTransform Body = GetActorTransform();
 	const FVector RestRight = Body.TransformPosition(HandRest);
 	const FVector RestLeft = Body.TransformPosition(FVector(HandRest.X, -HandRest.Y, HandRest.Z));
+	TickHandGestures(DeltaSeconds);
 	// Hangi el is goruyor: tutan, lokma alan ya da uzanan el. Digeri masada bekler.
 	bool bUseLeft = HeldActor.IsValid() ? bHeldLeft : (bBiteHand ? bBiteLeft : (ReachLeft > 0.f && bReachLeftHand));
 	FVector Want = bUseLeft ? RestLeft : RestRight;
 	float Speed = 9.f;
+	const bool bTaskActive = bVisualPreview || HeldActor.IsValid() || bBiteHand || ReachLeft > 0.f;
 
 	if (bVisualPreview)
 	{
@@ -887,8 +889,129 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 			}
 		}
 	}
-	HandLocation = FMath::VInterpTo(HandLocation, bUseLeft ? RestRight : Want, DeltaSeconds, bUseLeft ? 9.f : Speed);
-	LeftHandLocation = FMath::VInterpTo(LeftHandLocation, bUseLeft ? Want : RestLeft, DeltaSeconds, bUseLeft ? Speed : 9.f);
+	FVector WantRight = bUseLeft ? RestRight : Want;
+	FVector WantLeft = bUseLeft ? Want : RestLeft;
+	float SpeedRight = bUseLeft ? 9.f : Speed;
+	float SpeedLeft = bUseLeft ? Speed : 9.f;
+	float GestureOrientAlpha[2] = { 0.f, 0.f };
+	FVector GestureFwd[2] = { Body.GetUnitAxis(EAxis::X), Body.GetUnitAxis(EAxis::X) };
+	FVector GestureUp[2] = { FVector::UpVector, FVector::UpVector };
+	bool bGestureSuppressSway[2] = { false, false };
+
+	if (!bTaskActive)
+	{
+		const FVector BodyFwd = Body.GetUnitAxis(EAxis::X);
+		const FVector BodyRight = Body.GetUnitAxis(EAxis::Y);
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const bool bLeftSide = Side == 1;
+			const float SideSign = bLeftSide ? -1.f : 1.f;
+			FVector& SideWant = bLeftSide ? WantLeft : WantRight;
+			float& SideSpeed = bLeftSide ? SpeedLeft : SpeedRight;
+
+			if (HandGestureAlpha > 0.001f && HandGesture != ESofraGesture::None && HandGesture != ESofraGesture::Bow)
+			{
+				const bool bRaiseThis = (HandGesture == ESofraGesture::RaiseLeft && bLeftSide)
+					|| (HandGesture == ESofraGesture::RaiseRight && !bLeftSide);
+				if (bRaiseThis)
+				{
+					// El kadrajin kendi yaninda yukari kalkar, avuc ileri (yasliya) bakar; ortayi kapatmaz.
+					const FVector RaiseWorld = Body.TransformPosition(FVector(46.f, SideSign * 23.f, -9.f));
+					SideWant = FMath::Lerp(SideWant, RaiseWorld, HandGestureAlpha);
+					SideSpeed = 28.f;
+					bGestureSuppressSway[Side] = true;
+					GestureOrientAlpha[Side] = HandGestureAlpha;
+					GestureFwd[Side] = (BodyFwd * 0.14f + FVector::UpVector * 0.99f).GetSafeNormal();
+					FVector UpVec = (-BodyFwd * 0.92f + BodyRight * (SideSign * 0.36f));
+					GestureUp[Side] = (UpVec - GestureFwd[Side] * FVector::DotProduct(UpVec, GestureFwd[Side])).GetSafeNormal();
+				}
+				else if (HandGesture == ESofraGesture::BothOnTable)
+				{
+					// Iki el tabagin iki yaninda ileri kayar, avuclar masaya duz basar.
+					const FVector FlatWorld = Body.TransformPosition(FVector(69.f, SideSign * 21.5f, -43.5f));
+					SideWant = FMath::Lerp(SideWant, FlatWorld, HandGestureAlpha);
+					SideSpeed = 28.f;
+					bGestureSuppressSway[Side] = true;
+					GestureOrientAlpha[Side] = HandGestureAlpha;
+					GestureFwd[Side] = (BodyFwd * 0.98f - BodyRight * (SideSign * 0.08f) - FVector::UpVector * 0.06f).GetSafeNormal();
+					GestureUp[Side] = (FVector::UpVector - GestureFwd[Side] * FVector::DotProduct(FVector::UpVector, GestureFwd[Side])).GetSafeNormal();
+				}
+			}
+			else if (HandTap[Side].bActive)
+			{
+				// Masa kenari parmak vurusu: kamera sabit, yalniz el kalkar, vurur ve kucuk bir sekme yapar.
+				const FHandTapState& Tap = HandTap[Side];
+				const float T = Tap.Elapsed;
+				bGestureSuppressSway[Side] = true;
+				SideSpeed = 54.f;
+				if (Tap.bStrong)
+				{
+					float LiftCm = 0.f;
+					float FwdX = 52.f;
+					float PitchZ = -0.10f;
+					if (T < 0.14f)
+					{
+						const float U = FMath::SmoothStep(0.f, 1.f, T / 0.14f);
+						LiftCm = 21.0f * U;
+						FwdX = FMath::Lerp(48.f, 52.f, U);
+						PitchZ = FMath::Lerp(-0.15f, 0.36f, U);
+					}
+					else if (T < 0.20f)
+					{
+						const float U = (T - 0.14f) / 0.06f;
+						LiftCm = 21.0f * (1.f - U * U);
+						FwdX = FMath::Lerp(52.f, 56.f, U);
+						PitchZ = FMath::Lerp(0.36f, -0.05f, U);
+					}
+					else
+					{
+						const float U = FMath::Clamp((T - 0.20f) / 0.14f, 0.f, 1.f);
+						LiftCm = 3.8f * FMath::Sin(PI * U) * (1.f - 0.35f * U);
+						FwdX = FMath::Lerp(56.f, HandRest.X, U);
+						PitchZ = FMath::Lerp(-0.05f, -0.18f, U);
+					}
+					SideWant = Body.TransformPosition(FVector(FwdX, SideSign * 23.5f, -44.2f + LiftCm));
+					GestureOrientAlpha[Side] = 1.f;
+					GestureFwd[Side] = (BodyFwd * 0.94f - BodyRight * (SideSign * 0.06f) + FVector::UpVector * PitchZ).GetSafeNormal();
+					GestureUp[Side] = (FVector::UpVector - GestureFwd[Side] * FVector::DotProduct(FVector::UpVector, GestureFwd[Side])).GetSafeNormal();
+				}
+				else
+				{
+					float LiftCm = 0.f;
+					float FwdX = 50.f;
+					float PitchZ = -0.26f;
+					if (T < 0.09f)
+					{
+						const float U = FMath::SmoothStep(0.f, 1.f, T / 0.09f);
+						LiftCm = 8.5f * U;
+						FwdX = FMath::Lerp(46.f, 50.f, U);
+						PitchZ = FMath::Lerp(-0.20f, -0.34f, U);
+					}
+					else if (T < 0.15f)
+					{
+						const float U = (T - 0.09f) / 0.06f;
+						LiftCm = 8.5f * (1.f - U * U);
+						FwdX = FMath::Lerp(50.f, 52.f, U);
+						PitchZ = -0.34f;
+					}
+					else
+					{
+						const float U = FMath::Clamp((T - 0.15f) / 0.09f, 0.f, 1.f);
+						LiftCm = 2.2f * FMath::Sin(PI * U);
+						FwdX = FMath::Lerp(52.f, HandRest.X, U);
+						PitchZ = FMath::Lerp(-0.32f, -0.20f, U);
+					}
+					SideWant = Body.TransformPosition(FVector(FwdX, SideSign * 25.5f, -44.0f + LiftCm));
+					GestureOrientAlpha[Side] = 1.f;
+					GestureFwd[Side] = (BodyFwd * 0.94f - BodyRight * (SideSign * 0.06f) + FVector::UpVector * PitchZ).GetSafeNormal();
+					GestureUp[Side] = (FVector::UpVector - GestureFwd[Side] * FVector::DotProduct(FVector::UpVector, GestureFwd[Side])).GetSafeNormal();
+				}
+			}
+		}
+	}
+
+	HandLocation = FMath::VInterpTo(HandLocation, WantRight, DeltaSeconds, SpeedRight);
+	LeftHandLocation = FMath::VInterpTo(LeftHandLocation, WantLeft, DeltaSeconds, SpeedLeft);
 	UpdateHandFillLight(DeltaSeconds, static_cast<float>(HandLocation.Z - RestRight.Z), static_cast<float>(LeftHandLocation.Z - RestLeft.Z));
 	const FVector ActiveHand = bUseLeft ? LeftHandLocation : HandLocation;
 
@@ -909,7 +1032,7 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 		if (bHandModels)
 		{
 			// Gercek el: bekleyen el masada nefesle hafifce inip kalkar; iki el ayni anda degil.
-			if (!bMoving)
+			if (!bMoving && !bGestureSuppressSway[Side])
 			{
 				At.Z += 0.45f * FMath::Sin(Time * 1.6f + Side * 1.9f);
 				At.X += 0.25f * FMath::Sin(Time * 0.9f + Side * 2.7f);
@@ -927,7 +1050,14 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 			const float WantRoll = bMoving ? (HeldActor.IsValid() ? 72.f : (bBiteHand ? 50.f : 38.f)) : 20.f;
 			HandRoll[Side] = FMath::FInterpTo(HandRoll[Side], WantRoll, DeltaSeconds, 7.f);
 			const bool bRightHand = !bLeftSide;
-			const FTransform HandXf = SofraLimbs::HandTransform(bRightHand, At, Forward, SofraLimbs::HandUp(bRightHand, Forward, HandRoll[Side]), 19.f);
+			FVector HandUpVec = SofraLimbs::HandUp(bRightHand, Forward, HandRoll[Side]);
+			if (GestureOrientAlpha[Side] > 0.001f)
+			{
+				Forward = FMath::Lerp(Forward, GestureFwd[Side], GestureOrientAlpha[Side]).GetSafeNormal();
+				HandUpVec = FMath::Lerp(HandUpVec, GestureUp[Side], GestureOrientAlpha[Side]);
+				HandUpVec = (HandUpVec - Forward * FVector::DotProduct(HandUpVec, Forward)).GetSafeNormal();
+			}
+			const FTransform HandXf = SofraLimbs::HandTransform(bRightHand, At, Forward, HandUpVec, 19.f);
 			SideHand->SetWorldTransform(HandXf);
 			if (bUseLeft == bLeftSide)
 			{
@@ -1738,4 +1868,133 @@ void ASofraPlayerPawn::ClearTakenCamera(const FTransform& Seat)
 	}
 	SetIntroHandsHidden(false);
 	SitAt(Seat);
+}
+
+void ASofraPlayerPawn::PlayHandGesture(ESofraGesture G, float HoldSeconds)
+{
+	if (G == ESofraGesture::None)
+	{
+		HandGesture = ESofraGesture::None;
+		HandGestureElapsed = 0.f;
+		HandGestureHold = 0.f;
+		HandGestureAlpha = 0.f;
+		return;
+	}
+	if (G == ESofraGesture::Bow)
+	{
+		// Oyuncu basini asagi bakarak eger; el hareketi yok.
+		return;
+	}
+	HandGesture = G;
+	HandGestureHold = FMath::Max(HoldSeconds, 0.f);
+	HandGestureElapsed = 0.f;
+	HandTap[0].bActive = false;
+	HandTap[1].bActive = false;
+}
+
+void ASofraPlayerPawn::PlayHandTap(bool bLeftHand, bool bStrong)
+{
+	const int32 Side = bLeftHand ? 1 : 0;
+	HandTap[Side].bActive = true;
+	HandTap[Side].bStrong = bStrong;
+	HandTap[Side].bHitTriggered = false;
+	HandTap[Side].Elapsed = 0.f;
+	HandTap[Side].Duration = bStrong ? 0.34f : 0.24f;
+}
+
+void ASofraPlayerPawn::TriggerPlayerTapCandleFlicker(bool bLeftHand)
+{
+	if (!GetWorld())
+	{
+		return;
+	}
+	const FVector HandWorld = bLeftHand ? LeftHandLocation : HandLocation;
+	ASofraCandle* Nearest = nullptr;
+	float BestDistSq = FMath::Square(150.f);
+	for (TActorIterator<ASofraCandle> It(GetWorld()); It; ++It)
+	{
+		ASofraCandle* Candle = *It;
+		if (!Candle || !Candle->IsLit()) { continue; }
+		const float DistSq = FVector::DistSquared2D(Candle->GetActorLocation(), HandWorld);
+		if (DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			Nearest = Candle;
+		}
+	}
+	if (Nearest)
+	{
+		if (ASofraCandle* Prev = PlayerTapCandle.Get(); Prev && Prev != Nearest)
+		{
+			Prev->SetDim(1.f);
+		}
+		Nearest->SetDim(0.75f);
+		PlayerTapCandle = Nearest;
+		PlayerTapCandleLeft = 0.20f;
+	}
+}
+
+void ASofraPlayerPawn::TickHandGestures(float DeltaSeconds)
+{
+	constexpr float InSeconds = 0.25f;
+	constexpr float OutSeconds = 0.30f;
+
+	if (HandGesture != ESofraGesture::None)
+	{
+		HandGestureElapsed += DeltaSeconds;
+		const float HoldEnd = InSeconds + HandGestureHold;
+		const float Total = HoldEnd + OutSeconds;
+		if (HandGestureElapsed < InSeconds)
+		{
+			HandGestureAlpha = FMath::SmoothStep(0.f, 1.f, HandGestureElapsed / InSeconds);
+		}
+		else if (HandGestureElapsed < HoldEnd)
+		{
+			HandGestureAlpha = 1.f;
+		}
+		else if (HandGestureElapsed < Total)
+		{
+			HandGestureAlpha = 1.f - FMath::SmoothStep(0.f, 1.f, (HandGestureElapsed - HoldEnd) / OutSeconds);
+		}
+		else
+		{
+			HandGesture = ESofraGesture::None;
+			HandGestureAlpha = 0.f;
+			HandGestureElapsed = 0.f;
+		}
+	}
+	else
+	{
+		HandGestureAlpha = 0.f;
+	}
+
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		FHandTapState& Tap = HandTap[Side];
+		if (!Tap.bActive) { continue; }
+		Tap.Elapsed += DeltaSeconds;
+		if (Tap.bStrong && !Tap.bHitTriggered && Tap.Elapsed >= 0.17f)
+		{
+			Tap.bHitTriggered = true;
+			TriggerPlayerTapCandleFlicker(Side == 1);
+		}
+		if (Tap.Elapsed >= Tap.Duration)
+		{
+			Tap.bActive = false;
+			Tap.Elapsed = 0.f;
+		}
+	}
+
+	if (PlayerTapCandleLeft > 0.f)
+	{
+		PlayerTapCandleLeft -= DeltaSeconds;
+		if (PlayerTapCandleLeft <= 0.f)
+		{
+			if (ASofraCandle* Candle = PlayerTapCandle.Get())
+			{
+				Candle->SetDim(1.f);
+			}
+			PlayerTapCandle.Reset();
+		}
+	}
 }

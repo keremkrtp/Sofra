@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
+#include "SofraGuest.h"
 #include "SofraPlayerPawn.generated.h"
 
 class UCameraComponent;
@@ -10,6 +11,7 @@ class UInputMappingContext;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
 class UStaticMeshComponent;
+class ASofraCandle;
 class ASofraInteractable;
 class ASofraDirector;
 struct FInputActionValue;
@@ -170,6 +172,14 @@ public:
 	void SetTakenCamera(const FVector& WorldPos, const FRotator& WorldRot, float FovDeg, bool bHideHands);
 	void ClearTakenCamera(const FTransform& Seat);
 	bool IsTakenCameraActive() const { return bTakenCamActive; }
+
+	/** Dua ritueli birinci sahis el jesti (~0.25 sn poz, HoldSeconds tutus, ~0.30 sn donus; Bow el oynatmaz). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void PlayHandGesture(ESofraGesture G, float HoldSeconds);
+
+	/** Ritim ritueli masa kenari parmak vurusu (kamerasiz kucuk el sekmesi). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void PlayHandTap(bool bLeftHand, bool bStrong);
 
 	/** Bakisi kisa bir irkilmeyle verilen yone cevir (oturus yonune gore yaw, pitch). Ihlalde bakanlari gorsun diye. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
@@ -409,4 +419,24 @@ private:
 	FVector TakenCamPos = FVector::ZeroVector;
 	FRotator TakenCamRot = FRotator::ZeroRotator;
 	float TakenCamFov = 85.f;
+
+	// Dua ve Ritim birinci sahis el jestleri ve masa vurusu (mevcut el gorevlerine dokunmaz).
+	struct FHandTapState
+	{
+		bool bActive = false;
+		bool bStrong = false;
+		bool bHitTriggered = false;
+		float Elapsed = 0.f;
+		float Duration = 0.24f;
+	};
+	void TickHandGestures(float DeltaSeconds);
+	void TriggerPlayerTapCandleFlicker(bool bLeftHand);
+
+	ESofraGesture HandGesture = ESofraGesture::None;
+	float HandGestureElapsed = 0.f;
+	float HandGestureHold = 0.f;
+	float HandGestureAlpha = 0.f;
+	FHandTapState HandTap[2]; // 0 sag, 1 sol
+	TWeakObjectPtr<ASofraCandle> PlayerTapCandle;
+	float PlayerTapCandleLeft = 0.f;
 };

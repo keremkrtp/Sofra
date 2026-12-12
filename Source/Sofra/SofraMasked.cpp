@@ -10,6 +10,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
+#include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -21,6 +22,9 @@ namespace
 	const float MaskedSleeveCuffUnits = 41.f;
 	const float MaskedUpperClipMin = 0.34f;
 	const float MaskedForearmClipMax = 0.58f;
+	const float BehindFadeSeconds = 0.60f;
+	const float BehindGestureInSeconds = 0.25f;
+	const float BehindGestureOutSeconds = 0.30f;
 
 	bool SetupMaskedClippedSleeve(UStaticMeshComponent* Comp, const FLinearColor& Tint, float FracMin, float FracMax, float& OutZMin, float& OutZSpan)
 	{
@@ -307,6 +311,39 @@ ASofraMasked::ASofraMasked()
 	PunishLight->SetSpecularScale(0.35f);
 	PunishLight->SetCastShadows(false);
 	PunishLight->SetVisibility(false);
+
+	// Yasli arkasinda belirdiginde maske ve yuksek kollari aydinlatan kucuk golgesiz dolgu isigi.
+	BehindLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BehindLight"));
+	BehindLight->SetupAttachment(Root);
+	BehindLight->SetRelativeLocation(FVector(54.f, 0.f, 186.f));
+	BehindLight->SetIntensityUnits(ELightUnits::Candelas);
+	BehindLight->SetIntensity(0.f);
+	BehindLight->SetAttenuationRadius(185.f);
+	BehindLight->SetSourceRadius(6.f);
+	BehindLight->SetLightColor(FLinearColor(1.0f, 0.89f, 0.74f));
+	BehindLight->SetSpecularScale(0.35f);
+	BehindLight->SetCastShadows(false);
+	BehindLight->SetVisibility(false);
+
+	// Yaslinin ustunde acilan uzun sol ve sag jest kollari (yalniz SetBehindElder/PlayGesture sirasinda gorunur).
+	auto MakeGesturePart = [this](const TCHAR* Name, UStaticMesh* MeshAsset)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(FName(Name));
+		Part->SetupAttachment(Root);
+		Part->SetStaticMesh(MeshAsset);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->SetVisibility(false);
+		return Part;
+	};
+	GestureHandL = MakeGesturePart(TEXT("GestureHandL"), SphereMesh.Object);
+	GestureHandR = MakeGesturePart(TEXT("GestureHandR"), SphereMesh.Object);
+	GestureArmL = MakeGesturePart(TEXT("GestureArmL"), CylinderMesh.Object);
+	GestureArmR = MakeGesturePart(TEXT("GestureArmR"), CylinderMesh.Object);
+	GestureForearmL = MakeGesturePart(TEXT("GestureForearmL"), CylinderMesh.Object);
+	GestureForearmR = MakeGesturePart(TEXT("GestureForearmR"), CylinderMesh.Object);
+	GestureElbowL = MakeGesturePart(TEXT("GestureElbowL"), SphereMesh.Object);
+	GestureElbowR = MakeGesturePart(TEXT("GestureElbowR"), SphereMesh.Object);
 }
 
 void ASofraMasked::OnConstruction(const FTransform& Transform)
@@ -522,6 +559,18 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 			}
 			PunishSleeveR->SetVisibility(false);
 		}
+		// Yaslinin ustundeki jest kollari: soluk kemik eller ve koyu kaftan yenleri.
+		const FLinearColor GestureHandTint(0.92f, 0.87f, 0.79f);
+		const FLinearColor GestureSleeveTint(0.14f, 0.14f, 0.17f);
+		if (GestureHandL) { SofraLimbs::SetupHand(GestureHandL, false, GestureHandTint, 0.08f); GestureHandL->SetVisibility(false); }
+		if (GestureHandR) { SofraLimbs::SetupHand(GestureHandR, true, GestureHandTint, 0.08f); GestureHandR->SetVisibility(false); }
+		float DummyMin = 0.f, DummySpan = 100.f;
+		if (GestureArmL) { SetupMaskedClippedSleeve(GestureArmL, GestureSleeveTint, MaskedUpperClipMin, 1.f, DummyMin, DummySpan); GestureArmL->SetVisibility(false); }
+		if (GestureArmR) { SetupMaskedClippedSleeve(GestureArmR, GestureSleeveTint, MaskedUpperClipMin, 1.f, DummyMin, DummySpan); GestureArmR->SetVisibility(false); }
+		if (GestureForearmL) { SetupMaskedClippedSleeve(GestureForearmL, GestureSleeveTint, 0.f, MaskedForearmClipMax, DummyMin, DummySpan); GestureForearmL->SetVisibility(false); }
+		if (GestureForearmR) { SetupMaskedClippedSleeve(GestureForearmR, GestureSleeveTint, 0.f, MaskedForearmClipMax, DummyMin, DummySpan); GestureForearmR->SetVisibility(false); }
+		if (GestureElbowL) { SofraGraybox::Paint(GestureElbowL, Cloak, 0.f, 0.96f); GestureElbowL->SetVisibility(false); }
+		if (GestureElbowR) { SofraGraybox::Paint(GestureElbowR, Cloak, 0.f, 0.96f); GestureElbowR->SetVisibility(false); }
 		// Goz delikleri: soguk, yakinlastikca parlayan isilti.
 		CloseEyeMat = SofraGraybox::Paint(CloseEyeL, FLinearColor(0.55f, 0.75f, 1.f), 0.f, 0.5f);
 		if (CloseEyeMat) { CloseEyeR->SetMaterial(0, CloseEyeMat); }
@@ -560,6 +609,7 @@ void ASofraMasked::EnsurePath()
 
 void ASofraMasked::BeginWalk()
 {
+	CancelBehindElderImmediate();
 	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
 	EndTakenOverlay();
 	EnsurePath();
@@ -583,6 +633,7 @@ void ASofraMasked::BeginWalk()
 
 void ASofraMasked::ResetWalk()
 {
+	CancelBehindElderImmediate();
 	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
 	EndTakenOverlay();
 	EnsurePath();
@@ -809,6 +860,7 @@ void ASofraMasked::SetEyeBodyPose(bool bActive, const FVector& FeetLocation, flo
 
 void ASofraMasked::StageAtReachForEyeTest()
 {
+	CancelBehindElderImmediate();
 	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
 	EndTakenOverlay();
 	EnsurePath();
@@ -870,9 +922,10 @@ void ASofraMasked::FaceCamera(float DeltaSeconds)
 void ASofraMasked::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickBehindElder(DeltaSeconds);
 	TickHand(DeltaSeconds);
 	TickBodyAnimation(DeltaSeconds);
-	if (bIntroControl)
+	if (bIntroControl || bBehindElderActive)
 	{
 		return;
 	}
@@ -1200,6 +1253,7 @@ bool ASofraMasked::ConsumeFootPlant()
 
 void ASofraMasked::SetIntroPose(const FVector& Feet, float Yaw, bool bMoving, float LeanFwd, float LeanSide)
 {
+	CancelBehindElderImmediate();
 	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
 	EndTakenOverlay();
 	EnsurePath();
@@ -1284,7 +1338,7 @@ void ASofraMasked::UpdateOverlayActorVisibility()
 			bOverlayHidBody = false;
 			SetMainHidden(false);
 		}
-		if (State != EState::Walking && !bIntroControl)
+		if (State != EState::Walking && !bIntroControl && !bBehindElderActive)
 		{
 			SetActorHiddenInGame(true);
 		}
@@ -1565,7 +1619,8 @@ void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 	{
 		AnimInst->SetBlendState(bMoving ? 1.f : 0.f, 1.f, WalkRate);
 		AnimInst->SetSpineLean(BodyLeanForward, BodyLeanSide, 10.f);
-		AnimInst->SetArmHide(true, HideReachArm);
+		AnimInst->SetArmHide(false, BehindHideArmL);
+		AnimInst->SetArmHide(true, FMath::Max(HideReachArm, BehindHideArmR));
 
 		// A_Masked_Walk ayak basma fazlari: sol 0.216 (kare ~10.5/44), sag 0.716 (kare ~32.5/44).
 		if (bMoving)
@@ -1608,8 +1663,12 @@ void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 	// Maske derin baslik icine gomulu olarak kafanin 3B donusunu (one/yana egilme dahil) izler.
 	if (Mask)
 	{
-		Mask->SetRelativeLocation(HeadPos + HeadDeltaQuat.RotateVector(MaskBaseOffset));
-		Mask->SetRelativeRotation((HeadDeltaQuat * MaskBaseRot).Rotator());
+		const FQuat ExtraBowQuat = (FMath::Abs(BehindMaskBowPitch) > 0.05f)
+			? FRotator(-BehindMaskBowPitch, 0.f, 0.f).Quaternion()
+			: FQuat::Identity;
+		const FQuat FinalHeadQuat = ExtraBowQuat * HeadDeltaQuat;
+		Mask->SetRelativeLocation(HeadPos + FinalHeadQuat.RotateVector(MaskBaseOffset));
+		Mask->SetRelativeRotation((FinalHeadQuat * MaskBaseRot).Rotator());
 	}
 	// Yuz isigi maskenin onunde sabit mesafede kalir: one egilince maske isigin icine girip beyaza patlamasin.
 	if (Glow)
@@ -1623,5 +1682,326 @@ void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 	if (EyeRight && EyeRight->IsVisible())
 	{
 		EyeRight->SetRelativeLocation(HeadPos + HeadDeltaQuat.RotateVector(MaskBaseOffset + FVector(2.5f, 5.5f, 5.f)));
+	}
+}
+
+void ASofraMasked::HideBehindGestureLimbs()
+{
+	for (UStaticMeshComponent* Comp : {
+		GestureHandL.Get(), GestureHandR.Get(),
+		GestureArmL.Get(), GestureArmR.Get(),
+		GestureForearmL.Get(), GestureForearmR.Get(),
+		GestureElbowL.Get(), GestureElbowR.Get() })
+	{
+		if (Comp) { Comp->SetVisibility(false); }
+	}
+	BehindHideArmL = 0.f;
+	BehindHideArmR = 0.f;
+	BehindMaskBowPitch = 0.f;
+}
+
+void ASofraMasked::CancelBehindElderImmediate()
+{
+	if (!bBehindElderActive && !bBehindElderTarget && BehindFadeAlpha <= 0.f)
+	{
+		return;
+	}
+	bBehindElderActive = false;
+	bBehindElderTarget = false;
+	BehindFadeAlpha = 0.f;
+	BehindGesture = ESofraGesture::None;
+	BehindGestureElapsed = 0.f;
+	BehindGestureHold = 0.f;
+	BehindGestureAlpha = 0.f;
+	HideBehindGestureLimbs();
+	if (BehindLight)
+	{
+		BehindLight->SetIntensity(0.f);
+		BehindLight->SetVisibility(false);
+	}
+	if (bSavedBehindMaskMat && Mask)
+	{
+		if (UMaterialInstanceDynamic* MaskMat = Cast<UMaterialInstanceDynamic>(Mask->GetMaterial(0)))
+		{
+			MaskMat->SetVectorParameterValue(TEXT("Tint"), SavedBehindMaskTint);
+			MaskMat->SetScalarParameterValue(TEXT("Emissive"), SavedBehindMaskEmissive);
+		}
+	}
+	SetBodyLean(0.f, 0.f);
+}
+
+void ASofraMasked::SetBehindElder(bool bShow, const AActor* Elder)
+{
+	bBehindElderTarget = bShow;
+	if (!bShow)
+	{
+		BehindGesture = ESofraGesture::None;
+		BehindGestureAlpha = 0.f;
+		return;
+	}
+
+	// Yasli verilmediyse sahnedeki bElder=true misafiri bul (yedek: (228,0,0), yaw 180).
+	const AActor* TargetElder = Elder;
+	if (!TargetElder && GetWorld())
+	{
+		for (TActorIterator<ASofraGuest> It(GetWorld()); It; ++It)
+		{
+			if (It->bElder)
+			{
+				TargetElder = *It;
+				break;
+			}
+		}
+	}
+	if (TargetElder)
+	{
+		BehindElderAnchor = TargetElder->GetActorLocation();
+		BehindElderYaw = TargetElder->GetActorRotation().Yaw;
+	}
+	else
+	{
+		BehindElderAnchor = FVector(228.f, 0.f, 0.f);
+		BehindElderYaw = 180.f;
+	}
+
+	if (!bSavedBehindMaskMat && Mask)
+	{
+		if (UMaterialInstanceDynamic* MaskMat = Cast<UMaterialInstanceDynamic>(Mask->GetMaterial(0)))
+		{
+			MaskMat->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Tint")), SavedBehindMaskTint);
+			MaskMat->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Emissive")), SavedBehindMaskEmissive);
+			bSavedBehindMaskMat = true;
+		}
+	}
+
+	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
+	EndTakenOverlay();
+	bBehindElderActive = true;
+	bIntroControl = false;
+	bIntroMoving = false;
+	bStaged = false;
+	bStageMoving = false;
+	bEyeBodyPose = false;
+	bAtReach = false;
+	GrabTarget.Reset();
+	State = EState::Idle;
+	SetActorHiddenInGame(false);
+	// Yasli arkasindayken yalniz sicak mum dolgu isigi calissin (mavi/soguk parlamasin).
+	SetLit(false);
+
+	const FVector ElderFwd = FRotator(0.f, BehindElderYaw, 0.f).Vector();
+	const float DistBack = FMath::Lerp(84.f, 48.f, FMath::SmoothStep(0.f, 1.f, BehindFadeAlpha));
+	SetActorLocationAndRotation(BehindElderAnchor - ElderFwd * DistBack, FRotator(0.f, BehindElderYaw, 0.f));
+}
+
+void ASofraMasked::PlayGesture(ESofraGesture G, float HoldSeconds)
+{
+	if (G == ESofraGesture::None)
+	{
+		BehindGesture = ESofraGesture::None;
+		BehindGestureElapsed = 0.f;
+		BehindGestureHold = 0.f;
+		BehindGestureAlpha = 0.f;
+		HideBehindGestureLimbs();
+		return;
+	}
+	if (!bBehindElderActive && !bBehindElderTarget)
+	{
+		SetBehindElder(true, nullptr);
+	}
+	BehindGesture = G;
+	BehindGestureHold = FMath::Max(HoldSeconds, 0.f);
+	BehindGestureElapsed = 0.f;
+}
+
+void ASofraMasked::TickBehindElder(float DeltaSeconds)
+{
+	if (!bBehindElderActive)
+	{
+		return;
+	}
+
+	const float FadeTarget = bBehindElderTarget ? 1.f : 0.f;
+	BehindFadeAlpha = FMath::FInterpConstantTo(BehindFadeAlpha, FadeTarget, DeltaSeconds, 1.f / BehindFadeSeconds);
+	const float SmoothFade = FMath::SmoothStep(0.f, 1.f, BehindFadeAlpha);
+
+	if (!bBehindElderTarget && BehindFadeAlpha <= 0.001f)
+	{
+		CancelBehindElderImmediate();
+		if (State != EState::Walking && !bIntroControl)
+		{
+			SetActorHiddenInGame(true);
+		}
+		return;
+	}
+
+	// Karanliktan sandalyenin hemen arkasina 0.6 sn icinde suzulur; kaybolurken geriye cekilir.
+	const FVector ElderFwd = FRotator(0.f, BehindElderYaw, 0.f).Vector();
+	const float DistBack = FMath::Lerp(84.f, 48.f, SmoothFade);
+	SetActorLocationAndRotation(BehindElderAnchor - ElderFwd * DistBack, FRotator(0.f, BehindElderYaw, 0.f));
+
+	// Soluk maske mum isigini yakalasin; karanliktan cikarken yavasca aydinlanir.
+	if (Mask)
+	{
+		if (UMaterialInstanceDynamic* MaskMat = Cast<UMaterialInstanceDynamic>(Mask->GetMaterial(0)))
+		{
+			const FLinearColor DarkMask(0.02f, 0.02f, 0.02f, 1.f);
+			const FLinearColor LitMask(1.08f, 1.00f, 0.88f, 1.f);
+			MaskMat->SetVectorParameterValue(TEXT("Tint"), FMath::Lerp(DarkMask, LitMask, SmoothFade));
+			MaskMat->SetScalarParameterValue(TEXT("Emissive"), FMath::Lerp(0.f, 0.11f, SmoothFade));
+		}
+	}
+	if (BehindLight)
+	{
+		BehindLight->SetRelativeLocation(FVector(56.f, 0.f, 186.f));
+		BehindLight->SetIntensity(3.4f * SmoothFade);
+		BehindLight->SetVisibility(SmoothFade > 0.01f);
+	}
+
+	// Jest zamanlayicisi (~0.25 sn acilma, Hold, ~0.30 sn kapanma).
+	if (BehindGesture != ESofraGesture::None)
+	{
+		BehindGestureElapsed += DeltaSeconds;
+		const float HoldEnd = BehindGestureInSeconds + BehindGestureHold;
+		const float Total = HoldEnd + BehindGestureOutSeconds;
+		if (BehindGestureElapsed < BehindGestureInSeconds)
+		{
+			BehindGestureAlpha = FMath::SmoothStep(0.f, 1.f, BehindGestureElapsed / BehindGestureInSeconds);
+		}
+		else if (BehindGestureElapsed < HoldEnd)
+		{
+			BehindGestureAlpha = 1.f;
+		}
+		else if (BehindGestureElapsed < Total)
+		{
+			BehindGestureAlpha = 1.f - FMath::SmoothStep(0.f, 1.f, (BehindGestureElapsed - HoldEnd) / BehindGestureOutSeconds);
+		}
+		else
+		{
+			BehindGesture = ESofraGesture::None;
+			BehindGestureAlpha = 0.f;
+			BehindGestureElapsed = 0.f;
+		}
+	}
+	else
+	{
+		BehindGestureAlpha = 0.f;
+	}
+
+	const float ActiveAlpha = BehindGestureAlpha * SmoothFade;
+
+	// Omurga ve maske egimi: normalde hafif one bakar (6 deg); Bow jestinde yaslinin sariginin ustune egilir.
+	const float BowAlpha = (BehindGesture == ESofraGesture::Bow) ? ActiveAlpha : 0.f;
+	SetBodyLean(6.f + 26.f * BowAlpha, 0.f);
+	BehindMaskBowPitch = 22.f * BowAlpha;
+
+	const bool bUseLeft = ActiveAlpha > 0.01f && (BehindGesture == ESofraGesture::RaiseLeft || BehindGesture == ESofraGesture::BothOnTable);
+	const bool bUseRight = ActiveAlpha > 0.01f && (BehindGesture == ESofraGesture::RaiseRight || BehindGesture == ESofraGesture::BothOnTable);
+	BehindHideArmL = bUseLeft ? 1.f : 0.f;
+	BehindHideArmR = bUseRight ? 1.f : 0.f;
+
+	UStaticMeshComponent* HandComps[2] = { GestureHandL, GestureHandR };
+	UStaticMeshComponent* ArmComps[2] = { GestureArmL, GestureArmR };
+	UStaticMeshComponent* ForearmComps[2] = { GestureForearmL, GestureForearmR };
+	UStaticMeshComponent* ElbowComps[2] = { GestureElbowL, GestureElbowR };
+	const bool bActiveSide[2] = { bUseLeft, bUseRight };
+
+	for (int32 SideIdx = 0; SideIdx < 2; ++SideIdx)
+	{
+		const bool bRight = (SideIdx == 1);
+		const float Side = bRight ? 1.f : -1.f;
+		const bool bShow = bActiveSide[SideIdx];
+		if (!bShow)
+		{
+			if (HandComps[SideIdx]) { HandComps[SideIdx]->SetVisibility(false); }
+			if (ArmComps[SideIdx]) { ArmComps[SideIdx]->SetVisibility(false); }
+			if (ForearmComps[SideIdx]) { ForearmComps[SideIdx]->SetVisibility(false); }
+			if (ElbowComps[SideIdx]) { ElbowComps[SideIdx]->SetVisibility(false); }
+			continue;
+		}
+
+		// Omuz noktasi aktor yerel uzayinda (iskeletin omuz hizasinda, pelerinin icinden cikar).
+		const FVector Shoulder(2.f, 21.f * Side, 160.f);
+		const FVector RestHand(12.f, 26.f * Side, 134.f);
+		FVector TargetHand = RestHand;
+		FVector HandFwd = FVector(0.14f, 0.20f * Side, 0.97f).GetSafeNormal();
+		FVector HandUp = FVector(-0.98f, -0.08f * Side, 0.14f);
+		FVector PoleHint(-0.20f, 0.72f * Side, -0.66f);
+
+		if (BehindGesture == ESofraGesture::BothOnTable)
+		{
+			// Iki uzun kol yaslinin ustunde ve iki yaninda genis acilir; avuclar asagi masaya bakar.
+			TargetHand = FVector(58.f, 52.f * Side, 160.f);
+			HandFwd = FVector(0.95f, -0.10f * Side, -0.26f).GetSafeNormal();
+			HandUp = FVector(0.26f, 0.f, 0.96f);
+			PoleHint = FVector(-0.15f, 0.80f * Side, 0.45f);
+		}
+		else
+		{
+			// RaiseLeft / RaiseRight: yaslinin sariginin belirgin sekilde ustunde ve yaninda, avuc ileri acik.
+			TargetHand = FVector(34.f, 54.f * Side, 204.f);
+		}
+
+		const FVector Palm = FMath::Lerp(RestHand, TargetHand, ActiveAlpha);
+		HandUp = (HandUp - HandFwd * FVector::DotProduct(HandUp, HandFwd)).GetSafeNormal();
+
+		FVector WristAt = Palm;
+		if (HandComps[SideIdx])
+		{
+			const FTransform HandXf = SofraLimbs::HandTransform(bRight, Palm, HandFwd, HandUp, 24.f);
+			HandComps[SideIdx]->SetRelativeTransform(HandXf);
+			HandComps[SideIdx]->SetVisibility(true);
+			if (UMaterialInstanceDynamic* HMat = Cast<UMaterialInstanceDynamic>(HandComps[SideIdx]->GetMaterial(0)))
+			{
+				HMat->SetScalarParameterValue(TEXT("Emissive"), 0.11f * SmoothFade);
+			}
+			WristAt = SofraLimbs::Wrist(bRight, HandXf) + HandFwd * 1.5f;
+		}
+
+		// Uzun kol icin iki kemikli IK (omuz -> dirsek -> bilek).
+		constexpr float UpperLen = 46.f;
+		constexpr float ForearmLen = 44.f;
+		constexpr float MaxLen = UpperLen + ForearmLen;
+		constexpr float MaxStretch = 1.08f;
+
+		const FVector Delta = WristAt - Shoulder;
+		const float Dist = FMath::Max(static_cast<float>(Delta.Size()), 1.f);
+		const FVector Dir = Delta / Dist;
+		const float RawScale = Dist > MaxLen * 0.985f ? Dist / (MaxLen * 0.985f) : 1.f;
+		const float FinalScale = (Dist > MaxLen * MaxStretch) ? (Dist / MaxLen) : FMath::Min(RawScale, MaxStretch);
+		const float L1 = UpperLen * FinalScale;
+		const float L2 = ForearmLen * FinalScale;
+		const float ClampedDist = FMath::Clamp(Dist, FMath::Abs(L1 - L2) + 0.5f, L1 + L2);
+		const float Along = (L1 * L1 + ClampedDist * ClampedDist - L2 * L2) / (2.f * ClampedDist);
+		const float Bend = FMath::Sqrt(FMath::Max(L1 * L1 - Along * Along, 0.f));
+
+		FVector PoleDir = PoleHint - Dir * FVector::DotProduct(PoleHint, Dir);
+		if (!PoleDir.Normalize())
+		{
+			PoleDir = FVector(0.f, Side, -1.f).GetSafeNormal();
+		}
+		const FVector ElbowAt = Shoulder + Dir * Along + PoleDir * Bend;
+		const FVector UpperDir = (ElbowAt - Shoulder).GetSafeNormal();
+		const FVector ForearmDir = (WristAt - ElbowAt).GetSafeNormal();
+		const FVector ShoulderStart = Shoulder - UpperDir * 4.5f;
+		const FVector UpperEnd = ElbowAt + UpperDir * 3.5f;
+		const FVector ForearmStart = ElbowAt - ForearmDir * 3.5f;
+
+		if (ArmComps[SideIdx])
+		{
+			ArmComps[SideIdx]->SetRelativeTransform(MaskedClippedSleeveTransform(ShoulderStart, UpperEnd, 15.5f, SleeveZMin, SleeveZSpan, MaskedUpperClipMin, 1.f));
+			ArmComps[SideIdx]->SetVisibility(true);
+		}
+		if (ForearmComps[SideIdx])
+		{
+			ForearmComps[SideIdx]->SetRelativeTransform(MaskedClippedSleeveTransform(WristAt, ForearmStart, 12.5f, SleeveZMin, SleeveZSpan, 0.f, MaskedForearmClipMax));
+			ForearmComps[SideIdx]->SetVisibility(true);
+		}
+		if (ElbowComps[SideIdx])
+		{
+			ElbowComps[SideIdx]->SetRelativeLocation(ElbowAt);
+			ElbowComps[SideIdx]->SetRelativeScale3D(FVector(0.088f));
+			ElbowComps[SideIdx]->SetVisibility(true);
+		}
 	}
 }

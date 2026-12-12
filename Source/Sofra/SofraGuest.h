@@ -7,6 +7,18 @@
 class UAnimSequence;
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
+class ASofraCandle;
+
+/** Masa ritueli jestleri (Dua ve Ritim): misafirler, yasli, Maskeli ve oyuncu elleri icin ortak. */
+UENUM(BlueprintType)
+enum class ESofraGesture : uint8
+{
+	None,
+	RaiseLeft,
+	RaiseRight,
+	BothOnTable,
+	Bow
+};
 
 /** Elin durabilecegi hazir yerler (misafire gore). */
 enum class ESofraHandPose : uint8
@@ -142,8 +154,21 @@ public:
 	/** Yeme dongusunu bastan baslat: el once tabaga, sonra agza gider. Period: bir lokmanin suresi (sn). */
 	void RestartEat(float Period);
 
-	/** Oldugu gibi don (yakalanan misafir): eller havada kalir. */
-	void SetFrozen(bool bInFrozen) { bFrozen = bInFrozen; }
+	/** Oldugu gibi don (yakalanan misafir yerken havada kalir; yemiyorsa heykel: bas egik, eller masada duz ve hareketsiz). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetFrozen(bool bInFrozen);
+
+	/** Dua ritueli jesti: ~0.25 sn poz alir, HoldSeconds tutar, ~0.30 sn icinde geri doner. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void PlayGesture(ESofraGesture G, float HoldSeconds);
+
+	/** Ritim ritueli masa vurusu: bLeftHand sol/sag el, bStrong guclu yuksek kalkis ve sert duz vurus. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void PlayTableTap(bool bLeftHand, bool bStrong);
+
+	/** Yasli sus isareti: sag kol yukari, acik avuc masaya donuk ("sus"). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetSilenceHand(bool bRaised);
 	/** Yeme eli: true ise sol elle yer (yalanci misafir, cift can sonrasi el degisimi). */
 	void SetEatLeft(bool bInLeft) { bEatLeft = bInLeft; }
 	bool IsEatLeft() const { return bEatLeft; }
@@ -291,4 +316,33 @@ private:
 	FVector HandBreadBaseLoc = FVector::ZeroVector;
 	FVector HandBreadBaseScale = FVector::OneVector;
 	TArray<TPair<TWeakObjectPtr<class UMaterialInstanceDynamic>, FLinearColor>> BreakerSavedTints;
+
+	// Dua ve Ritim ritueli jest, vurus, sus eli ve heykel donma durumu (mevcut davranisa ek).
+	struct FTableTapState
+	{
+		bool bActive = false;
+		bool bStrong = false;
+		bool bHitTriggered = false;
+		float Elapsed = 0.f;
+		float Duration = 0.26f;
+	};
+	void TickGestureTimers(float DeltaSeconds);
+	void TriggerTapCandleFlicker();
+
+	ESofraGesture ActiveGesture = ESofraGesture::None;
+	float GestureElapsed = 0.f;
+	float GestureHold = 0.f;
+	float GestureAlpha = 0.f;
+
+	bool bSilenceHand = false;
+	float SilenceAlpha = 0.f;
+
+	FTableTapState TableTap[2];
+	float TapBodyDip = 0.f;
+	TWeakObjectPtr<ASofraCandle> TapFlickerCandle;
+	float TapFlickerLeft = 0.f;
+
+	bool bFrozenStatue = false;
+	float FrozenSettleTime = 0.f;
+	float LastElderHandGlow[2] = { -1.f, -1.f };
 };
