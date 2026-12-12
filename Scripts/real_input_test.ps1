@@ -4,7 +4,7 @@
 # Bitince oyunu kapatir; zaman asiminda da sureci oldurur.
 param(
     [string]$Exe = "",
-    [int]$TimeoutSec = 150
+    [int]$TimeoutSec = 300
 )
 
 $ErrorActionPreference = "Stop"
@@ -71,6 +71,18 @@ public static class SofraInput {
         ShowWindow(h, 9);
         return SetForegroundWindow(h) && GetForegroundWindow() == h;
     }
+    // Arka plandaki betik SetForegroundWindow ile pencereyi one alamaz (Windows on plan kilidi).
+    // Kullanicinin yaptigi gibi pencerenin BASLIK CUBUGUNA gercek tik atilir (istemci alanina degil,
+    // oyun bu tiki gormez). Tik noktasinda en ustte oyun yoksa tik atilmaz.
+    public static bool ClickTitle(IntPtr h) {
+        RECT r; GetWindowRect(h, out r);
+        int x = r.Left + 160, y = r.Top + 14;
+        if (!PointHits(h, x, y)) { return false; }
+        SetCursorPos(x, y); System.Threading.Thread.Sleep(120);
+        Mouse(0x0002, 0, 0); System.Threading.Thread.Sleep(60); Mouse(0x0004, 0, 0);
+        System.Threading.Thread.Sleep(400);
+        return GetForegroundWindow() == h;
+    }
     // Verilen ekran noktasinda en ustteki pencerenin koku bu pencere mi (tik gercekten oyuna mi gidecek).
     public static bool PointHits(IntPtr h, int x, int y) {
         POINT p; p.X = x; p.Y = y; return GetAncestor(WindowFromPoint(p), 2) == h;
@@ -127,7 +139,8 @@ function Tap([int]$vk) {
     if (-not (Game-Front)) { Write-Output "  [atlandi] oyun onde degil: klavye tusu gonderilmedi"; return }
     [void][SofraInput]::Key($vk, $false); Start-Sleep -Milliseconds 90; [void][SofraInput]::Key($vk, $true)
 }
-function Move([int]$dx, [int]$dy) {
+# Ad 'Move' OLAMAZ: PowerShell'de takma ad (Move-Item) fonksiyondan once gelir.
+function MouseMove([int]$dx, [int]$dy) {
     if (-not (Game-Front)) { return }
     [void][SofraInput]::Mouse($MOVE, $dx, $dy)
 }
@@ -144,7 +157,30 @@ function Stop-Own { Own-Procs | ForEach-Object { try { Stop-Process -Id $_.Id -F
 
 Stop-Own
 if (Test-Path $log) { Remove-Item $log -Force -ErrorAction SilentlyContinue }
-$proc = Start-Process -FilePath $Exe -ArgumentList "-windowed -ResX=1280 -ResY=720 -WinX=80 -WinY=60 -nosound -SofraService=1 -SofraInputLog -FORCELOGFLUSH" -PassThru
+# Acilis karti ile baslar (-SofraService yok): ilk tik karti gecmeli.
+$proc = Start-Process -FilePath $Exe -ArgumentList "-windowed -ResX=1280 -ResY=720 -WinX=80 -WinY=60 -nosound -SofraInputLog -FORCELOGFLUSH" -PassThru
+function Last-Yaw {
+    $l = Read-Log | Where-Object { $_ -match 'GIRDI bakis: yaw' } | Select-Object -Last 1
+    if ($l -match 'yaw (-?[0-9.]+) pitch (-?[0-9.]+)') { return [double]$Matches[1] }
+    return [double]::NaN
+}
+# 200 sayimlik yatay fare hareketinin kac derece cevirdigi (gidip geri doner).
+function Measure-Yaw {
+    Start-Sleep -Milliseconds 700; $a = Last-Yaw
+    for ($i = 0; $i -lt 10; $i++) { MouseMove 20 0; Start-Sleep -Milliseconds 40 }
+    Start-Sleep -Milliseconds 800; $b = Last-Yaw
+    for ($i = 0; $i -lt 10; $i++) { MouseMove -20 0; Start-Sleep -Milliseconds 40 }
+    Start-Sleep -Milliseconds 300
+    return ($b - $a)
+}
+function Aim-Food([string]$id) {
+    for ($i = 0; $i -lt 70; $i++) {
+        $last = Read-Log | Where-Object { $_ -match 'GIRDI odak:' } | Select-Object -Last 1
+        if ($last -match ('GIRDI odak: ' + $id)) { return $true }
+        MouseMove 0 6; Start-Sleep -Milliseconds 110
+    }
+    return $false
+}
 try {
     # 1) Pencere ve ilk servis.
     $hwnd = [IntPtr]::Zero
@@ -155,13 +191,10 @@ try {
     }
     if ($hwnd -eq [IntPtr]::Zero) { throw "Oyun penceresi bulunamadi." }
     if (-not (Wait-Log 'Servis basladi: ekmek' 60)) { throw "Ekmek servisi baslamadi (log yok)." }
-    Start-Sleep -Milliseconds 1200
+    Start-Sleep -Milliseconds 1100
 
-    # 2) One al, ortaya bir kez tikla (odak / fare yakalama).
-    $fg = [SofraInput]::Foreground($hwnd)
-    Start-Sleep -Milliseconds 400
-    $isFg = ([SofraInput]::GetForegroundWindow() -eq $hwnd)
-    Note "pencere one alindi" $isFg ("SetForegroundWindow=" + $fg)
+    # 2) Pencere arkadayken (arka plandan baslatildi) istemci alaninin ortasina GERCEK ilk tik:
+    #    pencereyi one almali VE acilis kartini gecmeli (odak icin yutulmamali).
     $rc = New-Object SofraInput+RECT; [void][SofraInput]::GetClientRect($hwnd, [ref]$rc)
     $pt = New-Object SofraInput+POINT; $pt.X = [int]($rc.Right / 2); $pt.Y = [int]($rc.Bottom / 2)
     [void][SofraInput]::ClientToScreen($hwnd, [ref]$pt)
@@ -179,26 +212,33 @@ try {
         [void][SofraInput]::SetCursorPos($pt.X, $pt.Y)
         Start-Sleep -Milliseconds 200
         Fg "tik oncesi"
+        $wasFront = Game-Front
         $pressBefore = Count-Log 'GIRDI sol tus basildi'
-        Hold $LDOWN $LUP 80
-        Start-Sleep -Milliseconds 500
+        # Bu tik bilerek Game-Front denetimsiz: pencere arkadayken tiklamak olculen sey. PointHits yukarida dogrulandi.
+        [void][SofraInput]::Mouse($LDOWN, 0, 0); Start-Sleep -Milliseconds 80; [void][SofraInput]::Mouse($LUP, 0, 0)
+        Start-Sleep -Milliseconds 700
         Fg "ilk tik sonrasi"
-        Note "ilk tik oyuna ulasti (odak icin yutulmadi)" ((Count-Log 'GIRDI sol tus basildi') -gt $pressBefore)
+        Note "ilk tik pencereyi one aldi" ((-not $wasFront) -and (Game-Front)) ("tik oncesi onde=" + $wasFront)
+        Note "ilk tik oyuna ulasti: acilis karti gecildi" ((Count-Log 'Acilis karti tusla gecildi') -ge 1) ("sol tus logu=" + ((Count-Log 'GIRDI sol tus basildi') - $pressBefore))
+        if (-not (Game-Front)) { [void][SofraInput]::ClickTitle($hwnd) }
     }
+    Start-Sleep -Milliseconds 500
     Note "fare yakalandi" ((Count-Log 'GIRDI pencere: odak=1 fare yakalandi=1') -ge 1)
 
-    # 3) Goreli fare hareketiyle bakisi tabaga indir (odak ekmege gelene kadar).
-    $found = $false
+    # 3) Goreli fare hareketiyle bakisi tabaga indir (odak ekmege gelene kadar), sonra hassasiyet olc.
     if (Game-Front) {
-        for ($i = 0; $i -lt 60 -and -not $found; $i++) {
-            Move 0 12
-            Start-Sleep -Milliseconds 120
-            $last = Read-Log | Where-Object { $_ -match 'GIRDI odak:' } | Select-Object -Last 1
-            if ($last -match 'GIRDI odak: Bread') { $found = $true }
-        }
+        $found = Aim-Food 'Bread'
         $lastFocus = Read-Log | Where-Object { $_ -match 'GIRDI odak:|GIRDI bakis:' } | Select-Object -Last 1
-        Note "fare hareketi bakisi cevirdi, odak ekmekte" $found ("" + $lastFocus)
-    } else { Skip "fare hareketi bakisi cevirdi, odak ekmekte" "oyun onde degil, girdi gonderilmedi" }
+        Note "fare hareketi bakisi tabaga indirdi, odak ekmekte" $found ("" + $lastFocus)
+        $yaw1 = Measure-Yaw
+        Note "fare hassasiyeti makul (200 sayim = 10-40 derece)" (($yaw1 -ge 10) -and ($yaw1 -le 40)) ("200 sayim = " + $yaw1 + " derece")
+        # Misafire donme: saga ~45 derece (450 sayim) don, geri gel.
+        for ($i = 0; $i -lt 15; $i++) { MouseMove 30 -4; Start-Sleep -Milliseconds 40 }
+        Start-Sleep -Milliseconds 800; $turned = Last-Yaw
+        for ($i = 0; $i -lt 15; $i++) { MouseMove -30 4; Start-Sleep -Milliseconds 40 }
+        Note "misafire donme (saga ~45 derece)" ($turned -ge 30) ("yaw=" + $turned)
+        [void](Aim-Food 'Bread')
+    } else { Skip "fare hareketi bakisi tabaga indirdi, odak ekmekte" "oyun onde degil, girdi gonderilmedi" }
     Fg "fare hareketi sonrasi"
 
     if ($clickOk) {
@@ -221,6 +261,49 @@ try {
         Skip "sag tus sol eli oynatti" "engel: ekrani kaplayan baska pencere, tik atilmadi"
     }
 
+    # 5b) Duraklatma menusu: ESC acar, oyun durur, fare kamerayi cevirmez; S + D fare hizini artirir,
+    #     W + Enter DEVAM; hiz gercek bakisa yansimali. Sonunda hiz eski haline getirilir (A).
+    if (Game-Front) {
+        Tap 0x1B
+        Note "ESC menuyu acti" (Wait-Log 'Duraklat: acildi' 3)
+        Start-Sleep -Milliseconds 700
+        $lookBefore = Count-Log 'GIRDI bakis:'
+        for ($i = 0; $i -lt 10; $i++) { MouseMove 25 0; Start-Sleep -Milliseconds 40 }
+        Start-Sleep -Milliseconds 800
+        Note "duraklatilmisken fare kamerayi cevirmedi" ((Count-Log 'GIRDI bakis:') -eq $lookBefore) ("yeni bakis satiri=" + ((Count-Log 'GIRDI bakis:') - $lookBefore))
+        $speedBefore = Count-Log 'Ayar: fare hizi='
+        Tap 0x53; Start-Sleep -Milliseconds 200
+        for ($i = 0; $i -lt 5; $i++) { Tap 0x44; Start-Sleep -Milliseconds 150 }
+        $sp = Read-Log | Where-Object { $_ -match 'Ayar: fare hizi=' } | Select-Object -Last 1
+        Note "S + D ile FARE HIZI degisti" ((Count-Log 'Ayar: fare hizi=') -ge ($speedBefore + 5)) ("" + $sp)
+        Tap 0x57; Start-Sleep -Milliseconds 200; Tap 0x0D
+        Note "W + Enter: DEVAM" (Wait-Log 'Duraklat: kapandi' 3)
+        $yaw2 = Measure-Yaw
+        $ratio = 0; if ($yaw1 -gt 0) { $ratio = [math]::Round($yaw2 / $yaw1, 2) }
+        # Beklenen oran: yeni hiz / eski hiz (ayar onceki kosudan kalmis olabilir).
+        $v = 1.5; if ($sp -match 'fare hizi=([0-9.]+)') { $v = [double]$Matches[1] }
+        $expect = [math]::Round($v / ($v - 0.5), 2)
+        Note "yeni fare hizi gercek bakisa yansidi" ([math]::Abs($ratio - $expect) -le 0.2) ("200 sayim: once " + $yaw1 + ", sonra " + $yaw2 + " derece, oran " + $ratio + " (beklenen " + $expect + ")")
+        # Hizi geri al (ayar kalici).
+        Tap 0x1B; Start-Sleep -Milliseconds 400; Tap 0x53; Start-Sleep -Milliseconds 150
+        for ($i = 0; $i -lt 5; $i++) { Tap 0x41; Start-Sleep -Milliseconds 150 }
+        Tap 0x1B; Start-Sleep -Milliseconds 500
+        $sp = Read-Log | Where-Object { $_ -match 'Ayar: fare hizi=' } | Select-Object -Last 1
+        Write-Output ("  hiz geri alindi: " + $sp)
+    } else { Skip "ESC menuyu acti" "oyun onde degil" }
+
+    # 5c) Corba: klavye 2 ile atla; can + yasli basladiktan sonra SAG tusla (sol el) uzan -> WrongHand.
+    if (Game-Front) {
+        Tap 0x32
+        Note "klavye 2: servise atlandi (corba)" (Wait-Log 'Servise atlandi: corba' 5)
+        $elder = Wait-Log 'Yasli basladi \(corba' 40
+        Start-Sleep -Milliseconds 600
+        [void](Aim-Food '(?!yok)\w')
+        Hold $RDOWN $RUP 1800
+        Note "corbada sag tus (sol el): WrongHand" (Wait-Log 'IHLAL: WrongHand' 3) ("yasli basladi=" + $elder)
+        Start-Sleep -Milliseconds 2500
+    } else { Skip "corbada sag tus (sol el): WrongHand" "oyun onde degil" }
+
     # 6) Klavye: ust sira 3, sonra numpad 4. Tus yalniz oyun ondeyken gonderilir.
     if (Game-Front) {
         Tap 0x33
@@ -234,28 +317,60 @@ try {
     if (-not $clickOk) { throw ("Fare tusu ve odak kaybi olcumleri atlandi. " + $why) }
 
     # 7) Odak kaybi ve donus (alt-tab benzeri): baska pencere one, sonra oyun yeniden one; TIKLAMADAN girdi gelmeli.
+    # Gercek Alt+Tab: oyun ondeyken gonderilir (sistem pencere degistirir).
     Start-Sleep -Milliseconds 1500
-    [void][SofraInput]::Foreground([SofraInput]::GetShellWindow())
+    $closed0 = Count-Log 'Duraklat: kapandi'
+    if (Game-Front) {
+        [void][SofraInput]::Key(0x12, $false); Start-Sleep -Milliseconds 60
+        [void][SofraInput]::Key(0x09, $false); Start-Sleep -Milliseconds 60; [void][SofraInput]::Key(0x09, $true)
+        Start-Sleep -Milliseconds 120; [void][SofraInput]::Key(0x12, $true)
+    }
     Start-Sleep -Milliseconds 1200
     $lost = ([SofraInput]::GetForegroundWindow() -ne $hwnd)
-    $jumpsBefore = Count-Log 'Servise atlandi'
-    Tap 0x32
-    Start-Sleep -Milliseconds 800
-    $leak = (Count-Log 'Servise atlandi') -gt $jumpsBefore
-    Note "odak yokken tus oyuna gitmedi" ($lost -and -not $leak) ("odak kaybi=" + $lost)
-    [void][SofraInput]::Foreground($hwnd)
+    Fg "alt-tab sonrasi"
+    Note "alt-tab ile odak gitti" $lost
+    Note "alt-tab otomatik duraklatti" (Wait-Log 'Duraklat: pencere odagi kaybedildi' 3)
+    # Not: piyon duraklatilmisken tiklemedigi icin 'GIRDI pencere' satiri bu arada degismez; yakalamanin
+    # kaniti asagida: DEVAM'dan sonra TIKLAMADAN gelen goreli fare hareketi bakisi cevirir.
+    # Geri donus: SetForegroundWindow (kilit yoksa), olmazsa baslik cubuguna gercek tik.
+    $back = [SofraInput]::Foreground($hwnd)
+    if (-not $back) { $back = [SofraInput]::ClickTitle($hwnd) }
     Start-Sleep -Milliseconds 900
-    Tap 0x32
-    $j3 = Wait-Log 'Servise atlandi: corba' 5
-    Note "odak donunce klavye (2) tiklamadan calisti" $j3
-    $focusBefore = Count-Log 'GIRDI odak:'
+    Note "oyun yeniden one geldi (menu acik kaldi)" ((Game-Front) -and ((Count-Log 'Duraklat: kapandi') -eq $closed0)) ("donus=" + $back)
+    $capBefore = Count-Log 'GIRDI pencere: odak=1 fare yakalandi=1'
+    $closedBefore = Count-Log 'Duraklat: kapandi'
+    Tap 0x0D
+    Note "geri donunce Enter: DEVAM" (Wait-Log 'Duraklat: kapandi' 3 ($closedBefore + 1))
+    Start-Sleep -Milliseconds 600
+    $lookBefore = Count-Log 'GIRDI bakis:'
     $pressBefore = Count-Log 'GIRDI sol tus basildi'
-    for ($i = 0; $i -lt 25; $i++) { Move 14 -6; Start-Sleep -Milliseconds 60 }
-    for ($i = 0; $i -lt 25; $i++) { Move -14 6; Start-Sleep -Milliseconds 60 }
+    for ($i = 0; $i -lt 15; $i++) { MouseMove 14 -6; Start-Sleep -Milliseconds 60 }
+    for ($i = 0; $i -lt 15; $i++) { MouseMove -14 6; Start-Sleep -Milliseconds 60 }
+    Start-Sleep -Milliseconds 600
+    Note "DEVAM sonrasi fare yeniden yakalandi (tiklamadan bakis dondu)" ((Count-Log 'GIRDI bakis:') -gt $lookBefore)
     Hold $LDOWN $LUP 300
     Start-Sleep -Milliseconds 600
-    Note "odak donunce fare bakisi tiklamadan calisti" ((Count-Log 'GIRDI odak:') -gt $focusBefore)
-    Note "odak donunce fare tusu calisti" ((Count-Log 'GIRDI sol tus basildi') -gt $pressBefore)
+    Note "geri donunce fare tusu calisti" ((Count-Log 'GIRDI sol tus basildi') -gt $pressBefore)
+
+    # 8) BASTAN BASLA: ESC, S x4, Enter -> acilis karti; Bosluk tusu karti gecer.
+    $skipBefore = Count-Log 'Acilis karti tusla gecildi'
+    Tap 0x1B; Start-Sleep -Milliseconds 400
+    for ($i = 0; $i -lt 4; $i++) { Tap 0x53; Start-Sleep -Milliseconds 150 }
+    Tap 0x0D
+    Note "BASTAN BASLA acilis kartina dondu" (Wait-Log 'Duraklat: bastan baslandi' 3)
+    Start-Sleep -Milliseconds 1200
+    Tap 0x20
+    Note "acilis karti klavyeyle (Bosluk) gecildi" (Wait-Log 'Acilis karti tusla gecildi' 3 ($skipBefore + 1))
+    Start-Sleep -Milliseconds 1500
+
+    # 9) CIKIS: ESC, W (0 -> 5), Enter -> surec kendiliginden kapanmali.
+    Tap 0x1B; Start-Sleep -Milliseconds 400
+    Tap 0x57; Start-Sleep -Milliseconds 200
+    Tap 0x0D
+    $quitLog = Wait-Log 'Duraklat: cikis' 3
+    $gone = $false
+    for ($i = 0; $i -lt 40 -and -not $gone; $i++) { Start-Sleep -Milliseconds 250; $gone = (@(Own-Procs).Count -eq 0) }
+    Note "CIKIS oyunu kapatti (surec kalmadi)" ($quitLog -and $gone) ("log=" + $quitLog + " surec bitti=" + $gone)
 }
 catch {
     Write-Output ("HATA: " + $_.Exception.Message)
@@ -269,7 +384,7 @@ finally {
 }
 
 Write-Output "---- LOG KANITI ----"
-Read-Log | Where-Object { $_ -match 'GIRDI|Lokma|Servise atlandi|Can caldi|IHLAL|Servis basladi' } | ForEach-Object { $_ }
+Read-Log | Where-Object { $_ -match 'GIRDI|Lokma|Servise atlandi|Can caldi|IHLAL|Servis basladi|Duraklat|Ayar|Acilis|Yasli basladi' } | ForEach-Object { $_ }
 Write-Output "---- OZET ----"
 $results | ForEach-Object { "{0,-55} {1} {2}" -f $_.Test, $_.Sonuc, $_.Detay }
 $bad = @($results | Where-Object { $_.Sonuc -eq "KANITLANAMADI" }).Count

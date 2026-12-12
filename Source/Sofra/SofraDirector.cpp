@@ -987,6 +987,7 @@ void ASofraDirector::RingBell()
 void ASofraDirector::ElderBegins()
 {
 	SetFlag(Flag_ElderDrank);
+	UE_LOG(LogSofra, Log, TEXT("Yasli basladi (%s)."), ServiceName(Service));
 	if (ASofraGuest* Elder = FindElder())
 	{
 		Elder->ReleaseHands();

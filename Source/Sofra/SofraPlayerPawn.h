@@ -50,7 +50,9 @@ public:
 	TObjectPtr<UStaticMeshComponent> MorselMesh;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
-	float LookSensitivity = 0.12f;
+	// Mouse2D degeri motorun AxisConfig hassasiyetiyle (0.07) carpilmis gelir. Gercek girdi testinde
+	// 0.12 ile 720 sayim yalniz 6 derece cevirdi; 1.4 x 0.07 ~ 0.1 derece/sayim (tabaktan yasliya rahat).
+	float LookSensitivity = 1.4f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Look")
 	bool bInvertY = false;
