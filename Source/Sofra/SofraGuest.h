@@ -171,4 +171,17 @@ private:
 	float NodLeft = 0.f;
 	ESofraEatStyle EatStyle = ESofraEatStyle::None;
 	FHandState Hands[2];
+
+	/** Kaftan kollari ve eller icin yalnizca gorsel alt bilesenler. */
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SleeveParts;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> CuffTrimParts;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> CuffInnerParts;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SkinParts;
 };

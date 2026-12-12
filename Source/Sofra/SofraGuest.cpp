@@ -76,10 +76,49 @@ ASofraGuest::ASofraGuest()
 		Part->SetCastShadow(false);
 		return Part;
 	};
-	HandLeft = MakePart(TEXT("HandLeft"), SphereMesh.Object, FVector(0.13f, 0.1f, 0.065f));
-	HandRight = MakePart(TEXT("HandRight"), SphereMesh.Object, FVector(0.13f, 0.1f, 0.065f));
+	HandLeft = MakePart(TEXT("HandLeft"), SphereMesh.Object, FVector::OneVector);
+	HandRight = MakePart(TEXT("HandRight"), SphereMesh.Object, FVector::OneVector);
 	ArmLeft = MakePart(TEXT("ArmLeft"), CylinderMesh.Object, FVector(0.055f, 0.055f, 0.3f));
 	ArmRight = MakePart(TEXT("ArmRight"), CylinderMesh.Object, FVector(0.055f, 0.055f, 0.3f));
+	HandLeft->SetVisibility(false, false);
+	HandRight->SetVisibility(false, false);
+	ArmLeft->SetVisibility(false, false);
+	ArmRight->SetVisibility(false, false);
+
+	// Kaftan yenleri ve parmakli/basparmakli eller: hareket kodu Arm/Hand bilesenlerini surer, alt parcalar izler.
+	auto MakeChild = [this](USceneComponent* Parent, const FString& Name, UStaticMesh* MeshAsset, const FVector& Loc, const FRotator& Rot, const FVector& Scale)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(FName(*Name));
+		Part->SetupAttachment(Parent);
+		Part->SetStaticMesh(MeshAsset);
+		Part->SetRelativeLocationAndRotation(Loc, Rot);
+		Part->SetRelativeScale3D(Scale);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		return Part;
+	};
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const bool bRight = Index == 1;
+		const float Side = bRight ? 1.f : -1.f;
+		const TCHAR* Tag = bRight ? TEXT("Right") : TEXT("Left");
+		UStaticMeshComponent* Arm = bRight ? ArmRight.Get() : ArmLeft.Get();
+		UStaticMeshComponent* Hand = bRight ? HandRight.Get() : HandLeft.Get();
+
+		// Ust kol daralmasi, on kol ve bilekte genisleyen kaftan yeni (Arm yerel Z: -50 omuz, +50 el).
+		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmUpper_%s"), Tag), ConeMesh.Object, FVector(0.f, 0.f, -5.f), FRotator::ZeroRotator, FVector(1.93f, 1.93f, 0.94f)));
+		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmForearm_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 8.f), FRotator::ZeroRotator, FVector(1.20f, 1.20f, 0.50f)));
+		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmCuffFlare_%s"), Tag), ConeMesh.Object, FVector(0.f, 0.f, 25.f), FRotator(180.f, 0.f, 0.f), FVector(1.52f, 1.52f, 0.18f)));
+		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmCuff_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 36.f), FRotator::ZeroRotator, FVector(1.52f, 1.52f, 0.10f)));
+		CuffTrimParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmCuffTrim_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 40.0f), FRotator::ZeroRotator, FVector(1.57f, 1.57f, 0.028f)));
+		CuffInnerParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmCuffInner_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 41.1f), FRotator::ZeroRotator, FVector(1.30f, 1.30f, 0.01f)));
+		SkinParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmWrist_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 44.f), FRotator::ZeroRotator, FVector(0.70f, 0.70f, 0.12f)));
+
+		// Yassi avuc, hafif kivrik parmak kutlesi ve ic tarafta basparmak.
+		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandPalm_%s"), Tag), SphereMesh.Object, FVector(-0.8f, 0.f, 0.f), FRotator(-4.f, 0.f, 0.f), FVector(0.090f, 0.076f, 0.026f)));
+		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandFingers_%s"), Tag), SphereMesh.Object, FVector(2.9f, 0.25f * Side, -0.45f), FRotator(-11.f, -4.f * Side, 0.f), FVector(0.084f, 0.070f, 0.022f)));
+		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandThumb_%s"), Tag), SphereMesh.Object, FVector(1.1f, -3.2f * Side, -0.35f), FRotator(-9.f, -32.f * Side, 0.f), FVector(0.058f, 0.025f, 0.021f)));
+	}
 	HandProp = MakePart(TEXT("HandProp"), CubeMesh.Object, FVector(0.07f, 0.055f, 0.04f));
 	HandProp->SetVisibility(false);
 	PourStream = MakePart(TEXT("PourStream"), CylinderMesh.Object, FVector(0.022f, 0.022f, 1.f));
@@ -109,6 +148,10 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(HandRight, Skin, 0.05f, 0.6f);
 		SofraGraybox::Paint(ArmLeft, Sleeve);
 		SofraGraybox::Paint(ArmRight, Sleeve);
+		for (UStaticMeshComponent* Part : SleeveParts) { SofraGraybox::Paint(Part, Sleeve, 0.f, 0.94f); }
+		for (UStaticMeshComponent* Part : CuffTrimParts) { SofraGraybox::Paint(Part, Skin * 0.35f, 0.f, 0.92f); }
+		for (UStaticMeshComponent* Part : CuffInnerParts) { SofraGraybox::Paint(Part, FLinearColor(0.008f, 0.004f, 0.004f), 0.f, 1.f); }
+		for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, Skin, 0.02f, 0.72f); }
 		SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
 
 		// Gercek govde: ayakta, A pozunda tek parca model. Materyal (M_Sofra_Body) yerel konuma gore kirpar:
@@ -128,11 +171,15 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 			// Kol rengi = dokudaki kaftan rengi (0.13, 0.037, 0.035) x Tint.
 			BodyMaterial->SetVectorParameterValue(TEXT("Tint"), bElder ? FLinearColor(1.0f, 0.32f, 0.3f) : FLinearColor(0.36f, 0.34f, 0.4f));
 			const FLinearColor Cloth = bElder ? FLinearColor(0.13f, 0.012f, 0.0105f) : FLinearColor(0.047f, 0.013f, 0.014f);
-			const FLinearColor HandSkin(0.42f, 0.24f, 0.16f);
-			SofraGraybox::Paint(ArmLeft, Cloth);
-			SofraGraybox::Paint(ArmRight, Cloth);
-			SofraGraybox::Paint(HandLeft, HandSkin, 0.05f, 0.6f);
-			SofraGraybox::Paint(HandRight, HandSkin, 0.05f, 0.6f);
+			const FLinearColor CuffTrim = bElder ? FLinearColor(0.20f, 0.095f, 0.042f) : FLinearColor(0.11f, 0.072f, 0.048f);
+			const FLinearColor HandSkin(0.25f, 0.135f, 0.09f);
+			SofraGraybox::Paint(ArmLeft, Cloth, 0.f, 0.94f);
+			SofraGraybox::Paint(ArmRight, Cloth, 0.f, 0.94f);
+			SofraGraybox::Paint(HandLeft, HandSkin, 0.f, 0.78f);
+			SofraGraybox::Paint(HandRight, HandSkin, 0.f, 0.78f);
+			for (UStaticMeshComponent* Part : SleeveParts) { SofraGraybox::Paint(Part, Cloth, 0.f, 0.94f); }
+			for (UStaticMeshComponent* Part : CuffTrimParts) { SofraGraybox::Paint(Part, CuffTrim, 0.f, 0.92f); }
+			for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, HandSkin, 0.f, 0.78f); }
 
 			// Kafa: donus ekseni boyunda olsun diye HeadPivot boyna iner; maske ayni kadar yukari kayar.
 			HeadLift = 120.f - NeckZ;
