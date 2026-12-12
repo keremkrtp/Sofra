@@ -145,6 +145,8 @@ public:
 
 	/** Lokmanin goturuldugu yer: bakisin hemen alti (agiz). */
 	FVector GetMouthPoint() const;
+	/** Elin o anki dunya konumu (komsu bilege uzanirken hedef). */
+	FVector GetHandWorld(bool bLeft) const { return bLeft ? LeftHandLocation : HandLocation; }
 
 	/** Lokmanin rengi (yemege gore). */
 	void SetMorselColor(const FLinearColor& Color);
