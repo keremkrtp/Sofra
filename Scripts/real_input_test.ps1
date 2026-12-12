@@ -227,6 +227,42 @@ function Measure-Yaw {
     Start-Sleep -Milliseconds 300
     return ($b - $a)
 }
+# Goz temasi: 'GIRDI goz: yon <sag|sol|ust|alt> yuz (y, p) bakis (y, p)' satirindan yuzu okur ve
+# GERCEK fare hareketiyle uzaga bakar: yanda yana, ustte ASAGI, altta YUKARI (dikey gecis).
+function Eye-Dodge([int]$sec) {
+    $cpd = 10.0; if ($script:yaw1 -gt 2) { $cpd = 200.0 / $script:yaw1 }
+    $t0 = Get-Date; $done = $false; $moves = 0; $dirs = @{}
+    $endBefore = Count-Log 'Goz temasi bitti'
+    while (-not $done -and ((Get-Date) - $t0).TotalSeconds -lt $sec -and (Game-Front)) {
+        $l = Read-Log | Where-Object { $_ -match 'GIRDI goz:' } | Select-Object -Last 1
+        if ($l -match 'yon (\w+) yuz \((-?[0-9.]+), (-?[0-9.]+)\) bakis \((-?[0-9.]+), (-?[0-9.]+)\)') {
+            $dir = $Matches[1]; $fy = [double]$Matches[2]; $fp = [double]$Matches[3]; $ly = [double]$Matches[4]; $lp = [double]$Matches[5]
+            $rel = $fy - $ly; $relp = $fp - $lp
+            $dx = 0; $dy = 0
+            if ($dir -eq 'ust' -or $dir -eq 'alt') {
+                if ([math]::Abs($rel) -lt 38 -and (($dir -eq 'ust' -and $relp -lt 25) -or ($dir -eq 'alt' -and $relp -gt -25))) {
+                    # Ekranda fare asagi = bakis asagi. Ustten gelen yuzden asagi, alttan gelenden yukari; biraz da yana.
+                    $dy = $(if ($dir -eq 'ust') { 30 } else { -30 })
+                    $dx = $(if ($rel -ge 0) { -14 } else { 14 })
+                }
+            } elseif ([math]::Abs($rel) -lt 34) {
+                $away = $(if ($rel -ge 0) { -1 } else { 1 })
+                $dx = $(if ($away * $ly -gt 88) { ($fy - $away * 60) - $ly } else { $away * 30 })
+            }
+            if ($dx -ne 0 -or $dy -ne 0) {
+                $dirs[$dir] = 1
+                $cx = [int]($dx * $cpd); $cy = [int]($dy * $cpd)
+                $steps = [math]::Max(1, [math]::Ceiling([math]::Max([math]::Abs($cx), [math]::Abs($cy)) / 60))
+                for ($k = 0; $k -lt $steps; $k++) { MouseMove ([int]($cx / $steps)) ([int]($cy / $steps)); Start-Sleep -Milliseconds 12 }
+                $moves++
+            }
+        }
+        Start-Sleep -Milliseconds 60
+        $done = (Count-Log 'Goz temasi bitti') -gt $endBefore
+    }
+    return @{ Done = $done; Moves = $moves; Dirs = (($dirs.Keys | Sort-Object) -join '+') }
+}
+
 function Aim-Food([string]$id) {
     for ($i = 0; $i -lt 70; $i++) {
         $last = Read-Log | Where-Object { $_ -match 'GIRDI odak:' } | Select-Object -Last 1
@@ -468,26 +504,10 @@ try {
         [void](Aim-Food '(?!yok)\w')
         $eyeOn = Wait-Log 'Goz temasi basladi' 100
         $cpd = 10.0; if ($yaw1 -gt 2) { $cpd = 200.0 / $yaw1 }
-        $t0 = Get-Date; $done = $false; $moves = 0
-        while ($eyeOn -and -not $done -and ((Get-Date) - $t0).TotalSeconds -lt 25 -and (Game-Front)) {
-            $l = Read-Log | Where-Object { $_ -match 'GIRDI goz:' } | Select-Object -Last 1
-            if ($l -match 'yuz (-?[0-9.]+) bakis (-?[0-9.]+)') {
-                $face = [double]$Matches[1]; $look = [double]$Matches[2]; $rel = $face - $look
-                if ([math]::Abs($rel) -lt 34) {
-                    # Yuzden uzaga; koseye (|bakis| > 88) sikistiysa yuzun obur yanina hizla gec.
-                    $away = $(if ($rel -ge 0) { -1 } else { 1 })
-                    $want = $(if ($away * $look -gt 88) { ($face - $away * 60) - $look } else { $away * 30 })
-                    $counts = [int]($want * $cpd)
-                    $steps = [math]::Max(1, [math]::Ceiling([math]::Abs($counts) / 60))
-                    for ($k = 0; $k -lt $steps; $k++) { MouseMove ([int]($counts / $steps)) 0; Start-Sleep -Milliseconds 12 }
-                    $moves++
-                }
-            }
-            Start-Sleep -Milliseconds 60
-            $done = (Count-Log 'Goz temasi bitti') -ge 1
-        }
+        if ($eyeOn) { $r = Eye-Dodge 25 } else { $r = @{ Done = $false; Moves = 0; Dirs = '' } }
+        $done = $r.Done; $moves = $r.Moves
         $end = Read-Log | Where-Object { $_ -match 'Goz temasi bitti' } | Select-Object -Last 1
-        Note "goz temasi: gercek fareyle yuzden kacildi" ($done -and ((Count-Log 'IHLAL: EyeContact') -eq 0)) ("basladi=" + $eyeOn + ", fare hamlesi=" + $moves + ", " + $end)
+        Note "goz temasi: gercek fareyle yuzden kacildi" ($done -and ((Count-Log 'IHLAL: EyeContact') -eq 0)) ("basladi=" + $eyeOn + ", fare hamlesi=" + $moves + ", yonler=" + $r.Dirs + ", " + $end)
         [void](Aim-Food '(?!yok)\w')
         Start-Sleep -Milliseconds 3000
     } else { Skip "goz temasi: gercek fareyle yuzden kacildi" "oyun onde degil" }
@@ -495,6 +515,78 @@ try {
         Tap 0x64
         Note "numpad 4: servise atlandi (tuz)" (Wait-Log 'Servise atlandi: tuz' 5)
     } else { Skip "numpad 4: servise atlandi (tuz)" "oyun onde degil, tus gonderilmedi" }
+
+    # 6c) TUZ (servis 4): gercek fareyle uzatilan tuzluga bak, SAG tus (sol el) ile al, tabaga bakip
+    #     SAG tusla bir kez silk, saga bakip SOL tusla (obur el) ver. Goz temasi gelirse once ondan kac.
+    $cpd = 10.0; if ($yaw1 -gt 2) { $cpd = 200.0 / $yaw1 }
+    if (Game-Front) {
+        $sDone0 = Count-Log 'Tuz turlari bitti'
+        $t0 = Get-Date; $tries = 0; $stage = 0; $eyeRuns = 0
+        while (((Get-Date) - $t0).TotalSeconds -lt 120 -and (Count-Log 'Tuz turlari bitti') -le $sDone0 -and (Game-Front)) {
+            if ((Count-Log 'Goz temasi basladi') -gt (Count-Log 'Goz temasi bitti')) { [void](Eye-Dodge 20); $eyeRuns++; continue }
+            $l = Read-Log | Where-Object { $_ -match 'GIRDI el isi:' } | Select-Object -Last 1
+            if ($l -match 'tuz (\d) tutuyor (\d) faz \d+ E \S+ H \S+ tuzluk \((-?[0-9.]+), (-?[0-9.]+)\) bakis \((-?[0-9.]+), (-?[0-9.]+)\)') {
+                $offer = $Matches[1] -eq '1'; $hold = $Matches[2] -eq '1'
+                $ty = [double]$Matches[3]; $tp = [double]$Matches[4]; $ly = [double]$Matches[5]; $lp = [double]$Matches[6]
+                if ($offer -and -not $hold) {
+                    $stage = 0
+                    $dy = $ty - $ly; $dp = $tp - $lp
+                    if ([math]::Abs($dy) -lt 4 -and [math]::Abs($dp) -lt 4) { Hold $RDOWN $RUP 90; $tries++; Start-Sleep -Milliseconds 250 }
+                    else { MouseMove ([int]([math]::Max(-120, [math]::Min(120, $dy * $cpd)))) ([int]([math]::Max(-120, [math]::Min(120, -$dp * $cpd)))) }
+                } elseif ($hold -and $stage -eq 0) {
+                    # Tabaga: bakis asagi (-35) ve orta.
+                    MouseMove ([int](-$ly * $cpd)) ([int]((35 + $lp) * $cpd)); Start-Sleep -Milliseconds 200
+                    $stage = 1
+                } elseif ($hold -and $stage -eq 1) {
+                    if ($lp -lt -18) { Hold $RDOWN $RUP 90; $stage = 2; Start-Sleep -Milliseconds 300 } else { MouseMove 0 ([int](10 * $cpd)) }
+                } elseif ($hold -and $stage -eq 2) {
+                    MouseMove ([int]((45 - $ly) * $cpd)) ([int](($lp + 8) * $cpd)); Start-Sleep -Milliseconds 200
+                    $stage = 3
+                } elseif ($hold -and $stage -eq 3) {
+                    if ($ly -gt 26) { Hold $LDOWN $LUP 90; $stage = 4; Start-Sleep -Milliseconds 300 } else { MouseMove ([int](12 * $cpd)) 0 }
+                }
+            }
+            Start-Sleep -Milliseconds 40
+        }
+        $silk = Count-Log 'Tuz: silkildi'; $pass = Count-Log 'Tuz: gecirildi'; $th = Count-Log 'Tuz: hata'
+        Note "tuz: gercek fareyle tuzluk alindi, silkildi, saga verildi" (((Count-Log 'Tuz turlari bitti') -gt $sDone0) -and $pass -ge 1) ("tik=" + $tries + ", silk=" + $silk + ", gecirildi=" + $pass + ", tuz hatasi=" + $th + ", goz kacisi=" + $eyeRuns)
+    } else { Skip "tuz: gercek fareyle tuzluk alindi, silkildi, saga verildi" "oyun onde degil" }
+
+    # 6d) KADEH (servis 5, klavye 5): dogru elin tusunu BASILI tut, fareyi yukari/asagi surerek kadehi yaslinin
+    #     kadehinin hemen altinda tut, yasli icince birak.
+    if (Game-Front) {
+        Tap 0x35
+        Note "klavye 5: servise atlandi (kadeh)" (Wait-Log 'Servise atlandi: kadeh' 5)
+        $kDone0 = Count-Log 'Kadeh: uc kadeh bitti'
+        $t0 = Get-Date; $down = $false; $btn = 0; $eyeRuns = 0; $moves = 0
+        while (((Get-Date) - $t0).TotalSeconds -lt 150 -and (Count-Log 'Kadeh: uc kadeh bitti') -le $kDone0 -and (Game-Front)) {
+            if ((Count-Log 'Goz temasi basladi') -gt (Count-Log 'Goz temasi bitti')) {
+                if ($down) { [void][SofraInput]::Mouse($(if ($btn -eq 1) { $LUP } else { $RUP }), 0, 0); $down = $false }
+                [void](Eye-Dodge 20); $eyeRuns++; continue
+            }
+            $l = Read-Log | Where-Object { $_ -match 'GIRDI el isi:' } | Select-Object -Last 1
+            if ($l -match 'faz (\d) E (-?[0-9.]+) H (-?[0-9.]+)') {
+                $ph = [int]$Matches[1]; $e = [double]$Matches[2]; $h = [double]$Matches[3]
+                if ($ph -eq 1 -and -not $down) {
+                    $k = Read-Log | Where-Object { $_ -match 'Kadeh \d/3: kaldir \((sag|sol) el' } | Select-Object -Last 1
+                    $btn = $(if ($k -match 'kaldir \(sol el') { 2 } else { 1 })
+                    [void][SofraInput]::Mouse($(if ($btn -eq 1) { $LDOWN } else { $RDOWN }), 0, 0); $down = $true
+                } elseif ($ph -eq 2 -and $down) {
+                    $want = $e - 2.5; $dh = $want - $h
+                    if ([math]::Abs($dh) -gt 0.8) { MouseMove 0 ([int]([math]::Max(-80, [math]::Min(80, -$dh * 2 * $cpd * 0.6)))); $moves++ }
+                } elseif ($ph -eq 4 -and $down) {
+                    Start-Sleep -Milliseconds 300
+                    [void][SofraInput]::Mouse($(if ($btn -eq 1) { $LUP } else { $RUP }), 0, 0); $down = $false
+                } elseif ($ph -eq 0 -and $down) {
+                    [void][SofraInput]::Mouse($(if ($btn -eq 1) { $LUP } else { $RUP }), 0, 0); $down = $false
+                }
+            }
+            Start-Sleep -Milliseconds 40
+        }
+        if ($down) { [void][SofraInput]::Mouse($(if ($btn -eq 1) { $LUP } else { $RUP }), 0, 0) }
+        $kh = Count-Log 'Kadeh: hata'; $ki = Count-Log 'Kadeh: icildi'
+        Note "kadeh: gercek fareyle basili tutup hizalandi, uc kadeh icildi" ((Count-Log 'Kadeh: uc kadeh bitti') -gt $kDone0) ("icildi=" + $ki + ", kadeh hatasi=" + $kh + ", fare hamlesi=" + $moves + ", goz kacisi=" + $eyeRuns)
+    } else { Skip "kadeh: gercek fareyle basili tutup hizalandi, uc kadeh icildi" "oyun onde degil" }
     if (-not $clickOk) { throw ("Fare tusu ve odak kaybi olcumleri atlandi. " + $why) }
 
     # 7) Odak kaybi ve donus (alt-tab benzeri): baska pencere one, sonra oyun yeniden one; TIKLAMADAN girdi gelmeli.

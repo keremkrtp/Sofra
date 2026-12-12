@@ -770,6 +770,17 @@ private:
 	void TickHumanTest();
 	int32 HumanMode = 0;
 	bool bHumanHeld = false;
+	// Insan testi (tuz/kadeh): alt durum, tepki zamanlari, goz temasindan kacis tepkisi.
+	int32 HumanSub = 0;
+	float HumanSubAt = -1.f;
+	int32 HumanStartService = -1;
+	int32 HumanSaltTries = 0;
+	bool bHumanEyeDanger = false;
+	float HumanEyeReactAt = -1.f;
+	float HumanEyeAccMax = 0.f;
+	int32 HumanEyeViol = 0;
+	TArray<FVector2D> HumanGobletSeen;
+	void TickHumanEye(float T, float Dt);
 	bool bHumanEarlyDone = false;
 	bool bHumanBurned = false;
 	int32 HumanClicks = 0;
@@ -889,6 +900,7 @@ private:
 	FVector SaltOfferSpot = FVector::ZeroVector;
 	int32 SaltIndex = 0;
 	// Kadeh el isi: 3 kadeh; kaldir (halka) -> yaslinin kadehinin HEMEN ALTINDA tut (dikey gosterge) -> yasli icince birak (halka).
+	float WorkLogClock = 0.f;
 	int32 GobletPhase = 0; // 0 yok, 1 kaldirma penceresi, 2 hizalama, 3 yasli iciyor, 4 birakma penceresi
 	int32 GobletRound = 0;
 	int32 GobletRounds = 3;
@@ -904,7 +916,7 @@ private:
 	float GobletRaiseWin = 2.6f;
 	float GobletReleaseWin = 2.5f;
 	/** Yaslinin kadeh hizi (cm/sn), bant (cm, prototip 6 -> 4 kolay x1.3), bantta gereken sure (sn). */
-	float GobletSpeed[3] = { 6.f, 10.f, 14.f };
+	float GobletSpeed[3] = { 4.f, 6.f, 8.f };
 	float GobletBand[3] = { 7.f, 6.f, 5.f };
 	float GobletNeed[3] = { 2.5f, 3.f, 3.5f };
 	FVector GobletAt = FVector::ZeroVector;
@@ -1159,8 +1171,11 @@ private:
 	bool bIntroScene = false;
 	bool bIntroScenePlayed = false;
 	bool bIntroSkipping = false;
+	bool bIntroReached = false;
+	bool bIntroLifted = false;
 	bool bIntroGrabbed = false;
 	bool bIntroFlinched = false;
+	bool bIntroSnuffed = false;
 	bool bIntroPulled = false;
 	bool bIntroTakenLogged = false;
 	bool bIntroRelit = false;
