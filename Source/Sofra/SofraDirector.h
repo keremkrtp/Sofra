@@ -292,7 +292,7 @@ public:
 
 	/** Servis 5: yasli basladiktan kac saniye sonra can iki kez calar ve kadehler kalkar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
-	float ToastMealDelay = 12.f;
+	float ToastMealDelay = 6.f;
 
 	/** Bakis tabagin yerine bu kadar (cm) yakin geciyorsa yemege bakiyor sayilir (yemek kuculse de). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
@@ -404,10 +404,10 @@ public:
 	const FString& GetCardSub() const { return CardSub; }
 	float GetCardAlpha() const { return CardAlpha; }
 
-	/** Acilis ya da jenerik karti ekranda mi (herhangi bir tus ya da tik gecer). */
-	bool IsIntro() const { return bIntro || bIntroScene || bCredits; }
-	/** Acilis sahnesi ya da final ayna sahnesi: nisangah, ipucu ve halkalar gizlenir. */
-	bool IsCutsceneActive() const { return bIntroScene || bEndMirrorActive; }
+	/** Acilis ya da jenerik karti ya da son can goturulmesi ekranda mi (herhangi bir tus ya da tik gecer). */
+	bool IsIntro() const { return bIntro || bIntroScene || bCredits || bTakenBeatActive; }
+	/** Acilis sahnesi, final ayna sahnesi ya da ceza/goturme anlari: nisangah, ipucu ve halkalar gizlenir. */
+	bool IsCutsceneActive() const { return bIntroScene || bEndMirrorActive || bTakenBeatActive || bPunishHudHidden; }
 
 	// --- El isi geri bildirim halkasi (ortak sistem; ekmek, corba, tuz, kadeh) ---
 	/** Hedef nesnenin ustunde daralan zaman halkasi: Duration sn sonra dis halka ic cembere deger. */
@@ -479,7 +479,8 @@ public:
 	bool GetGobletGauge(FVector& OutAt, float& OutElder, float& OutPlayer, float& OutBand, float& OutProgress, bool& bOutGood, bool& bOutAbove) const;
 	/** Gorsel okuma: kasik dengesi aktif mi, mevcut egim (-1..1), ilerleme (0..1) ve el tarafi. */
 	bool IsSpoonActive() const { return bSpoonOn; }
-	float GetSpoonTilt() const { return SpoonTilt; }
+	// Gosterge dokulme sinirina gore olceklenir: son kasiklarda guvenli bolge daralir.
+	float GetSpoonTilt() const { return SpoonTilt / FMath::Max(SpoonSpillAt, 0.1f); }
 	float GetSpoonProgress() const { return SpoonP; }
 	bool IsSpoonLeft() const { return bSpoonLeft; }
 	/** Kasik egimi icin yatay fare hareketi (bakis derecesi cinsinden). */
@@ -581,6 +582,11 @@ private:
 	/** Testte servis surelerini kisaltir (kurallar ayni yoldan isler). */
 	float MealScale = 1.f;
 	float ServiceStartTime = 0.f;
+	// Olu bekleme olcumu: oyuncunun tabagi bittigi an ve sonrasinda HICBIR SEY olmadan gecen sure.
+	float PlateDoneAt = -1.f;
+	float IdleAfterPlate = 0.f;
+	int32 RaidsThisService = 0;
+	bool bRushed = false;
 	/** Maskeli baskini suruyor (habercisinden cikisina kadar): servis saati durur. */
 	bool bRaid = false;
 	/** Servisin ozel isi (tuzu gecirmek, kadehi dokmek) yapildi. */
@@ -1124,6 +1130,10 @@ private:
 	float SpoonMouse = 0.f;
 	float SpoonMouseAbs = 0.f;
 	float SpoonMaxTilt = 0.f;
+	/** Dokulme siniri (egim); son iki kasikta dar. */
+	float SpoonSpillAt = 1.f;
+	/** Dokulen kasigin sirasi: ayni kasik yeniden denenirken kolaylasir (haksiz tekrar olmasin). */
+	int32 SpoonSpillK = -1;
 	/** Kasigin kaydigi yon (+1/-1) ve hizi (egim/sn); ilk kasik yavas. */
 	float SpoonDir = 1.f;
 	float SpoonRate = 0.3f;
@@ -1231,4 +1241,36 @@ private:
 	float EyeShotEscapeAt = -1.f;
 	int32 EyeShotEscapeSeg = -1;
 	float EyeShotExitClock = -1.f;
+
+	// Oyuncu cezasi (Job A: can kaybi): kisa irkilme, tum baslar doner, omuzda soluk el, sonen mum.
+	void StartPunishBeat();
+	void TickPunishBeat(float DeltaSeconds);
+	void EndPunishBeat();
+	bool bPunishBeatActive = false;
+	bool bPunishHudHidden = false;
+	bool bPunishGuestsReleased = false;
+	float PunishBeatTime = 0.f;
+	TWeakObjectPtr<ASofraCandle> PunishCandle;
+
+	// Son can goturulme (Job B: acilis sahnesinin birinci sahis aynasi).
+	void StartTakenBeat();
+	void TickTakenBeat(float DeltaSeconds);
+	void RequestSkipTakenBeat();
+	void FinishTakenBeat();
+	void CleanupTakenBeat();
+	bool bTakenBeatActive = false;
+	bool bTakenSkipping = false;
+	bool bTakenDoorPlayed = false;
+	float TakenTime = 0.f;
+	float TakenDuration = 3.4f;
+	float TakenSkipFade = 0.f;
+	int32 TakenCount = 0;
+	FRotator TakenStartRot = FRotator::ZeroRotator;
+
+	// -SofraPunishShot: ceza (p1..p4) ve son can (y1..y5) goruntu testi.
+	void TickPunishShotTest(float DeltaSeconds);
+	bool bPunishShotTest = false;
+	int32 PunishShotStage = 0;
+	float PunishShotClock = 0.f;
+	int32 PunishShotMask = 0;
 };

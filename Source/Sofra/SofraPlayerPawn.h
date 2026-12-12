@@ -162,6 +162,15 @@ public:
 	void ClearIntroCamera(const FTransform& Seat);
 	bool IsIntroCameraActive() const { return bIntroCamActive; }
 
+	/** Ihlal aninda kisa keskin irkilme (0.15 sn) ve hareket bulanikligini bastirma. */
+	void PlayPunishJolt(float Duration = 0.15f);
+	void SetMotionBlurSuppressed(bool bSuppress);
+
+	/** Son can goturulme kamerasi (Job B): geriye cekilme, yukari egim ve el gizleme. */
+	void SetTakenCamera(const FVector& WorldPos, const FRotator& WorldRot, float FovDeg, bool bHideHands);
+	void ClearTakenCamera(const FTransform& Seat);
+	bool IsTakenCameraActive() const { return bTakenCamActive; }
+
 	/** Bakisi kisa bir irkilmeyle verilen yone cevir (oturus yonune gore yaw, pitch). Ihlalde bakanlari gorsun diye. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void FlinchTo(float Yaw, float Pitch);
@@ -389,4 +398,15 @@ private:
 	bool bEyePitchWide = false;
 	float SavedMinPitch = -65.f;
 	float SavedMaxPitch = 40.f;
+
+	// Ihlal kamerasi: kisa irkilme ve bulaniklik bastirma.
+	float PunishJoltLeft = 0.f;
+	float PunishJoltDuration = 0.15f;
+	bool bSuppressMotionBlur = false;
+
+	// Son can goturulme kamerasi (Job B).
+	bool bTakenCamActive = false;
+	FVector TakenCamPos = FVector::ZeroVector;
+	FRotator TakenCamRot = FRotator::ZeroRotator;
+	float TakenCamFov = 85.f;
 };

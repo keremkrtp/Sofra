@@ -8,7 +8,7 @@
 
 namespace
 {
-	const float SmokeSeconds = 1.6f;
+	const float SmokeSeconds = 2.4f;
 }
 
 ASofraCandle::ASofraCandle()
@@ -69,13 +69,19 @@ void ASofraCandle::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!bLit)
 	{
-		// Sonen fitilden gri bir duman yukselir: mumun az once sondugu gorulsun.
+		// Sonen fitilden ince gri duman yukselir: mumun az once sondugu hemen okunsun.
 		if (SmokeLeft > 0.f)
 		{
 			SmokeLeft -= DeltaSeconds;
 			const float Alpha = 1.f - FMath::Max(SmokeLeft, 0.f) / SmokeSeconds;
-			Flame->SetRelativeLocation(FVector(2.f * FMath::Sin(Alpha * 9.f), 0.f, 19.f + 26.f * Alpha));
-			Flame->SetRelativeScale3D(FVector(0.02f, 0.02f, 0.05f + 0.16f * Alpha) * (1.f - 0.6f * Alpha));
+			Flame->SetRelativeLocation(FVector(1.5f * FMath::Sin(Alpha * 7.5f), 0.7f * FMath::Cos(Alpha * 5.f), 19.2f + 16.f * Alpha));
+			const float ThinXY = 0.0115f * (1.f - 0.30f * Alpha);
+			const float TallZ = (0.065f + 0.135f * Alpha) * (1.f - 0.40f * Alpha);
+			Flame->SetRelativeScale3D(FVector(ThinXY, ThinXY, TallZ));
+			if (FlameMaterial)
+			{
+				FlameMaterial->SetScalarParameterValue(TEXT("Emissive"), FMath::Lerp(0.42f, 0.04f, Alpha));
+			}
 			if (SmokeLeft <= 0.f)
 			{
 				Flame->SetVisibility(false);
