@@ -83,6 +83,7 @@ void ASofraHUD::DrawHUD()
 	}
 	const ASofraDirector* D = Director.Get();
 	const bool bPaused = D && D->IsPaused();
+	const bool bTitle = D && D->IsTitleScreen();
 	const ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(GetOwningPawn());
 	const float Width = Canvas->ClipX;
 	const float Height = Canvas->ClipY;
@@ -111,7 +112,7 @@ void ASofraHUD::DrawHUD()
 	const float CenterX = Width * 0.5f;
 	const float CenterY = Height * 0.5f;
 	// Parlak mum isiginda kaybolmasin: once koyu kalin cizgi, ustune ince acik renk.
-	if (!bPaused)
+	if (!bPaused && !bTitle)
 	{
 		if (bRing)
 		{
@@ -163,8 +164,8 @@ void ASofraHUD::DrawHUD()
 		}
 	}
 
-	// Ilk servis kontrol satiri: sahne ustunde, kararmanin altinda; duraklatma acikken gizli.
-	const float HintAlpha = (!bPaused && D) ? D->GetControlsHintAlpha() : 0.f;
+	// Ilk servis kontrol satiri: sahne ustunde, kararmanin altinda; duraklatma ve acilis ekraninda gizli.
+	const float HintAlpha = (!bPaused && !bTitle && D) ? D->GetControlsHintAlpha() : 0.f;
 	if (HintAlpha > 0.01f)
 	{
 		const float TextScale = Height / 720.f;
@@ -177,7 +178,12 @@ void ASofraHUD::DrawHUD()
 			CenterX, PillY, FMath::RoundToInt32(13.f * TextScale), FLinearColor(0.90f, 0.85f, 0.76f, 0.85f * HintAlpha), 0, false, true);
 	}
 
-	// Servis arasi: ekran kararir, yeni servisle acilir.
+	if (bTitle)
+	{
+		DrawTitleMenu(D);
+	}
+
+	// Servis arasi ve acilis gecisi: ekran kararir, yeni servisle acilir.
 	const float Fade = D ? D->GetFade() : 0.f;
 	if (Fade > 0.004f)
 	{
@@ -281,6 +287,47 @@ void ASofraHUD::DrawMenuText(const FString& Text, float X, float CenterY, int32 
 	DrawText(Text, Color, DrawX, CenterY - TextHeight * 0.5f, Legacy, LegacyScale);
 }
 
+void ASofraHUD::DrawMenuRows(const FString* Labels, const FString* Values, int32 Count, int32 Selected, float StartYRatio, float StepYRatio, float BoxWidthBase)
+{
+	if (!Canvas || !Labels || Count <= 0)
+	{
+		return;
+	}
+	const float Width = Canvas->ClipX;
+	const float Height = Canvas->ClipY;
+	const float TextScale = Height / 720.f;
+	const float CenterX = Width * 0.5f;
+	const float BoxW = BoxWidthBase * TextScale;
+	const float BoxH = 38.f * TextScale;
+	const float BoxLeft = CenterX - BoxW * 0.5f;
+	const float MarkerX = BoxLeft + 18.f * TextScale;
+	const float LabelX = BoxLeft + 42.f * TextScale;
+	const float ValueX = BoxLeft + BoxW - 22.f * TextScale;
+	const int32 RowFontSize = FMath::RoundToInt32(19.f * TextScale);
+
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const float RowY = Height * (StartYRatio + Index * StepYRatio);
+		const bool bSel = (Index == Selected);
+		if (bSel)
+		{
+			const float BoxTop = RowY - BoxH * 0.5f;
+			DrawRect(FLinearColor(0.86f, 0.72f, 0.44f, 0.22f), BoxLeft, BoxTop, BoxW, BoxH);
+			DrawRect(FLinearColor(0.98f, 0.88f, 0.62f, 0.95f), BoxLeft, BoxTop, 5.f * TextScale, BoxH);
+			DrawRect(FLinearColor(0.94f, 0.82f, 0.56f, 0.45f), BoxLeft, BoxTop, BoxW, 1.f);
+			DrawRect(FLinearColor(0.94f, 0.82f, 0.56f, 0.45f), BoxLeft, BoxTop + BoxH - 1.f, BoxW, 1.f);
+			DrawMenuText(TEXT(">"), MarkerX, RowY, RowFontSize, FLinearColor(1.0f, 0.90f, 0.62f, 1.f), -1, true, true);
+		}
+		const FLinearColor RowColor = bSel ? FLinearColor(1.0f, 0.96f, 0.84f, 1.f) : FLinearColor(0.76f, 0.71f, 0.62f, 0.92f);
+		DrawMenuText(Labels[Index], LabelX, RowY, RowFontSize, RowColor, -1, true, true);
+		if (Values && !Values[Index].IsEmpty())
+		{
+			const FLinearColor ValColor = bSel ? FLinearColor(1.0f, 0.92f, 0.68f, 1.f) : FLinearColor(0.72f, 0.67f, 0.58f, 0.90f);
+			DrawMenuText(Values[Index], ValueX, RowY, RowFontSize, ValColor, 1, true, true);
+		}
+	}
+}
+
 void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
 {
 	if (!Canvas || !D)
@@ -323,36 +370,7 @@ void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
 		FString()
 	};
 
-	const int32 Selected = D->GetPauseSelection();
-	const float BoxW = 500.f * TextScale;
-	const float BoxH = 38.f * TextScale;
-	const float BoxLeft = CenterX - BoxW * 0.5f;
-	const float MarkerX = BoxLeft + 18.f * TextScale;
-	const float LabelX = BoxLeft + 42.f * TextScale;
-	const float ValueX = BoxLeft + BoxW - 22.f * TextScale;
-	const int32 RowFontSize = FMath::RoundToInt32(19.f * TextScale);
-
-	for (int32 Index = 0; Index < 8; ++Index)
-	{
-		const float RowY = Height * (0.26f + Index * 0.068f);
-		const bool bSel = (Index == Selected);
-		if (bSel)
-		{
-			const float BoxTop = RowY - BoxH * 0.5f;
-			DrawRect(FLinearColor(0.86f, 0.72f, 0.44f, 0.20f), BoxLeft, BoxTop, BoxW, BoxH);
-			DrawRect(FLinearColor(0.98f, 0.88f, 0.62f, 0.95f), BoxLeft, BoxTop, 5.f * TextScale, BoxH);
-			DrawRect(FLinearColor(0.94f, 0.82f, 0.56f, 0.45f), BoxLeft, BoxTop, BoxW, 1.f);
-			DrawRect(FLinearColor(0.94f, 0.82f, 0.56f, 0.45f), BoxLeft, BoxTop + BoxH - 1.f, BoxW, 1.f);
-			DrawMenuText(TEXT(">"), MarkerX, RowY, RowFontSize, FLinearColor(1.0f, 0.90f, 0.62f, 1.f), -1, true, true);
-		}
-		const FLinearColor RowColor = bSel ? FLinearColor(1.0f, 0.96f, 0.84f, 1.f) : FLinearColor(0.70f, 0.65f, 0.56f, 0.92f);
-		DrawMenuText(Labels[Index], LabelX, RowY, RowFontSize, RowColor, -1, true, bSel);
-		if (!Values[Index].IsEmpty())
-		{
-			const FLinearColor ValColor = bSel ? FLinearColor(1.0f, 0.92f, 0.68f, 1.f) : FLinearColor(0.66f, 0.61f, 0.53f, 0.90f);
-			DrawMenuText(Values[Index], ValueX, RowY, RowFontSize, ValColor, 1, true, bSel);
-		}
-	}
+	DrawMenuRows(Labels, Values, 8, D->GetPauseSelection(), 0.26f, 0.068f, 500.f);
 
 	// Alt cizgi ve kontroller (yalniz tuslar, kurallar degil).
 	const float FootLineW = 720.f * TextScale;
@@ -360,4 +378,61 @@ void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
 	DrawMenuText(
 		TEXT("Fare: bak    Sol tu\u015F (bas\u0131l\u0131 tut): sa\u011F el    Sa\u011F tu\u015F (bas\u0131l\u0131 tut): sol el    ESC: duraklat"),
 		CenterX, Height * 0.88f, FMath::RoundToInt32(14.f * TextScale), FLinearColor(0.76f, 0.71f, 0.62f, 0.82f), 0, false, true);
+}
+
+void ASofraHUD::DrawTitleMenu(const ASofraDirector* D)
+{
+	if (!Canvas || !D)
+	{
+		return;
+	}
+	const float Width = Canvas->ClipX;
+	const float Height = Canvas->ClipY;
+	const float TextScale = Height / 720.f;
+	const float CenterX = Width * 0.5f;
+
+	// Sahneyi yaklasik %35 karart (ayarlar acikken okunurluk icin hafifce daha koyu).
+	const bool bSettings = D->IsTitleSettings();
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, bSettings ? 0.55f : 0.35f), 0.f, 0.f, Width, Height);
+
+	if (!bSettings)
+	{
+		// Buyuk SOFRA basligi ve ince altin cizgi.
+		DrawMenuText(TEXT("SOFRA"), CenterX, Height * 0.20f, FMath::RoundToInt32(66.f * TextScale), FLinearColor(0.96f, 0.88f, 0.70f, 1.f), 0, true, true);
+		const float LineW = 340.f * TextScale;
+		DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.50f), CenterX - LineW * 0.5f, Height * 0.295f, LineW, FMath::Max(1.5f * TextScale, 1.f));
+
+		const FString Labels[3] = {
+			TEXT("BA\u015ELA"),
+			TEXT("AYARLAR"),
+			TEXT("\u00C7IKI\u015E")
+		};
+		DrawMenuRows(Labels, nullptr, 3, D->GetTitleSelection(), 0.585f, 0.085f, 340.f);
+	}
+	else
+	{
+		DrawMenuText(TEXT("AYARLAR"), CenterX, Height * 0.145f, FMath::RoundToInt32(34.f * TextScale), FLinearColor(0.96f, 0.88f, 0.70f, 1.f), 0, true, true);
+		const float LineW = 480.f * TextScale;
+		DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.45f), CenterX - LineW * 0.5f, Height * 0.205f, LineW, FMath::Max(1.5f * TextScale, 1.f));
+
+		const int32 Qual = D->GetQualityLevel();
+		const TCHAR* QualLabel = Qual == 0 ? TEXT("< D\u00DC\u015E\u00DCK >") : (Qual == 2 ? TEXT("< Y\u00DCKSEK >") : TEXT("< ORTA >"));
+		const FString Labels[6] = {
+			TEXT("FARE HIZI"),
+			TEXT("SES"),
+			TEXT("Y EKSEN\u0130"),
+			TEXT("G\u00D6R\u00DCNT\u00DC"),
+			TEXT("FPS"),
+			TEXT("GER\u0130")
+		};
+		const FString Values[6] = {
+			FString::Printf(TEXT("< %.1f >"), D->GetMouseSpeed()),
+			FString::Printf(TEXT("< %d >"), D->GetVolumePercent()),
+			D->GetInvertY() ? TEXT("< TERS >") : TEXT("< NORMAL >"),
+			QualLabel,
+			D->GetShowFps() ? TEXT("< A\u00C7IK >") : TEXT("< KAPALI >"),
+			FString()
+		};
+		DrawMenuRows(Labels, Values, 6, D->GetTitleSelection(), 0.285f, 0.078f, 500.f);
+	}
 }

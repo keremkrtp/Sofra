@@ -6,6 +6,8 @@
 #include "SofraMasked.h"
 #include "SofraPlayerPawn.h"
 #include "AudioDevice.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "EngineUtils.h"
@@ -264,9 +266,9 @@ void ASofraDirector::BeginPlay()
 	{
 		Pawn->SitAt(PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform);
 	}
-	if (FParse::Param(FCommandLine::Get(), TEXT("SofraPauseShot")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("SofraPauseShot")) || FParse::Param(FCommandLine::Get(), TEXT("SofraTitleShot")))
 	{
-		// Duraklatma testi her kosuda varsayilan ayarlarla baslasin.
+		// Duraklatma ve acilis testleri her kosuda varsayilan ayarlarla baslasin.
 		UGameplayStatics::DeleteGameInSlot(SettingsSlotName(), 0);
 	}
 	LoadSettings();
@@ -283,11 +285,13 @@ void ASofraDirector::BeginPlay()
 	const bool bShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraShot"));
 	const bool bFlowTest = FParse::Param(FCommandLine::Get(), TEXT("SofraFlow"));
 	const bool bPauseShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraPauseShot"));
+	const bool bTitleShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraTitleShot"));
+	const bool bModelShotsTest = FParse::Param(FCommandLine::Get(), TEXT("SofraModelShots"));
 	bInputLog = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
 	const bool bNoAutoPause = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest;
+		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest;
 	if (!bNoAutoPause && FSlateApplication::IsInitialized())
 	{
 		AppActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ASofraDirector::OnAppActivationChanged);
@@ -299,7 +303,7 @@ void ASofraDirector::BeginPlay()
 		BellDelayMin = BellDelayMax = 600.f;
 	}
 	// Rastgele gecikmeler: test kosularinda sabit tohum (deterministik).
-	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
+	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
 	if (bFlowTest && !FParse::Param(FCommandLine::Get(), TEXT("SofraFull")))
 	{
 		// Akis testi servis surelerini kisaltir (kurallar ayni yoldan isler). -SofraFull: gercek sureler.
@@ -312,6 +316,25 @@ void ASofraDirector::BeginPlay()
 	if (FParse::Value(FCommandLine::Get(), TEXT("SofraService="), ServiceIndex))
 	{
 		Service = static_cast<ESofraService>(FMath::Clamp(ServiceIndex - 1, 0, static_cast<int32>(ESofraService::Goblet)));
+	}
+
+	bIsAutoRun = FApp::IsUnattended()
+		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
+		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest
+		|| FParse::Param(FCommandLine::Get(), TEXT("SofraFull"))
+		|| bInputLog || ServiceIndex > 0;
+
+	if (bTitleShotTest || !bIsAutoRun)
+	{
+		// Acilis ekrani: gercek sahne arkada (misafirler egik, mumlar yanik, servis baslamamis).
+		EnterTitleScreen();
+		if (bTitleShotTest)
+		{
+			TitleShotStep = 1;
+			TitleShotRealTime = GetWorld()->GetRealTimeSeconds();
+		}
+		return;
 	}
 
 	StartService(true);
@@ -361,6 +384,29 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	if (PauseShotStep > 0)
 	{
 		TickPauseShotTest();
+	}
+	if (TitleShotStep > 0)
+	{
+		TickTitleShotTest();
+	}
+	if (bTitleScreen)
+	{
+		TitleTime += DeltaSeconds;
+		if (ACameraActor* Cam = TitleCamera.Get())
+		{
+			// Masa ustunde iki yana cok yavas gezinen kamera.
+			const float DriftY = FMath::Sin(TitleTime * 0.16f) * 34.f;
+			const float DriftZ = FMath::Cos(TitleTime * 0.11f) * 3.f;
+			const FVector CamLoc(-210.f, DriftY, 148.f + DriftZ);
+			const FVector LookAt(95.f, DriftY * 0.25f, 96.f);
+			Cam->SetActorLocationAndRotation(CamLoc, (LookAt - CamLoc).Rotation());
+		}
+		Fade = FMath::FInterpConstantTo(Fade, FadeTarget, DeltaSeconds, 2.f);
+		if (bTitleStarting && Fade >= 0.99f)
+		{
+			FinishTitleToGame();
+		}
+		return;
 	}
 	if (bPaused || UGameplayStatics::IsGamePaused(this))
 	{
@@ -732,8 +778,9 @@ void ASofraDirector::SkipIntro()
 
 FString ASofraDirector::SettingsSlotName() const
 {
-	// Otomatik duraklatma testinde kullanicinin kayitli ayarini bozmamak icin ayri test yuvasi kullanilir.
-	return FParse::Param(FCommandLine::Get(), TEXT("SofraPauseShot")) ? TEXT("SofraSettings_Test") : TEXT("SofraSettings");
+	// Otomatik menu testlerinde kullanicinin kayitli ayarini bozmamak icin ayri test yuvasi kullanilir.
+	const TCHAR* Cmd = FCommandLine::Get();
+	return (FParse::Param(Cmd, TEXT("SofraPauseShot")) || FParse::Param(Cmd, TEXT("SofraTitleShot"))) ? TEXT("SofraSettings_Test") : TEXT("SofraSettings");
 }
 
 void ASofraDirector::LoadSettings()
@@ -877,14 +924,203 @@ void ASofraDirector::SetPaused(bool bNewPaused)
 	}
 }
 
+void ASofraDirector::EnterTitleScreen()
+{
+	if (bPaused)
+	{
+		SetPaused(false);
+	}
+	bTitleScreen = true;
+	bTitleSettings = false;
+	bTitleStarting = false;
+	TitleSelection = 0;
+	TitleTime = 0.f;
+	bIntro = false;
+	bFailed = false;
+	bInViolation = false;
+	bServiceDone = false;
+	bRaid = false;
+	bRaidPending = false;
+	FinalPhase = 0;
+	MaskOn = 0.f;
+	Hurt = 0.f;
+	Dread = 0.f;
+	DreadTarget = 0.f;
+	Fade = 1.f;
+	FadeTarget = 0.f;
+	CardAlpha = 0.f;
+	CardUntil = -1.f;
+	bCardHeld = false;
+	bControlsHintActive = false;
+	ControlsHintAlpha = 0.f;
+	bHoldInput[0] = bHoldInput[1] = false;
+	Service = ESofraService::Bread;
+
+	FTimerManager& Timers = GetWorldTimerManager();
+	for (FTimerHandle* Handle : { &BellTimer, &CandleTimer, &StareTimer, &WarningTimer, &FailTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &BellHandTimer, &MealTimer, &HandDemoTimer, &LiarTimer, &IntroTimer })
+	{
+		Timers.ClearTimer(*Handle);
+	}
+	FinishTake();
+	RestoreTaken();
+	Marked.Reset();
+	LiarInService.Reset();
+	bSwapTaught = false;
+	StopMusic();
+	StopHeartbeat();
+	ResetProps();
+
+	if (AActor* OldMask = FinalMask.Get()) { OldMask->SetActorHiddenInGame(true); }
+	if (Masked) { Masked->ResetWalk(); }
+
+	for (ASofraCandle* Candle : Candles)
+	{
+		if (Candle) { Candle->Relight(); }
+	}
+	ResetCandleDim();
+	ApplyServiceProps();
+	for (ASofraInteractable* Item : Interactables)
+	{
+		if (!Item) { continue; }
+		if (Item->Service == ESofraService::Bread) { Item->Restore(); }
+		else { Item->Consume(); }
+	}
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest)
+		{
+			Guest->SetStaring(false);
+			Guest->SetEating(false);
+			Guest->SetBowing(true);
+			Guest->SetWatchTarget(nullptr);
+			Guest->SetFrozen(false);
+			Guest->SetPouring(false);
+			Guest->ReleaseHands();
+			Guest->SetEatStyle(ESofraEatStyle::None);
+		}
+	}
+
+	if (ASofraPlayerPawn* Pawn = GetPawn())
+	{
+		Pawn->SetHeldActor(nullptr);
+		Pawn->SitAt(PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform);
+		Pawn->SetActorHiddenInGame(true);
+	}
+	if (!TitleCamera.IsValid() && GetWorld())
+	{
+		ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(FVector(-210.f, 0.f, 148.f), FRotator(-10.f, 0.f, 0.f));
+		if (Cam && Cam->GetCameraComponent())
+		{
+			Cam->GetCameraComponent()->bConstrainAspectRatio = false;
+			Cam->GetCameraComponent()->SetFieldOfView(76.f);
+		}
+		TitleCamera = Cam;
+	}
+	if (ACameraActor* Cam = TitleCamera.Get())
+	{
+		const FVector CamLoc(-210.f, 0.f, 148.f);
+		Cam->SetActorLocationAndRotation(CamLoc, (FVector(95.f, 0.f, 96.f) - CamLoc).Rotation());
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			PC->SetViewTarget(Cam);
+		}
+	}
+	UE_LOG(LogSofra, Log, TEXT("Acilis ekrani: acildi"));
+}
+
+void ASofraDirector::FinishTitleToGame()
+{
+	bTitleScreen = false;
+	bTitleSettings = false;
+	bTitleStarting = false;
+	if (ASofraPlayerPawn* Pawn = GetPawn())
+	{
+		Pawn->SetActorHiddenInGame(false);
+		Pawn->SitAt(PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform);
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+		{
+			PC->SetViewTarget(Pawn);
+			PC->SetInputMode(FInputModeGameOnly());
+			PC->bShowMouseCursor = false;
+		}
+	}
+	Service = ESofraService::Bread;
+	StartService(true);
+	bIntro = true;
+	IntroStart = GetWorld()->GetTimeSeconds();
+	ShowCard(TEXT("acilis"), TEXT("SOFRA"), TEXT("Davetlisin. Kimse sana kurallar\u0131 s\u00F6ylemeyecek. Onlara bak."), IntroTime);
+	GetWorldTimerManager().SetTimer(IntroTimer, this, &ASofraDirector::EndIntro, IntroTime, false);
+}
+
+void ASofraDirector::AdjustSetting(int32 SettingIndex, int32 Delta, bool bCycleQuality)
+{
+	if (SettingIndex == 0)
+	{
+		MouseSpeedTenths = FMath::Clamp(MouseSpeedTenths + (Delta > 0 ? 1 : -1), 3, 25);
+		ApplySettings();
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: fare hizi=%.1f"), GetMouseSpeed());
+	}
+	else if (SettingIndex == 1)
+	{
+		VolumePercent = FMath::Clamp(VolumePercent + (Delta > 0 ? 10 : -10), 0, 100);
+		ApplySettings();
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: ses=%d"), VolumePercent);
+	}
+	else if (SettingIndex == 2)
+	{
+		bInvertYSetting = !bInvertYSetting;
+		ApplySettings();
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: y ekseni=%s"), bInvertYSetting ? TEXT("ters") : TEXT("normal"));
+	}
+	else if (SettingIndex == 3)
+	{
+		QualityLevel = bCycleQuality ? ((QualityLevel + 1) % 3) : FMath::Clamp(QualityLevel + (Delta > 0 ? 1 : -1), 0, 2);
+		SavedQualityLevel = QualityLevel;
+		bQualityFromCmdLine = false;
+		bQualityFromCVarCmdLine = false;
+		ApplyQualitySettings();
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s"), QualityName(QualityLevel));
+	}
+	else if (SettingIndex == 4)
+	{
+		bShowFpsSetting = !bShowFpsSetting;
+		SaveSettings();
+		UE_LOG(LogSofra, Log, TEXT("Ayar: fps=%s"), bShowFpsSetting ? TEXT("acik") : TEXT("kapali"));
+	}
+}
+
 void ASofraDirector::TogglePause()
 {
+	if (bTitleScreen)
+	{
+		if (bTitleSettings && !bTitleStarting)
+		{
+			bTitleSettings = false;
+			TitleSelection = 1;
+		}
+		return;
+	}
 	SetPaused(!bPaused);
 }
 
 void ASofraDirector::PauseMenuMove(int32 Delta)
 {
-	if (!bPaused || Delta == 0)
+	if (Delta == 0)
+	{
+		return;
+	}
+	if (bTitleScreen)
+	{
+		if (bTitleStarting) { return; }
+		const int32 RowCount = bTitleSettings ? 6 : 3;
+		TitleSelection = (TitleSelection + (Delta % RowCount) + RowCount) % RowCount;
+		return;
+	}
+	if (!bPaused)
 	{
 		return;
 	}
@@ -894,51 +1130,70 @@ void ASofraDirector::PauseMenuMove(int32 Delta)
 
 void ASofraDirector::PauseMenuAdjust(int32 Delta)
 {
-	if (!bPaused || Delta == 0)
+	if (Delta == 0)
 	{
 		return;
 	}
-	if (PauseSelection == 1)
+	if (bTitleScreen)
 	{
-		MouseSpeedTenths = FMath::Clamp(MouseSpeedTenths + (Delta > 0 ? 1 : -1), 3, 25);
-		ApplySettings();
-		SaveSettings();
-		UE_LOG(LogSofra, Log, TEXT("Ayar: fare hizi=%.1f"), GetMouseSpeed());
+		if (bTitleSettings && !bTitleStarting && TitleSelection >= 0 && TitleSelection <= 4)
+		{
+			AdjustSetting(TitleSelection, Delta, false);
+		}
+		return;
 	}
-	else if (PauseSelection == 2)
+	if (!bPaused)
 	{
-		VolumePercent = FMath::Clamp(VolumePercent + (Delta > 0 ? 10 : -10), 0, 100);
-		ApplySettings();
-		SaveSettings();
-		UE_LOG(LogSofra, Log, TEXT("Ayar: ses=%d"), VolumePercent);
+		return;
 	}
-	else if (PauseSelection == 3)
+	if (PauseSelection >= 1 && PauseSelection <= 5)
 	{
-		bInvertYSetting = !bInvertYSetting;
-		ApplySettings();
-		SaveSettings();
-		UE_LOG(LogSofra, Log, TEXT("Ayar: y ekseni=%s"), bInvertYSetting ? TEXT("ters") : TEXT("normal"));
-	}
-	else if (PauseSelection == 4)
-	{
-		QualityLevel = FMath::Clamp(QualityLevel + (Delta > 0 ? 1 : -1), 0, 2);
-		SavedQualityLevel = QualityLevel;
-		bQualityFromCmdLine = false;
-		bQualityFromCVarCmdLine = false;
-		ApplyQualitySettings();
-		SaveSettings();
-		UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s"), QualityName(QualityLevel));
-	}
-	else if (PauseSelection == 5)
-	{
-		bShowFpsSetting = !bShowFpsSetting;
-		SaveSettings();
-		UE_LOG(LogSofra, Log, TEXT("Ayar: fps=%s"), bShowFpsSetting ? TEXT("acik") : TEXT("kapali"));
+		AdjustSetting(PauseSelection - 1, Delta, false);
 	}
 }
 
 void ASofraDirector::PauseMenuSelect()
 {
+	if (bTitleScreen)
+	{
+		if (bTitleStarting) { return; }
+		if (!bTitleSettings)
+		{
+			if (TitleSelection == 0)
+			{
+				bTitleStarting = true;
+				FadeTarget = 1.f;
+				UE_LOG(LogSofra, Log, TEXT("Acilis ekrani: basla"));
+			}
+			else if (TitleSelection == 1)
+			{
+				bTitleSettings = true;
+				TitleSelection = 0;
+			}
+			else if (TitleSelection == 2)
+			{
+				UE_LOG(LogSofra, Log, TEXT("Acilis ekrani: cikis"));
+				UKismetSystemLibrary::QuitGame(this, UGameplayStatics::GetPlayerController(this, 0), EQuitPreference::Quit, false);
+			}
+		}
+		else
+		{
+			if (TitleSelection == 2 || TitleSelection == 4)
+			{
+				AdjustSetting(TitleSelection, 1, false);
+			}
+			else if (TitleSelection == 3)
+			{
+				AdjustSetting(3, 1, true);
+			}
+			else if (TitleSelection == 5)
+			{
+				bTitleSettings = false;
+				TitleSelection = 1;
+			}
+		}
+		return;
+	}
 	if (!bPaused)
 	{
 		return;
@@ -950,17 +1205,11 @@ void ASofraDirector::PauseMenuSelect()
 		break;
 	case 3:
 	case 5:
-		PauseMenuAdjust(1);
+		AdjustSetting(PauseSelection - 1, 1, false);
 		break;
 	case 4:
 		// Enter ile goruntu duzeyi dongusel ilerler: dusuk -> orta -> yuksek -> dusuk.
-		QualityLevel = (QualityLevel + 1) % 3;
-		SavedQualityLevel = QualityLevel;
-		bQualityFromCmdLine = false;
-		bQualityFromCVarCmdLine = false;
-		ApplyQualitySettings();
-		SaveSettings();
-		UE_LOG(LogSofra, Log, TEXT("Ayar: goruntu=%s"), QualityName(QualityLevel));
+		AdjustSetting(3, 1, true);
 		break;
 	case 6:
 		RestartFromOpening();
@@ -1009,8 +1258,8 @@ void ASofraDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ASofraDirector::OnAppActivationChanged(const bool bIsActive)
 {
-	// Alt-tab ile pencere odagi gidince otomatik duraklat; odak donunce oyuncu DEVAM diyene kadar duraklatilmis kalir.
-	if (!bIsActive && !bPaused)
+	// Alt-tab ile pencere odagi gidince otomatik duraklat; acilis ekraninda duraklatma acilmaz.
+	if (!bIsActive && !bPaused && !bTitleScreen)
 	{
 		UE_LOG(LogSofra, Log, TEXT("Duraklat: pencere odagi kaybedildi"));
 		SetPaused(true);
@@ -4930,6 +5179,75 @@ void ASofraDirector::TickPauseShotTest()
 			UGameplayStatics::DeleteGameInSlot(SettingsSlotName(), 0);
 			UE_LOG(LogSofra, Log, TEXT("TEST DURAKLAT BITTI"));
 			PauseShotStep = 0;
+			FPlatformMisc::RequestExit(false);
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+void ASofraDirector::TickTitleShotTest()
+{
+	// -SofraTitleShot: acilis ekrani (t1), AYARLAR (t2), geri don + BASLA -> 3 sn sonra (t3) ve cikis.
+	const float RealNow = GetWorld()->GetRealTimeSeconds();
+	switch (TitleShotStep)
+	{
+	case 1:
+		if (bTitleScreen && Fade <= 0.02f && TitleTime >= 1.5f)
+		{
+			TestShot(TEXT("t1_acilis.png"));
+			TitleShotRealTime = RealNow;
+			TitleShotStep = 2;
+		}
+		break;
+	case 2:
+		if (RealNow - TitleShotRealTime >= 0.4f)
+		{
+			// AYARLAR satirina in (1) ve ac.
+			PauseMenuMove(1);
+			PauseMenuSelect();
+			TitleShotRealTime = RealNow;
+			TitleShotStep = 3;
+		}
+		break;
+	case 3:
+		if (RealNow - TitleShotRealTime >= 0.4f)
+		{
+			TestShot(TEXT("t2_ayarlar.png"));
+			TitleShotRealTime = RealNow;
+			TitleShotStep = 4;
+		}
+		break;
+	case 4:
+		if (RealNow - TitleShotRealTime >= 0.4f)
+		{
+			// GERI satirina git (5) ve ana acilis ekranina don, sonra BASLA'yi (0) sec.
+			PauseMenuMove(-1);
+			PauseMenuSelect();
+			PauseMenuMove(-1);
+			PauseMenuSelect();
+			TitleShotMark = RealNow;
+			TitleShotRealTime = RealNow;
+			TitleShotStep = 5;
+		}
+		break;
+	case 5:
+		if (RealNow - TitleShotMark >= 3.0f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST acilis: basladi, acilis ekrani=%d, acilis karti=%d, servis=%s"),
+				bTitleScreen ? 1 : 0, bIntro ? 1 : 0, ServiceName(Service));
+			TestShot(TEXT("t3_basladi.png"));
+			TitleShotRealTime = RealNow;
+			TitleShotStep = 6;
+		}
+		break;
+	case 6:
+		if (RealNow - TitleShotRealTime >= 0.5f)
+		{
+			UGameplayStatics::DeleteGameInSlot(SettingsSlotName(), 0);
+			UE_LOG(LogSofra, Log, TEXT("TEST ACILIS BITTI"));
+			TitleShotStep = 0;
 			FPlatformMisc::RequestExit(false);
 		}
 		break;

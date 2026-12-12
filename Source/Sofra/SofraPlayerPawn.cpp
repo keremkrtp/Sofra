@@ -326,6 +326,10 @@ void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 	{
 		return;
 	}
+	if (const ASofraDirector* D = GetDirector(); D && D->IsMenuOpen())
+	{
+		return;
+	}
 	const FVector2D Axis = Value.Get<FVector2D>();
 	if (FocusLeft > 0.f)
 	{
@@ -357,6 +361,10 @@ void ASofraPlayerPawn::OnInteract(const FInputActionValue& Value)
 	// Odak bos olsa da bildirilir: elde tutulan nesne (tuzluk, kadeh) bakis yonune gore kullanilir.
 	if (ASofraDirector* D = GetDirector())
 	{
+		if (D->IsTitleScreen())
+		{
+			return;
+		}
 		// Acilis karti ekrandayken tik/E sadece karti gecer; masaya dokunmaz.
 		if (D->IsIntro())
 		{
@@ -388,6 +396,10 @@ void ASofraPlayerPawn::OnInteractLeft(const FInputActionValue& Value)
 	// Sag fare tusu: sol el. Ayni yol, el bilgisi yonetmene gider.
 	if (ASofraDirector* D = GetDirector())
 	{
+		if (D->IsTitleScreen())
+		{
+			return;
+		}
 		if (D->IsIntro())
 		{
 			D->SkipIntro();
@@ -457,7 +469,7 @@ void ASofraPlayerPawn::OnPauseToggle()
 
 void ASofraPlayerPawn::OnMenuUp()
 {
-	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	if (ASofraDirector* D = GetDirector(); D && D->IsMenuOpen())
 	{
 		D->PauseMenuMove(-1);
 	}
@@ -465,7 +477,7 @@ void ASofraPlayerPawn::OnMenuUp()
 
 void ASofraPlayerPawn::OnMenuDown()
 {
-	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	if (ASofraDirector* D = GetDirector(); D && D->IsMenuOpen())
 	{
 		D->PauseMenuMove(1);
 	}
@@ -473,7 +485,7 @@ void ASofraPlayerPawn::OnMenuDown()
 
 void ASofraPlayerPawn::OnMenuLeft()
 {
-	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	if (ASofraDirector* D = GetDirector(); D && D->IsMenuOpen())
 	{
 		D->PauseMenuAdjust(-1);
 	}
@@ -481,7 +493,7 @@ void ASofraPlayerPawn::OnMenuLeft()
 
 void ASofraPlayerPawn::OnMenuRight()
 {
-	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	if (ASofraDirector* D = GetDirector(); D && D->IsMenuOpen())
 	{
 		D->PauseMenuAdjust(1);
 	}
@@ -489,7 +501,7 @@ void ASofraPlayerPawn::OnMenuRight()
 
 void ASofraPlayerPawn::OnMenuSelect()
 {
-	if (ASofraDirector* D = GetDirector(); D && D->IsPaused())
+	if (ASofraDirector* D = GetDirector(); D && D->IsMenuOpen())
 	{
 		D->PauseMenuSelect();
 	}
@@ -830,8 +842,9 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	// 1-5: servise atla (test ve sunum icin).
-	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+	// 1-5: servise atla (test ve sunum icin). Acilis ekraninda ve menude calismaz.
+	const ASofraDirector* MenuCheck = GetDirector();
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()); PC && (!MenuCheck || !MenuCheck->IsMenuOpen()))
 	{
 		// Ust sira rakamlar ve numpad (NumLock acikken). bJump=false: sadece acilis kartini gecer.
 		struct FJump { FKey Key; ESofraService Value; bool bJump; };

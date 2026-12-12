@@ -28,8 +28,12 @@ private:
 	void DrawCardLine(const FString& Text, float CenterY, int32 PointSize, const FLinearColor& Color);
 	/** Hizali Slate yazisi (Align: -1 sol, 0 orta, 1 sag). Duraklatma menusu ve kontrol satiri icin. */
 	void DrawMenuText(const FString& Text, float X, float CenterY, int32 PointSize, const FLinearColor& Color, int32 Align = 0, bool bBold = true, bool bShadow = false);
+	/** Duraklatma ve acilis menuleri icin ortak satir cizici. */
+	void DrawMenuRows(const FString* Labels, const FString* Values, int32 Count, int32 Selected, float StartYRatio, float StepYRatio, float BoxWidthBase);
 	/** Duraklatma ekrani: karartma, ayar satirlari ve kontrol satiri. */
 	void DrawPauseMenu(const ASofraDirector* D);
+	/** Acilis ekrani: karartma, buyuk SOFRA basligi ve BASLA/AYARLAR/CIKIS ya da ayar satirlari. */
+	void DrawTitleMenu(const ASofraDirector* D);
 
 	/** Kenarlara dogru opaklasan beyaz doku; renklendirilip ekrana gerilir. */
 	UPROPERTY(Transient)

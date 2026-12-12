@@ -371,8 +371,13 @@ public:
 	/** Su an tiklamak bir sey yapar mi (nisangah halka olur). */
 	bool WantsRing(const ASofraInteractable* Focus) const;
 
-	// Duraklatma menusu ve ayarlar.
+	// Duraklatma menusu, acilis ekrani ve ayarlar.
 	bool IsPaused() const { return bPaused; }
+	bool IsTitleScreen() const { return bTitleScreen; }
+	bool IsTitleSettings() const { return bTitleSettings; }
+	bool IsMenuOpen() const { return bPaused || bTitleScreen; }
+	int32 GetTitleSelection() const { return TitleSelection; }
+	void EnterTitleScreen();
 	void SetPaused(bool bNewPaused);
 	void TogglePause();
 	int32 GetPauseSelection() const { return PauseSelection; }
@@ -637,11 +642,14 @@ private:
 	bool bQuietClose = false;
 	FTimerHandle MealTimer;
 
-	// Otomatik testler (-SofraShot, -SofraFlow, -SofraPauseShot).
+	// Otomatik testler (-SofraShot, -SofraFlow, -SofraPauseShot, -SofraTitleShot).
 	void RunShotTest();
 	void TickFlowTest();
 	void TickPauseShotTest();
+	void TickTitleShotTest();
 	void TestShot(const TCHAR* Name);
+	void AdjustSetting(int32 SettingIndex, int32 Delta, bool bCycleQuality = false);
+	void FinishTitleToGame();
 	FString SettingsSlotName() const;
 	void LoadSettings();
 	void SaveSettings() const;
@@ -834,4 +842,16 @@ private:
 	int32 PauseShotStep = 0;
 	float PauseShotRealTime = 0.f;
 	float PauseShotGameMark = 0.f;
+
+	// Acilis ekrani durumu ve -SofraTitleShot testi.
+	bool bTitleScreen = false;
+	bool bTitleSettings = false;
+	bool bTitleStarting = false;
+	bool bIsAutoRun = false;
+	int32 TitleSelection = 0;
+	float TitleTime = 0.f;
+	TWeakObjectPtr<class ACameraActor> TitleCamera;
+	int32 TitleShotStep = 0;
+	float TitleShotRealTime = 0.f;
+	float TitleShotMark = 0.f;
 };
