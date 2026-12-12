@@ -162,6 +162,20 @@ void ASofraHUD::DrawHUD()
 		}
 	}
 
+	// Ilk servis kontrol satiri: sahne ustunde, kararmanin altinda; duraklatma acikken gizli.
+	const float HintAlpha = (!bPaused && D) ? D->GetControlsHintAlpha() : 0.f;
+	if (HintAlpha > 0.01f)
+	{
+		const float TextScale = Height / 720.f;
+		const float PillW = 760.f * TextScale;
+		const float PillH = 30.f * TextScale;
+		const float PillY = Height * 0.955f;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.52f * HintAlpha), CenterX - PillW * 0.5f, PillY - PillH * 0.5f, PillW, PillH);
+		DrawMenuText(
+			TEXT("Fare: bak    Sol tu\u015F (bas\u0131l\u0131 tut): sa\u011F el    Sa\u011F tu\u015F (bas\u0131l\u0131 tut): sol el    ESC: duraklat"),
+			CenterX, PillY, FMath::RoundToInt32(13.f * TextScale), FLinearColor(0.90f, 0.85f, 0.76f, 0.85f * HintAlpha), 0, false, true);
+	}
+
 	// Servis arasi: ekran kararir, yeni servisle acilir.
 	const float Fade = D ? D->GetFade() : 0.f;
 	if (Fade > 0.004f)

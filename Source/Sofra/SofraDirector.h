@@ -353,6 +353,8 @@ public:
 	int32 GetVolumePercent() const { return VolumePercent; }
 	bool GetInvertY() const { return bInvertYSetting; }
 	void RestartFromOpening();
+	/** Ilk serviste acilis karti sonrasi kisa sureli kontrol satiri opakligi (0-1). */
+	float GetControlsHintAlpha() const { return ControlsHintAlpha; }
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -729,4 +731,10 @@ private:
 	int32 VolumePercent = 100;
 	bool bInvertYSetting = false;
 	float UnpausedRealTime = -10.f;
+
+	// Ilk servis kontrol ipucu (oturumda yalnizca bir kez, ~7 sn).
+	bool bControlsHintShown = false;
+	bool bControlsHintActive = false;
+	float ControlsHintElapsed = 0.f;
+	float ControlsHintAlpha = 0.f;
 };

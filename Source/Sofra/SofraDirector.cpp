@@ -338,6 +338,46 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	CardAlpha = FMath::FInterpConstantTo(CardAlpha, bCardOn ? 1.f : 0.f, DeltaSeconds, bCardOn ? 4.f : 5.f);
 	Fade = FMath::FInterpConstantTo(Fade, FadeTarget, DeltaSeconds, 2.f);
 
+	// Ilk servis kontrol satiri: acilis karti bitip sahne acilinca ~7 sn yavasca belirir ve soner.
+	if (Service != ESofraService::Bread || bIntro || bFailed)
+	{
+		bControlsHintActive = false;
+		ControlsHintAlpha = 0.f;
+	}
+	else
+	{
+		if (!bControlsHintShown && !bControlsHintActive && Fade < 0.5f)
+		{
+			bControlsHintShown = true;
+			bControlsHintActive = true;
+			ControlsHintElapsed = 0.f;
+		}
+		if (bControlsHintActive)
+		{
+			ControlsHintElapsed += DeltaSeconds;
+			constexpr float HintTotal = 7.f;
+			constexpr float FadeInSec = 0.8f;
+			constexpr float FadeOutSec = 1.2f;
+			if (ControlsHintElapsed >= HintTotal)
+			{
+				bControlsHintActive = false;
+				ControlsHintAlpha = 0.f;
+			}
+			else if (ControlsHintElapsed < FadeInSec)
+			{
+				ControlsHintAlpha = ControlsHintElapsed / FadeInSec;
+			}
+			else if (ControlsHintElapsed > HintTotal - FadeOutSec)
+			{
+				ControlsHintAlpha = (HintTotal - ControlsHintElapsed) / FadeOutSec;
+			}
+			else
+			{
+				ControlsHintAlpha = 1.f;
+			}
+		}
+	}
+
 	// Elde tutulan nesne bakisin sag altinda durur.
 	if (ASofraInteractable* Item = Held.Get())
 	{
@@ -2505,6 +2545,10 @@ bool ASofraDirector::WantsRing(const ASofraInteractable* Focus) const
 void ASofraDirector::Fail()
 {
 	bFailed = true;
+	// Yanip bastan baslayinca kontrol ipucu bu oturumda bir daha cikmasin.
+	bControlsHintShown = true;
+	bControlsHintActive = false;
+	ControlsHintAlpha = 0.f;
 	FTimerManager& Timers = GetWorldTimerManager();
 	for (FTimerHandle* Handle : { &BellTimer, &StareTimer, &ElderTimer, &FollowTimer, &AdvanceTimer, &MaskedTimer, &DemoTimer, &SeqTimer, &DutyTimer, &HintTimer, &MealTimer, &HandDemoTimer, &LiarTimer })
 	{
