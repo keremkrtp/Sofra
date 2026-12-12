@@ -397,7 +397,7 @@ public:
 	float GetCardAlpha() const { return CardAlpha; }
 
 	/** Acilis ya da jenerik karti ekranda mi (herhangi bir tus ya da tik gecer). */
-	bool IsIntro() const { return bIntro || bCredits; }
+	bool IsIntro() const { return bIntro || bIntroScene || bCredits; }
 	void SkipIntro();
 
 	/** Su an tiklamak bir sey yapar mi (nisangah halka olur). */
@@ -988,4 +988,36 @@ private:
 	/** Ayarlar paneli satirindan ayar: Enter (secenek ilerler) ya da A/D. Geri satirinda true doner. */
 	bool SettingsRowSelect(int32 Row);
 	void SettingsRowAdjust(int32 Row, int32 Delta);
+
+	// Acilis sahnesi (~10 sn, yazisiz): kapidan masa boyunca izleme, goturme, yuruyup oturma.
+	void StartIntroScene();
+	void TickIntroScene(float DeltaSeconds);
+	void RequestSkipIntroScene();
+	void FinishIntroScene(bool bSkipped);
+	void CleanupIntroScene();
+	void TickIntroShotTest(float DeltaSeconds);
+
+	bool bIntroScene = false;
+	bool bIntroScenePlayed = false;
+	bool bIntroSkipping = false;
+	bool bIntroGrabbed = false;
+	bool bIntroFlinched = false;
+	bool bIntroPulled = false;
+	bool bIntroTakenLogged = false;
+	bool bIntroRelit = false;
+	bool bIntroSeatedLogged = false;
+	float IntroSceneTime = 0.f;
+	float IntroWalkStepClock = 0.f;
+	TWeakObjectPtr<ASofraGuest> IntroTempGuest;
+	TWeakObjectPtr<AActor> IntroChair;
+	FTransform IntroChairHome = FTransform::Identity;
+	TWeakObjectPtr<ASofraCandle> IntroSeatCandle;
+
+	// -SofraIntroShot / -SofraIntroSkip otomatik sahne testi.
+	bool bIntroShotTest = false;
+	bool bIntroSkipTest = false;
+	bool bIntroSkipInjected = false;
+	float IntroTestWait = 0.f;
+	float IntroTestExitClock = -1.f;
+	int32 IntroShotNext = 0;
 };

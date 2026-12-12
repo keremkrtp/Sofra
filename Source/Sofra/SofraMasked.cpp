@@ -420,7 +420,10 @@ void ASofraMasked::ResetWalk()
 	PauseLeft = 0.f;
 	bHalted = false;
 	bAtReach = false;
+	bIntroControl = false;
+	bIntroMoving = false;
 	ReachAlpha = 0.f;
+	SetBodyLean(0.f, 0.f);
 	GrabTarget.Reset();
 	Hand->SetVisibility(false, true);
 	Arm->SetVisibility(false);
@@ -602,6 +605,10 @@ void ASofraMasked::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	TickHand(DeltaSeconds);
 	TickBodyAnimation(DeltaSeconds);
+	if (bIntroControl)
+	{
+		return;
+	}
 	if (State != EState::Walking)
 	{
 		return;
@@ -915,6 +922,37 @@ bool ASofraMasked::ConsumeFootPlant()
 	}
 	bFootPlantPending = false;
 	return true;
+}
+
+void ASofraMasked::SetIntroPose(const FVector& Feet, float Yaw, bool bMoving, float LeanFwd, float LeanSide)
+{
+	EnsurePath();
+	bIntroControl = true;
+	bIntroMoving = bMoving;
+	State = EState::Walking;
+	bAtReach = false;
+	bStaged = false;
+	bStageMoving = false;
+	bHalted = false;
+	bHoldFacing = false;
+	PauseLeft = 0.f;
+	SetActorHiddenInGame(false);
+	SetLit(true);
+	SetActorLocationAndRotation(Feet, FRotator(0.f, Yaw, 0.f));
+	SetBodyLean(LeanFwd, LeanSide);
+}
+
+void ASofraMasked::EndIntroPose()
+{
+	if (!bIntroControl)
+	{
+		return;
+	}
+	bIntroControl = false;
+	bIntroMoving = false;
+	SetBodyLean(0.f, 0.f);
+	GrabShoulder(nullptr);
+	ResetWalk();
 }
 
 void ASofraMasked::TickBodyAnimation(float DeltaSeconds)

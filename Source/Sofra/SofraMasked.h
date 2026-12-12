@@ -105,7 +105,7 @@ public:
 
 	/** Su an adim atiyor mu (durmus ya da beklemiyor). Ayak sesi icin. */
 	UFUNCTION(BlueprintPure, Category = "Sofra")
-	bool IsMoving() const { return (State == EState::Walking && !bHalted && PauseLeft <= 0.f && !bStaged) || bStageMoving; }
+	bool IsMoving() const { return bIntroControl ? bIntroMoving : ((State == EState::Walking && !bHalted && PauseLeft <= 0.f && !bStaged) || bStageMoving); }
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsFinished() const { return State == EState::Finished; }
@@ -168,6 +168,10 @@ public:
 	bool HasSkeletalBody() const { return bHasSkeletalBody; }
 	/** Yuruyus dongusunde sol/sag ayak yere bastiysa bir kez true doner. */
 	bool ConsumeFootPlant();
+
+	/** Acilis sahnesi: Maskeli'yi verilen konum, yon, yurume ve omurga egimiyle dogrudan surer. */
+	void SetIntroPose(const FVector& Feet, float Yaw, bool bMoving, float LeanFwd, float LeanSide);
+	void EndIntroPose();
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
@@ -280,4 +284,6 @@ private:
 	float LastLoggedWalkSpeed = -1.f;
 	bool bLoggedWalkStride = false;
 	bool bFootPlantPending = false;
+	bool bIntroControl = false;
+	bool bIntroMoving = false;
 };

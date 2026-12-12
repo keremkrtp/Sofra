@@ -433,6 +433,14 @@ void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 		return;
 	}
 	const FVector2D Axis = Value.Get<FVector2D>();
+	if (bIntroCamActive)
+	{
+		const float Sens = LookSensitivity * MouseSpeedScale;
+		const float PitchDelta = Axis.Y * Sens * (bInvertY ? -1.f : 1.f);
+		IntroOffsetYaw = FMath::Clamp(IntroOffsetYaw + Axis.X * Sens, -25.f, 25.f);
+		IntroOffsetPitch = FMath::Clamp(IntroOffsetPitch + PitchDelta, -25.f, 20.f);
+		return;
+	}
 	if (ASofraDirector* D = GetDirector(); D && D->WantsSpoonMouse())
 	{
 		// Corba kasigi kalkarken fare yatay hareketi kasigi dengeler; bakis yerinde kalir.
@@ -995,6 +1003,15 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 			UE_LOG(LogSofraInput, Log, TEXT("GIRDI bakis: yaw %.1f pitch %.1f"), LookYaw, LookPitch);
 		}
 	}
+	if (bIntroCamActive)
+	{
+		TickIntroCamera(DeltaSeconds);
+		if (!bIntroHandsHidden)
+		{
+			TickHand(DeltaSeconds);
+		}
+		return;
+	}
 	TickLook(DeltaSeconds);
 	TickHand(DeltaSeconds);
 
@@ -1473,4 +1490,104 @@ void ASofraPlayerPawn::UpdateHandFillLight(float DeltaSeconds, float RightLiftCm
 	HandFillLight->SetRelativeLocation(FVector(14.f, HandFillSideY, 7.f));
 	HandFillLight->SetIntensity(Intensity);
 	HandFillLight->SetVisibility(Intensity > 0.01f);
+}
+
+void ASofraPlayerPawn::SetIntroHandsHidden(bool bInHidden)
+{
+	if (bIntroHandsHidden == bInHidden)
+	{
+		return;
+	}
+	bIntroHandsHidden = bInHidden;
+	for (USceneComponent* Comp : { static_cast<USceneComponent*>(HandMesh.Get()), static_cast<USceneComponent*>(ArmMesh.Get()),
+		static_cast<USceneComponent*>(LeftHandMesh.Get()), static_cast<USceneComponent*>(LeftArmMesh.Get()),
+		WristRight.Get(), WristLeft.Get(), SpoonPivot.Get(), BreadPivot.Get(),
+		static_cast<USceneComponent*>(MorselMesh.Get()), static_cast<USceneComponent*>(PourStream.Get()) })
+	{
+		if (Comp)
+		{
+			Comp->SetHiddenInGame(bInHidden, true);
+		}
+	}
+	if (bInHidden && HandFillLight)
+	{
+		HandFillAlpha = 0.f;
+		HandFillLight->SetIntensity(0.f);
+		HandFillLight->SetVisibility(false);
+	}
+	else if (!bInHidden)
+	{
+		// Oturma aninda eller masanin biraz altindan kalkip kenara yerlessin.
+		const FTransform Body = GetActorTransform();
+		const FVector RestRight = Body.TransformPosition(HandRest);
+		const FVector RestLeft = Body.TransformPosition(FVector(HandRest.X, -HandRest.Y, HandRest.Z));
+		bHandPlaced = true;
+		HandLocation = RestRight + Body.TransformVector(FVector(-12.f, 0.f, -20.f));
+		LeftHandLocation = RestLeft + Body.TransformVector(FVector(-12.f, 0.f, -20.f));
+	}
+}
+
+void ASofraPlayerPawn::SetIntroCamera(const FVector& WorldPos, const FRotator& BaseRot, float FovDeg, float HandsAlpha, float OffsetDecay)
+{
+	if (!bIntroCamActive)
+	{
+		bIntroCamActive = true;
+		IntroOffsetYaw = 0.f;
+		IntroOffsetPitch = 0.f;
+		FocusLeft = 0.f;
+		FlinchLeft = 0.f;
+		if (ASofraInteractable* Old = Focus.Get())
+		{
+			Old->SetHighlighted(false);
+		}
+		Focus.Reset();
+	}
+	IntroCamPos = WorldPos;
+	IntroCamBaseRot = BaseRot;
+	IntroCamFov = FMath::Clamp(FovDeg, 55.f, 95.f);
+	IntroHandsAlpha = FMath::Clamp(HandsAlpha, 0.f, 1.f);
+	IntroOffsetDecay = FMath::Max(OffsetDecay, 0.f);
+	SetIntroHandsHidden(IntroHandsAlpha <= 0.01f);
+	TickIntroCamera(0.f);
+}
+
+void ASofraPlayerPawn::TickIntroCamera(float DeltaSeconds)
+{
+	if (!bIntroCamActive)
+	{
+		return;
+	}
+	if (IntroOffsetDecay > 0.f && DeltaSeconds > 0.f)
+	{
+		IntroOffsetYaw = FMath::FInterpTo(IntroOffsetYaw, 0.f, DeltaSeconds, IntroOffsetDecay);
+		IntroOffsetPitch = FMath::FInterpTo(IntroOffsetPitch, 0.f, DeltaSeconds, IntroOffsetDecay);
+	}
+	SetActorLocation(IntroCamPos);
+	BaseYaw = IntroCamBaseRot.Yaw;
+	SetActorRotation(FRotator(0.f, BaseYaw, 0.f));
+	if (Camera)
+	{
+		Camera->SetFieldOfView(IntroCamFov);
+		Camera->PostProcessBlendWeight = 0.f;
+	}
+	LookYaw = IntroOffsetYaw;
+	LookPitch = FMath::Clamp(IntroCamBaseRot.Pitch + IntroOffsetPitch, -75.f, 55.f);
+	TargetYaw = LookYaw;
+	TargetPitch = LookPitch;
+	ApplyLook();
+}
+
+void ASofraPlayerPawn::ClearIntroCamera(const FTransform& Seat)
+{
+	bIntroCamActive = false;
+	IntroOffsetYaw = 0.f;
+	IntroOffsetPitch = 0.f;
+	IntroOffsetDecay = 0.f;
+	IntroHandsAlpha = 1.f;
+	if (Camera)
+	{
+		Camera->SetFieldOfView(85.f);
+	}
+	SetIntroHandsHidden(false);
+	SitAt(Seat);
 }
