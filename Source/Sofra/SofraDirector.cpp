@@ -229,6 +229,11 @@ void ASofraDirector::BeginPlay()
 	{
 		Pawn->SitAt(PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform);
 	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("SofraPauseShot")))
+	{
+		// Duraklatma testi her kosuda varsayilan ayarlarla baslasin.
+		UGameplayStatics::DeleteGameInSlot(SettingsSlotName(), 0);
+	}
 	LoadSettings();
 	ApplySettings();
 	if (Masked)
@@ -242,12 +247,12 @@ void ASofraDirector::BeginPlay()
 
 	const bool bShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraShot"));
 	const bool bFlowTest = FParse::Param(FCommandLine::Get(), TEXT("SofraFlow"));
+	const bool bPauseShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraPauseShot"));
 	bInputLog = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
 	const bool bNoAutoPause = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest
-		|| FParse::Param(FCommandLine::Get(), TEXT("SofraPauseShot"));
+		|| bShotTest || bFlowTest || bPauseShotTest;
 	if (!bNoAutoPause && FSlateApplication::IsInitialized())
 	{
 		AppActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ASofraDirector::OnAppActivationChanged);
@@ -259,7 +264,7 @@ void ASofraDirector::BeginPlay()
 		BellDelayMin = BellDelayMax = 600.f;
 	}
 	// Rastgele gecikmeler: test kosularinda sabit tohum (deterministik).
-	Rng.Initialize((bShotTest || bFlowTest) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
+	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
 	if (bFlowTest && !FParse::Param(FCommandLine::Get(), TEXT("SofraFull")))
 	{
 		// Akis testi servis surelerini kisaltir (kurallar ayni yoldan isler). -SofraFull: gercek sureler.
@@ -278,7 +283,7 @@ void ASofraDirector::BeginPlay()
 
 	// Acilis karti: sahne arkada hazir bekler, kart gecince servis bastan baslar.
 	// Testlerde ve -SofraService ile baslatilan kosularda atlanir; tam akis testinde kisa tutulur.
-	const float Intro = (bShotTest || ServiceIndex > 0) ? 0.f : (bFlowTest ? 2.f : IntroTime);
+	const float Intro = (bShotTest || bPauseShotTest || ServiceIndex > 0) ? 0.f : (bFlowTest ? 2.f : IntroTime);
 	if (Intro > 0.f)
 	{
 		bIntro = true;
@@ -290,6 +295,11 @@ void ASofraDirector::BeginPlay()
 	if (bShotTest)
 	{
 		RunShotTest();
+	}
+	else if (bPauseShotTest)
+	{
+		PauseShotStep = 1;
+		PauseShotRealTime = GetWorld()->GetRealTimeSeconds();
 	}
 	else if (bFlowTest)
 	{
@@ -310,6 +320,10 @@ void ASofraDirector::BeginPlay()
 void ASofraDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (PauseShotStep > 0)
+	{
+		TickPauseShotTest();
+	}
 	if (bPaused || UGameplayStatics::IsGamePaused(this))
 	{
 		return;
@@ -4209,4 +4223,89 @@ void ASofraDirector::RunShotTest()
 	{
 		FPlatformMisc::RequestExit(false);
 	}), Delay + 2.f * StareDuration + 10.5f, false);
+}
+
+void ASofraDirector::TickPauseShotTest()
+{
+	// -SofraPauseShot: 3 sn sonra duraklatir (p1), iki satir asagi inip degeri arttirir (p2),
+	// menuyu kapatir, 2 sn sonra oyun surerken ve kontrol ipucu gorunurken goruntu alip (p3) cikar.
+	const float RealNow = GetWorld()->GetRealTimeSeconds();
+	const float GameNow = GetWorld()->GetTimeSeconds();
+
+	switch (PauseShotStep)
+	{
+	case 1:
+		if (GameNow - ServiceStartTime >= 3.f)
+		{
+			SetPaused(true);
+			PauseShotGameMark = GameNow;
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 2;
+		}
+		break;
+	case 2:
+		if (RealNow - PauseShotRealTime >= 0.3f)
+		{
+			TestShot(TEXT("p1_duraklat.png"));
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 3;
+		}
+		break;
+	case 3:
+		if (RealNow - PauseShotRealTime >= 0.4f)
+		{
+			// Bir satir asagi (FARE HIZI): bir artir (1.0 -> 1.1); bir satir daha asagi (SES): bir artir (100 sinir).
+			PauseMenuMove(1);
+			PauseMenuAdjust(1);
+			PauseMenuMove(1);
+			PauseMenuAdjust(1);
+			if (const USofraSettingsSave* Check = Cast<USofraSettingsSave>(UGameplayStatics::LoadGameFromSlot(SettingsSlotName(), 0)))
+			{
+				UE_LOG(LogSofra, Log, TEXT("Ayar: kalicilik dogrulandi (fare hizi=%.1f, ses=%d, y ekseni=%s)"),
+					Check->MouseSpeedTenths * 0.1f, Check->VolumePercent, Check->bInvertY ? TEXT("ters") : TEXT("normal"));
+			}
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 4;
+		}
+		break;
+	case 4:
+		if (RealNow - PauseShotRealTime >= 0.3f)
+		{
+			TestShot(TEXT("p2_ayar.png"));
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 5;
+		}
+		break;
+	case 5:
+		if (RealNow - PauseShotRealTime >= 0.4f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST duraklatma: oyun zamani farki=%.3f sn (0 olmali)"), GameNow - PauseShotGameMark);
+			SetPaused(false);
+			PauseShotGameMark = GetWorld()->GetTimeSeconds();
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 6;
+		}
+		break;
+	case 6:
+		if (GetWorld()->GetTimeSeconds() - PauseShotGameMark >= 2.f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST devam: oyun zamani +%.2f sn ilerledi, kontrol ipucu opaklik=%.2f"),
+				GetWorld()->GetTimeSeconds() - PauseShotGameMark, ControlsHintAlpha);
+			TestShot(TEXT("p3_devam.png"));
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 7;
+		}
+		break;
+	case 7:
+		if (RealNow - PauseShotRealTime >= 0.5f)
+		{
+			UGameplayStatics::DeleteGameInSlot(SettingsSlotName(), 0);
+			UE_LOG(LogSofra, Log, TEXT("TEST DURAKLAT BITTI"));
+			PauseShotStep = 0;
+			FPlatformMisc::RequestExit(false);
+		}
+		break;
+	default:
+		break;
+	}
 }

@@ -298,8 +298,9 @@ void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
 	const float BoxW = 480.f * TextScale;
 	const float BoxH = 42.f * TextScale;
 	const float BoxLeft = CenterX - BoxW * 0.5f;
-	const float LabelX = BoxLeft + 24.f * TextScale;
-	const float ValueX = BoxLeft + BoxW - 20.f * TextScale;
+	const float MarkerX = BoxLeft + 18.f * TextScale;
+	const float LabelX = BoxLeft + 42.f * TextScale;
+	const float ValueX = BoxLeft + BoxW - 22.f * TextScale;
 	const int32 RowFontSize = FMath::RoundToInt32(20.f * TextScale);
 
 	for (int32 Index = 0; Index < 6; ++Index)
@@ -313,10 +314,10 @@ void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
 			DrawRect(FLinearColor(0.98f, 0.88f, 0.62f, 0.95f), BoxLeft, BoxTop, 5.f * TextScale, BoxH);
 			DrawRect(FLinearColor(0.94f, 0.82f, 0.56f, 0.45f), BoxLeft, BoxTop, BoxW, 1.f);
 			DrawRect(FLinearColor(0.94f, 0.82f, 0.56f, 0.45f), BoxLeft, BoxTop + BoxH - 1.f, BoxW, 1.f);
+			DrawMenuText(TEXT(">"), MarkerX, RowY, RowFontSize, FLinearColor(1.0f, 0.90f, 0.62f, 1.f), -1, true, true);
 		}
 		const FLinearColor RowColor = bSel ? FLinearColor(1.0f, 0.96f, 0.84f, 1.f) : FLinearColor(0.70f, 0.65f, 0.56f, 0.92f);
-		const FString LabelText = bSel ? (TEXT("> ") + Labels[Index]) : Labels[Index];
-		DrawMenuText(LabelText, LabelX, RowY, RowFontSize, RowColor, -1, true, bSel);
+		DrawMenuText(Labels[Index], LabelX, RowY, RowFontSize, RowColor, -1, true, bSel);
 		if (!Values[Index].IsEmpty())
 		{
 			const FLinearColor ValColor = bSel ? FLinearColor(1.0f, 0.92f, 0.68f, 1.f) : FLinearColor(0.66f, 0.61f, 0.53f, 0.90f);

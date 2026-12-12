@@ -563,9 +563,10 @@ private:
 	bool bQuietClose = false;
 	FTimerHandle MealTimer;
 
-	// Otomatik testler (-SofraShot, -SofraFlow).
+	// Otomatik testler (-SofraShot, -SofraFlow, -SofraPauseShot).
 	void RunShotTest();
 	void TickFlowTest();
+	void TickPauseShotTest();
 	void TestShot(const TCHAR* Name);
 	FString SettingsSlotName() const;
 	void LoadSettings();
@@ -740,4 +741,9 @@ private:
 	float ControlsHintElapsed = 0.f;
 	float ControlsHintAlpha = 0.f;
 	FDelegateHandle AppActivationHandle;
+
+	// -SofraPauseShot testi (duraklatma, ayar ve devam goruntuleri).
+	int32 PauseShotStep = 0;
+	float PauseShotRealTime = 0.f;
+	float PauseShotGameMark = 0.f;
 };
