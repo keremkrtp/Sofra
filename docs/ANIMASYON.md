@@ -20,7 +20,14 @@ Anim Blueprint ve Mixamo klipleri gerekmedi.
   - Bakış: kafa tamamını, boyun yarısını, omurga bir kısmını alır; maske kafa eklemine bağlı.
   - Mesh yoksa eski hal aynen çalışır.
 - **Test:** `Scripts\run_shot_test.bat -SofraShotEat` yeme anını da görüntüler (`Saved/Shots/0_yeme_*.png`).
-- **Sırada:** Maskeli (`Maskeli_Govde`) aynı yolla: yürüme ve uzanma.
+- **Maskeli (`SofraMasked`):** aynı rig betiği `Maskeli_Govde`'yi 200 cm'ye ölçekleyip `SK_Maskeli` çıkarır
+  (`set SOFRA_RIG_HEIGHT=2.0`, `set SOFRA_RIG_NAME=SK_Maskeli`; kaynak `Art/Rig/Maskeli_Rig.blend`).
+  Kemik sürme ortak yardımcıda: `FSofraSkeleton` (`SofraSkeleton.h/.cpp`).
+  - Yürürken adım atar: uyluk ±24°, öne salınan bacakta diz bükülür, kalça her adımda iner, kalça ve omuzlar ters döner.
+  - Kollar yanda asılı, adımların tersine sallanır; gövde hafif kambur, nefes alır.
+  - Kafa oyuncuyu yavaşça izler (boyun yarısını alır); maske kafa kemiğine bağlı.
+  - Uzun soluk el masaya uzanırken iskeletin sağ omzundan çıkar, iskeletin kendi sağ kolu omuzda toplanır.
+  - Test: `Scripts\run_shot_test.bat -SofraShotMasked` (`Saved/Shots/0_maskeli_*.png`).
 
 ## Kodun bugün yaptığı
 

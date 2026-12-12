@@ -4,6 +4,7 @@
 #include "SofraInteractable.h"
 #include "SofraMasked.h"
 #include "SofraPlayerPawn.h"
+#include "Camera/CameraActor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "EngineUtils.h"
@@ -3950,6 +3951,46 @@ void ASofraDirector::RunShotTest()
 		{
 			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->SetEating(false); Guest->SetEatStyle(ESofraEatStyle::None); } }
 		}), Delay - 3.f, false);
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("SofraShotMasked")) && Masked)
+	{
+		// -SofraShotMasked: Maskeli masanin etrafinda yurur (iskeletli adim, kafa oyuncuyu izler); yolda goruntulenir.
+		Delay = FMath::Max(Delay, 24.f);
+		FTimerHandle WalkHandle;
+		GetWorldTimerManager().SetTimer(WalkHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			Masked->ResetWalk();
+			Masked->BeginWalk();
+		}), 1.f, false);
+		// Oyuncunun kamerasi Maskeli'yi cogu yerde gormez: test kamerasi onu cift karede yandan, tek karede capraz onden izler.
+		ACameraActor* TestCam = GetWorld()->SpawnActor<ACameraActor>();
+		for (int32 Index = 0; Index < 12; ++Index)
+		{
+			FTimerHandle CamHandle;
+			GetWorldTimerManager().SetTimer(CamHandle, FTimerDelegate::CreateWeakLambda(this, [this, TestCam, Index]()
+			{
+				APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+				if (!TestCam || !PC) { return; }
+				const FVector At = Masked->GetActorLocation();
+				const FVector Fwd = Masked->GetActorForwardVector();
+				const FVector Right = Masked->GetActorRightVector();
+				const FVector From = At + (Index % 2 == 0 ? Right * 330.f + FVector(0.f, 0.f, 115.f) : Fwd * 290.f + Right * 140.f + FVector(0.f, 0.f, 150.f));
+				const FVector Look = At + FVector(0.f, 0.f, 105.f);
+				TestCam->SetActorLocationAndRotation(From, (Look - From).Rotation());
+				PC->SetViewTarget(TestCam);
+			}), 1.8f + Index * 1.6f, false);
+			Shot(*FString::Printf(TEXT("0_maskeli_%02d.png"), Index), 2.f + Index * 1.6f);
+		}
+		FTimerHandle StopHandle;
+		GetWorldTimerManager().SetTimer(StopHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			Masked->ResetWalk();
+			if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+			{
+				PC->SetViewTarget(PC->GetPawn());
+			}
+		}), Delay - 2.f, false);
 	}
 
 	Shot(TEXT("1_bekleme.png"), Delay);

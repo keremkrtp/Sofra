@@ -3,12 +3,13 @@
 Calistirma (Blender 5.0):
   blender -b --factory-startup --python Scripts/rig/rig_guest.py -- <girdi.fbx> <cikti.fbx> <cikti.blend> [test_png_oneki]
 
-- Model 175 cm'ye olceklenir, ~12k ucgene indirilir (oyundaki static mesh ile ayni yogunluk).
+- Model 175 cm'ye (SOFRA_RIG_HEIGHT) olceklenir; Maskeli_Govde ayni Tripo sablonundan, ayni eklemlerle rig'lenir, ~12k ucgene indirilir (oyundaki static mesh ile ayni yogunluk).
 - Iskelet eklem yerleri modelin kesitlerinden olculdu (Scripts/rig/measure_body.py); model +X'e bakar, sol taraf +Y.
 - Agirliklar Blender'in otomatik (isi) agirligiyla verilir.
 - Test oneki verilirse oturan, sag eli agizda, sol eli masada bir pozla goruntu alinir (yalniz kontrol; FBX dinlenme pozunda cikar).
 """
 import math
+import os
 import sys
 
 import bpy
@@ -19,7 +20,9 @@ SRC, OUT_FBX, OUT_BLEND = args[0], args[1], args[2]
 TEST = args[3] if len(args) > 3 else None
 
 MODEL_HEIGHT = 0.981   # Tripo modelinin kendi boyu
-TARGET_HEIGHT = 1.75   # m (Unreal'da 175 cm)
+# m (Unreal'da 175 cm). Maskeli icin: set SOFRA_RIG_HEIGHT=2.0 ve SOFRA_RIG_NAME=SK_Maskeli
+TARGET_HEIGHT = float(os.environ.get("SOFRA_RIG_HEIGHT", "1.75"))
+MESH_NAME = os.environ.get("SOFRA_RIG_NAME", "SK_Misafir")
 TARGET_TRIS = 12000
 S = TARGET_HEIGHT / MODEL_HEIGHT
 
@@ -85,8 +88,8 @@ def prepare_mesh():
     for o in list(bpy.context.scene.objects):
         if o is not mesh:
             bpy.data.objects.remove(o, do_unlink=True)
-    mesh.name = "SK_Misafir"
-    mesh.data.name = "SK_Misafir"
+    mesh.name = MESH_NAME
+    mesh.data.name = MESH_NAME
     bpy.context.view_layer.objects.active = mesh
     mesh.select_set(True)
     mesh.scale = (mesh.scale[0] * S, mesh.scale[1] * S, mesh.scale[2] * S)

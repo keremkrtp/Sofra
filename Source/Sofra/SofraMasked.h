@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "SofraSkeleton.h"
 #include "SofraMasked.generated.h"
 
 class UPointLightComponent;
+class UPoseableMeshComponent;
 class UStaticMeshComponent;
 
 /**
@@ -28,6 +30,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> Head;
+
+	/** Iskeletli govde (SK_Maskeli). Varsa yurur (adim, kalca, kol sallama), kafasi oyuncuyu izler. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
+	TObjectPtr<UPoseableMeshComponent> Skel;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> Mask;
@@ -127,6 +133,14 @@ private:
 	void EnsurePath();
 	void FaceCamera(float DeltaSeconds);
 	void TickHand(float DeltaSeconds);
+	void TickSkeleton(float DeltaSeconds);
+	FSofraSkeleton Skeleton;
+	float WalkPhase = 0.f;
+	float WalkAmount = 0.f;
+	FRotator HeadLook = FRotator::ZeroRotator;
+	/** Maskenin kafa kemigine gore yeri (dinlenme pozunda olculur); her karede kafayi izler. */
+	FTransform MaskFromHead = FTransform::Identity;
+	bool bMaskFollowsHead = false;
 
 	TArray<FVector> WorldPath;
 	/** Yolun ve hizin ilk hali: her servis basinda buna donulur. */

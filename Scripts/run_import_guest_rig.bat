@@ -1,6 +1,7 @@
 @echo off
-rem Iskeletli misafir govdesini (SK_Misafir) iceri alir. FBX'i yeniden uretmek icin once Blender'da:
+rem Iskeletli govdeleri (SK_Misafir, SK_Maskeli) iceri alir. FBX'leri yeniden uretmek icin once Blender'da:
 rem   blender -b --factory-startup --python Scripts\rig\rig_guest.py -- <Misafir_Govde.fbx> <SK_Misafir.fbx> <Misafir_Rig.blend>
+rem   (maskeli: set SOFRA_RIG_HEIGHT=2.0 ve SOFRA_RIG_NAME=SK_Maskeli; Maskeli_Govde.fbx -> SK_Maskeli.fbx). Yalniz biri: set SOFRA_ONLY=SK_Maskeli
 setlocal
 set "UE=C:\Program Files\Epic Games\UE_5.8"
 rem Motor baska yere kuruluysa: set SOFRA_UE=D:\UE_5.8 (ya da D:\UE_5.8 / D:\Epic Games\UE_5.8 kendiliginden bulunur).

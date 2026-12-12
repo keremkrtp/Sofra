@@ -1,7 +1,11 @@
-# Iskeletli misafir govdesini (Content/Sofra/Characters/Guest/SK_Misafir/SK_Misafir.fbx) iceri alir.
-# Cikti: SK_Misafir (skeletal mesh), SK_Misafir_Skeleton, MI_SK_Misafir; materyal ustu: M_Sofra_Skin
-# (M_Sofra_Prop'un kopyasi, skeletal mesh kullanimi acik). Dokular Misafir_Govde'den (T_Misafir_Govde_D/N).
-# FBX Blender'da uretilir: Scripts/rig/rig_guest.py. Calistirma: Scripts\run_import_guest_rig.bat
+# Iskeletli govdeleri iceri alir (FBX'ler Blender'da uretilir: Scripts/rig/rig_guest.py).
+#   SK_Misafir: Content/Sofra/Characters/Guest/SK_Misafir/SK_Misafir.fbx  (dokular Misafir_Govde'den)
+#   SK_Maskeli: Content/Sofra/Characters/Masked/SK_Maskeli/SK_Maskeli.fbx (dokular Maskeli_Govde'den)
+# Her biri icin SK_<Ad>, SK_<Ad>_Skeleton ve MI_SK_<Ad>. Ortak materyal ustu: M_Sofra_Skin
+# (M_Sofra_Prop'un kopyasi, skeletal mesh kullanimi acik). Yalniz biri: set SOFRA_ONLY=SK_Maskeli
+# Calistirma: Scripts\run_import_guest_rig.bat
+import os
+
 import unreal
 
 tools = unreal.AssetToolsHelpers.get_asset_tools()
@@ -9,11 +13,13 @@ eal = unreal.EditorAssetLibrary
 mel = unreal.MaterialEditingLibrary
 
 CONTENT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())
-DEST = "/Game/Sofra/Characters/Guest/SK_Misafir"
-FBX = CONTENT + "Sofra/Characters/Guest/SK_Misafir/SK_Misafir.fbx"
 SKIN_MASTER = "/Game/Sofra/Characters/Guest/M_Sofra_Skin"
 PROP_MASTER = "/Game/Sofra/Materials/M_Sofra_Prop"
-TEX = "/Game/Sofra/Characters/Misafir_Govde"
+# (ad, klasor, doku modeli, roughness)
+BODIES = [
+    ("SK_Misafir", "Guest", "Misafir_Govde", 0.85),
+    ("SK_Maskeli", "Masked", "Maskeli_Govde", 0.95),
+]
 
 
 def skin_master():
@@ -26,21 +32,22 @@ def skin_master():
     return mat
 
 
-def material(master):
-    path = f"{DEST}/MI_SK_Misafir"
+def material(master, dest, name, tex_model, roughness):
+    path = f"{dest}/MI_{name}"
+    tex = f"/Game/Sofra/Characters/{tex_model}"
     mi = eal.load_asset(path) if eal.does_asset_exist(path) else tools.create_asset(
-        "MI_SK_Misafir", DEST, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        f"MI_{name}", dest, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     mel.set_material_instance_parent(mi, master)
-    mel.set_material_instance_texture_parameter_value(mi, "BaseTex", eal.load_asset(f"{TEX}/T_Misafir_Govde_D"))
-    mel.set_material_instance_texture_parameter_value(mi, "NormalTex", eal.load_asset(f"{TEX}/T_Misafir_Govde_N"))
+    mel.set_material_instance_texture_parameter_value(mi, "BaseTex", eal.load_asset(f"{tex}/T_{tex_model}_D"))
+    mel.set_material_instance_texture_parameter_value(mi, "NormalTex", eal.load_asset(f"{tex}/T_{tex_model}_N"))
     mel.set_material_instance_scalar_parameter_value(mi, "Metallic", 0.0)
-    mel.set_material_instance_scalar_parameter_value(mi, "Roughness", 0.85)
+    mel.set_material_instance_scalar_parameter_value(mi, "Roughness", roughness)
     mel.update_material_instance(mi)
     eal.save_asset(path)
     return mi
 
 
-def import_mesh():
+def import_mesh(fbx, dest, name):
     ui = unreal.FbxImportUI()
     ui.set_editor_property("import_mesh", True)
     ui.set_editor_property("import_as_skeletal", True)
@@ -53,36 +60,50 @@ def import_mesh():
     data.set_editor_property("import_morph_targets", False)
     data.set_editor_property("use_t0_as_ref_pose", False)
     task = unreal.AssetImportTask()
-    task.filename = FBX
-    task.destination_path = DEST
-    task.destination_name = "SK_Misafir"
+    task.filename = fbx
+    task.destination_path = dest
+    task.destination_name = name
     task.automated = True
     task.replace_existing = True
     task.save = True
     task.options = ui
     tools.import_asset_tasks([task])
-    return eal.load_asset(f"{DEST}/SK_Misafir")
+    return eal.load_asset(f"{dest}/{name}")
 
 
-def main():
-    mi = material(skin_master())
-    mesh = import_mesh()
+def import_body(master, name, folder, tex_model, roughness):
+    dest = f"/Game/Sofra/Characters/{folder}/{name}"
+    fbx = f"{CONTENT}Sofra/Characters/{folder}/{name}/{name}.fbx"
+    if not os.path.exists(fbx):
+        unreal.log_warning(f"SOFRA_RIG atlandi (fbx yok): {fbx}")
+        return
+    mi = material(master, dest, name, tex_model, roughness)
+    mesh = import_mesh(fbx, dest, name)
     if not isinstance(mesh, unreal.SkeletalMesh):
-        unreal.log_error(f"SOFRA_RIG skeletal mesh gelmedi: {mesh}")
+        unreal.log_error(f"SOFRA_RIG skeletal mesh gelmedi: {name} -> {mesh}")
         return
     # Yuvalar kopya struct gelir: yenisi kurulup geri yazilir.
     mats = [unreal.SkeletalMaterial(material_interface=mi, material_slot_name=slot.get_editor_property("material_slot_name"))
             for slot in mesh.get_editor_property("materials")]
     mesh.set_editor_property("materials", mats)
-    eal.save_asset(f"{DEST}/SK_Misafir")
+    eal.save_asset(f"{dest}/{name}")
     box = mesh.get_bounds().box_extent
     origin = mesh.get_bounds().origin
-    unreal.log_warning(f"SOFRA_RIG SK_Misafir: materyal {mesh.get_editor_property('materials')[0].get_editor_property('material_interface').get_name()}, "
-               f"merkez ({origin.x:.1f}, {origin.y:.1f}, {origin.z:.1f}), yari boyut ({box.x:.1f}, {box.y:.1f}, {box.z:.1f})")
+    unreal.log_warning(f"SOFRA_RIG {name}: materyal {mesh.get_editor_property('materials')[0].get_editor_property('material_interface').get_name()}, "
+                       f"merkez ({origin.x:.1f}, {origin.y:.1f}, {origin.z:.1f}), yari boyut ({box.x:.1f}, {box.y:.1f}, {box.z:.1f})")
     # Kemik yerleri: sol taraf -Y, ileri +X olmali (Unreal "mixamorig:" onekini atar).
     pose = mesh.skeleton.get_reference_pose()
-    for name in ("Head", "LeftArm", "LeftToeBase"):
-        loc = pose.get_ref_bone_pose(name, unreal.AnimPoseSpaces.WORLD).translation
-        unreal.log_warning(f"SOFRA_RIG kemik {name}: ({loc.x:.1f}, {loc.y:.1f}, {loc.z:.1f})")
+    for bone in ("Head", "LeftArm", "LeftToeBase"):
+        loc = pose.get_ref_bone_pose(bone, unreal.AnimPoseSpaces.WORLD).translation
+        unreal.log_warning(f"SOFRA_RIG {name} kemik {bone}: ({loc.x:.1f}, {loc.y:.1f}, {loc.z:.1f})")
+
+
+def main():
+    only = [n for n in os.environ.get("SOFRA_ONLY", "").split(",") if n]
+    master = skin_master()
+    for name, folder, tex_model, roughness in BODIES:
+        if not only or name in only:
+            import_body(master, name, folder, tex_model, roughness)
+
 
 main()

@@ -2,6 +2,7 @@
 #include "SofraTypes.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
@@ -36,6 +37,11 @@ ASofraMasked::ASofraMasked()
 	Head->SetRelativeLocation(FVector(0.f, 0.f, 188.f));
 	Head->SetRelativeScale3D(FVector(0.32f));
 	Head->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	Skel = CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("Skel"));
+	Skel->SetupAttachment(Root);
+	Skel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Skel->SetVisibility(false);
 
 	Mask = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mask"));
 	Mask->SetupAttachment(Root);
@@ -139,6 +145,7 @@ ASofraMasked::ASofraMasked()
 void ASofraMasked::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	bMaskFollowsHead = false;
 	if (bGrayboxColors)
 	{
 		// Neredeyse siyah, cok hafif koyu kirmizi izli pelerin ve govde.
@@ -209,6 +216,39 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 			EyeLeft->SetVisibility(false);
 			EyeRight->SetVisibility(false);
 		}
+
+		// Iskeletli govde: 200 cm, A pozu. Statik govde ve pelerin parcalari gizlenir; uzanan uzun el (Hand/Arm) kalir.
+		if (Skeleton.Init(Skel, TEXT("/Game/Sofra/Characters/Masked/SK_Maskeli/SK_Maskeli"), TEXT("SK_Maskeli")))
+		{
+			Skel->SetVisibility(true);
+			if (UMaterialInstanceDynamic* SkinMaterial = Skel->CreateDynamicMaterialInstance(0))
+			{
+				SkinMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.085f, 0.024f, 0.030f));
+				SkinMaterial->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+			}
+			Body->SetVisibility(false);
+			Head->SetVisibility(false);
+			EyeLeft->SetVisibility(false);
+			EyeRight->SetVisibility(false);
+			for (const TArray<TObjectPtr<UStaticMeshComponent>>* Parts : { &CloakParts, &CloakTrimParts })
+			{
+				for (UStaticMeshComponent* Part : *Parts)
+				{
+					if (Part && Part->GetAttachParent() == Root) { Part->SetVisibility(false); }
+				}
+			}
+			if (const FSofraSkeleton::FBone* HeadBone = Skeleton.Find(TEXT("Head")))
+			{
+				// Dinlenme pozunda maske koke gore neredeyse, kafa kemigine gore de orada kalir (TickSkeleton tasir).
+				MaskFromHead = Mask->GetRelativeTransform().GetRelativeTransform(FTransform(HeadBone->RefRot, HeadBone->RefPos, HeadBone->RefScale));
+				bMaskFollowsHead = true;
+			}
+			TickSkeleton(0.f);
+		}
+		else
+		{
+			Skel->SetVisibility(false);
+		}
 	}
 }
 
@@ -258,6 +298,11 @@ void ASofraMasked::BeginWalk()
 	bAtReach = false;
 	ReachAlpha = 0.f;
 	State = EState::Walking;
+	if (Skeleton.IsValid())
+	{
+		UE_LOG(LogTemp, Log, TEXT("Maskeli iskelet: maske %s gorunur=%d, kafa %s, kafa olcegi %s"), *Mask->GetComponentLocation().ToString(), Mask->IsVisible() ? 1 : 0,
+			*Skel->GetComponentTransform().TransformPosition(Skeleton.Location(TEXT("Head"))).ToString(), *Skeleton.Find(TEXT("Head"))->RefScale.ToString());
+	}
 	SetActorHiddenInGame(false);
 }
 
@@ -308,7 +353,10 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 	{
 		return;
 	}
-	const FVector Shoulder = GetActorLocation() + FVector(0.f, 0.f, 152.f);
+	// Iskelette uzun kol iskeletin sag omzundan cikar (iskeletin kendi sag kolu o sirada gizlenir).
+	const FVector Shoulder = Skeleton.IsValid()
+		? Skel->GetComponentTransform().TransformPosition(Skeleton.Location(TEXT("RightArm")))
+		: GetActorLocation() + FVector(0.f, 0.f, 152.f);
 	const FVector Rest = Shoulder + FVector(0.f, 0.f, -35.f);
 	const FVector At = FMath::Lerp(Rest, HandTarget, FMath::SmoothStep(0.f, 1.f, ReachAlpha));
 	FVector Flat = At - Shoulder;
@@ -338,6 +386,95 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 		Arm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
 		Arm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
 	}
+}
+
+void ASofraMasked::TickSkeleton(float DeltaSeconds)
+{
+	if (!Skeleton.IsValid() || (DeltaSeconds > 0.f && IsHidden()))
+	{
+		return;
+	}
+	const FSofraSkeleton& S = Skeleton;
+
+	// Yuruyus: adim boyu ~70 cm, her adim yarim dongu. Durunca bacaklar yavasca toplanir.
+	const bool bMoving = IsMoving();
+	WalkAmount = DeltaSeconds > 0.f ? FMath::FInterpTo(WalkAmount, bMoving ? 1.f : 0.f, DeltaSeconds, 5.f) : 0.f;
+	if (bMoving)
+	{
+		WalkPhase += DeltaSeconds * PI * WalkSpeed / 70.f;
+	}
+	const float Amount = WalkAmount;
+	const float Swing = FMath::DegreesToRadians(24.f) * Amount;
+	const FSofraSkeleton::FBone* Hips = S.Find(TEXT("Hips"));
+	const float LegLen = S.Find(TEXT("LeftUpLeg"))->Length + S.Find(TEXT("LeftLeg"))->Length;
+	// Destek bacagi egikken kalca iner (ayak yerde kalsin); her adimda hafif yukari asagi.
+	const float Stance = Swing * FMath::Abs(FMath::Sin(WalkPhase));
+	S.SetLocation(TEXT("Hips"), Hips->RefPos - FVector(0.f, 0.f, LegLen * (1.f - FMath::Cos(Stance)) + 1.5f * Amount));
+	S.SetRotation(TEXT("Hips"), FRotator(0.f, 5.f * Amount * FMath::Sin(WalkPhase), 0.f).Quaternion() * Hips->RefRot);
+
+	static const TCHAR* UpLegs[2] = { TEXT("LeftUpLeg"), TEXT("RightUpLeg") };
+	static const TCHAR* Legs[2] = { TEXT("LeftLeg"), TEXT("RightLeg") };
+	static const TCHAR* Feet[2] = { TEXT("LeftFoot"), TEXT("RightFoot") };
+	static const TCHAR* Clavs[2] = { TEXT("LeftShoulder"), TEXT("RightShoulder") };
+	static const TCHAR* Arms[2] = { TEXT("LeftArm"), TEXT("RightArm") };
+	static const TCHAR* Fores[2] = { TEXT("LeftForeArm"), TEXT("RightForeArm") };
+	static const TCHAR* HandsN[2] = { TEXT("LeftHand"), TEXT("RightHand") };
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const float Out = Side == 1 ? 1.f : -1.f;
+		const float Phase = WalkPhase + (Side == 1 ? PI : 0.f);
+		const float Thigh = Swing * FMath::Sin(Phase);
+		// Bacak one salinirken diz bukulur, yere basinca uzar.
+		const float Knee = Amount * FMath::DegreesToRadians(8.f + 45.f * FMath::Max(0.f, FMath::Cos(Phase)));
+		S.Aim(UpLegs[Side], FVector(FMath::Sin(Thigh), 0.04f * Out, -FMath::Cos(Thigh)), FVector::ForwardVector, FVector::ForwardVector);
+		S.Aim(Legs[Side], FVector(FMath::Sin(Thigh - Knee), 0.03f * Out, -FMath::Cos(Thigh - Knee)), FVector::ForwardVector, FVector::ForwardVector);
+		S.Aim(Feet[Side], FVector(1.f, 0.06f * Out, -0.3f + 0.4f * FMath::Max(0.f, FMath::Cos(Phase)) * Amount), FVector::UpVector, FVector::UpVector);
+	}
+
+	// Govde: hafif kambur, nefes; omuzlar kalcanin tersine doner.
+	const float Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	const float Breath = 0.012f * FMath::Sin(Time * 2.f * PI / 5.f);
+	const float Hunch = FMath::DegreesToRadians(8.f);
+	const FQuat Counter = FRotator(0.f, -7.f * Amount * FMath::Sin(WalkPhase), 0.f).Quaternion();
+	S.SetRotation(TEXT("Spine"), Counter * FSofraSkeleton::Tilt(Hunch * 0.3f) * S.Find(TEXT("Spine"))->RefRot);
+	S.SetRotation(TEXT("Spine1"), Counter * FSofraSkeleton::Tilt(Hunch * 0.65f + Breath) * S.Find(TEXT("Spine1"))->RefRot);
+	const FQuat SpineQ = Counter * FSofraSkeleton::Tilt(Hunch - Breath);
+	S.SetRotation(TEXT("Spine2"), SpineQ * S.Find(TEXT("Spine2"))->RefRot);
+
+	// Kafa: oyuncuyu yavasca izler (boyun yarisini alir).
+	FRotator WantLook(-12.f, 0.f, 0.f);
+	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		const FVector HeadWorld = Skel->GetComponentTransform().TransformPosition(S.Location(TEXT("Head")));
+		const FVector Local = GetActorTransform().InverseTransformVectorNoScale(Camera->GetCameraLocation() - HeadWorld);
+		const FRotator ToCam = Local.Rotation();
+		WantLook = FRotator(FMath::Clamp(ToCam.Pitch, -45.f, 25.f), FMath::Clamp(FRotator::NormalizeAxis(ToCam.Yaw), -75.f, 75.f), 0.f);
+	}
+	HeadLook = DeltaSeconds > 0.f ? FMath::RInterpTo(HeadLook, WantLook, DeltaSeconds, 2.5f) : WantLook;
+	const FQuat Look = HeadLook.Quaternion();
+	S.SetRotation(TEXT("Neck"), FQuat::Slerp(SpineQ, Look, 0.5f) * S.Find(TEXT("Neck"))->RefRot);
+	S.SetRotation(TEXT("Head"), Look * S.Find(TEXT("Head"))->RefRot);
+
+	// Kollar: yanda asili, adimlarin tersine sallanir; dirsek hafif bukuk.
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const float Out = Side == 1 ? 1.f : -1.f;
+		const float Phase = WalkPhase + (Side == 1 ? PI : 0.f);
+		S.Aim(Clavs[Side], SpineQ.RotateVector(S.Find(Clavs[Side])->RefDir) + FVector(0.f, 0.f, -0.06f), SpineQ.RotateVector(FVector::ForwardVector), FVector::ForwardVector);
+		const FVector ArmDir(-0.32f * Amount * FMath::Sin(Phase) - 0.05f, 0.2f * Out, -1.f);
+		const FVector ForeDir = ArmDir + FVector(0.28f, -0.04f * Out, 0.f);
+		S.Aim(Arms[Side], ArmDir, -FVector::ForwardVector, -FVector::ForwardVector);
+		S.Aim(Fores[Side], ForeDir, -FVector::ForwardVector, -FVector::ForwardVector);
+		S.Aim(HandsN[Side], ForeDir + FVector(0.05f, 0.f, 0.f), -FVector::ForwardVector, -FVector::ForwardVector);
+	}
+	if (bMaskFollowsHead)
+	{
+		// Skel koke sifir konumla bagli: kemigin bilesen uzayi koke gore uzaydir.
+		Mask->SetRelativeTransform(MaskFromHead * S.Transform(TEXT("Head")));
+	}
+
+	// Uzun el masaya uzanirken iskeletin sag kolu omuzda toplanir (iki sag kol gorunmesin).
+	S.SetScale(TEXT("RightArm"), ReachAlpha > 0.01f ? 0.02f : 1.f);
 }
 
 void ASofraMasked::SetHalted(bool bInHalted)
@@ -378,6 +515,7 @@ void ASofraMasked::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	TickHand(DeltaSeconds);
+	TickSkeleton(DeltaSeconds);
 	if (State != EState::Walking)
 	{
 		return;
