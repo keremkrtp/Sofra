@@ -134,7 +134,7 @@ void ASofraHUD::DrawMaskEyes(float MaskOn)
 		auto Shape = [&](float U, float Sgn, float& C, float& H)
 		{
 			const float O = U * Sgn;
-			C = CenterY - RadY * (0.16f * O + 0.10f * FMath::Square(FMath::Max(O, 0.f)));
+			C = CenterY - RadY * (0.06f * O + 0.14f * FMath::Square(FMath::Max(O, 0.f)));
 			H = RadY * FMath::Pow(FMath::Max(1.f - U * U, 0.f), 0.8f);
 		};
 		TArray<FCol> Cols[2];
