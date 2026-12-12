@@ -1,4 +1,5 @@
 #include "SofraMasked.h"
+#include "SofraPerf.h"
 #include "SofraBodyAnimInstance.h"
 #include "SofraTypes.h"
 #include "Animation/AnimSequence.h"
@@ -766,7 +767,7 @@ void ASofraMasked::SetupSkeletalBody()
 		? LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Sofra/Characters/Anim/A_Masked_Stand.A_Masked_Stand"))
 		: nullptr;
 
-	if (!SkelMesh || !AnimWalk || !AnimStand)
+	if (!SkelMesh || !AnimWalk || !AnimStand || SofraPerf::NoSkel())
 	{
 		bHasSkeletalBody = false;
 		SkeletalBody->SetVisibility(false);
@@ -925,6 +926,7 @@ void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 	}
 
 	const bool bMoving = IsMoving();
+	SofraPerf::ApplyBody(SkeletalBody, true);
 	const float BaseSpeedCmPerSec = (WalkCycleSeconds > KINDA_SMALL_NUMBER) ? (WalkStrideCm / WalkCycleSeconds) : 82.4f;
 	const float WalkRate = (BaseSpeedCmPerSec > KINDA_SMALL_NUMBER) ? FMath::Clamp(WalkSpeed / BaseSpeedCmPerSec, 0.4f, 4.0f) : 1.f;
 	if (bMoving && (!bLoggedWalkStride || FMath::Abs(WalkSpeed - LastLoggedWalkSpeed) > 1.f))
