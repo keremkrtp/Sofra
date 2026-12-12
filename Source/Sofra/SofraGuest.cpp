@@ -750,7 +750,12 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 				{
 					PoleDir = FVector(0.f, Side, -1.f).GetSafeNormal();
 				}
-				const FVector Elbow = DrawShoulder + Dir * Along + PoleDir * Bend;
+				FVector Elbow = DrawShoulder + Dir * Along + PoleDir * Bend;
+				if (NudgeLeft > 0.f && bRight == (NudgeSide > 0.f))
+				{
+					const float T = 1.f - FMath::Clamp(NudgeLeft / 0.6f, 0.f, 1.f);
+					Elbow.Y += NudgeSide * 8.f * FMath::Sin(PI * FMath::Pow(T, 0.7f));
+				}
 
 				// Ust kolun genis ucu omuz kapagina gomulur, dar ucu dirsekte on kolla bindirilir; kucuk kure eklemi kapatir.
 				const FVector UpperDir = (Elbow - DrawShoulder).GetSafeNormal();
@@ -994,7 +999,8 @@ void ASofraGuest::SetupSkeletalBody()
 	SkeletalBody->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
 	// A_Sit_Idle_Table sandalyeye otursun (oturak hasiri dizlerden cikmasin), boyun HeadPivot altinda bulussun.
-	SkeletalBody->SetRelativeLocation(FVector(-1.0f, 0.f, 1.0f));
+	SkelBodyBaseLoc = FVector(-1.0f, 0.f, 1.0f);
+	SkeletalBody->SetRelativeLocation(SkelBodyBaseLoc);
 	SkeletalBody->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
 	SkeletalBody->SetRelativeScale3D(FVector(0.96f));
 
@@ -1042,12 +1048,39 @@ FVector ASofraGuest::GetAnimatedShoulder(bool bRight) const
 	return FVector(0.f, bRight ? 16.0f : -16.0f, 95.0f);
 }
 
+void ASofraGuest::PlayNudge()
+{
+	NudgeLeft = 0.6f;
+	NudgeSide = 1.f;
+	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		const float Dot = FVector::DotProduct(Camera->GetCameraLocation() - GetActorLocation(), GetActorRightVector());
+		NudgeSide = Dot >= 0.f ? 1.f : -1.f;
+	}
+}
+
 void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 {
+	float NudgePush = 0.f;
+	if (NudgeLeft > 0.f)
+	{
+		NudgeLeft = FMath::Max(NudgeLeft - DeltaSeconds, 0.f);
+		const float T = 1.f - FMath::Clamp(NudgeLeft / 0.6f, 0.f, 1.f);
+		NudgePush = FMath::Sin(PI * FMath::Pow(T, 0.7f));
+	}
+
 	if (!bHasSkeletalBody || !SkeletalBody)
 	{
+		if (Body && bBodyBaseCaptured && NudgePush > 0.f)
+		{
+			Body->SetRelativeLocation(BodyBaseLoc + FVector(0.f, NudgeSide * 5.f * NudgePush, 0.f));
+		}
 		return;
 	}
+
+	SkeletalBody->SetRelativeLocation(SkelBodyBaseLoc + FVector(0.f, NudgeSide * 5.5f * NudgePush, 0.f));
+	// +X ileri bakan aktorde iskelet -90 yaw ile durur; oyuncuya dogru yana egilme icin pitch/roll uygulanir.
+	SkeletalBody->SetRelativeRotation(FRotator(NudgeSide * 6.f * NudgePush, -90.f, 0.f));
 
 	const float Rate = bFrozen ? 0.f : 1.f;
 	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
@@ -1089,6 +1122,11 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 		Socket.X = FMath::Clamp(Socket.X + 1.5f, -8.f, 12.f);
 		Socket.Y = FMath::Clamp(Socket.Y, bRight ? 12.f : -20.f, bRight ? 20.f : -12.f);
 		Socket.Z = FMath::Clamp(Socket.Z - 3.0f, 86.f, 104.f);
+		if (NudgePush > 0.f && bRight == (NudgeSide > 0.f))
+		{
+			Socket.Y += NudgeSide * 6.5f * NudgePush;
+			Socket.Z += 1.5f * NudgePush;
+		}
 		LiveShoulder[Index] = Socket;
 
 		if (UStaticMeshComponent* Cap = ShoulderCap[Index].Get())

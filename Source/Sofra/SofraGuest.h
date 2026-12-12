@@ -124,6 +124,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void Nod();
 
+	/** Kisa durtme (~0.6 sn): misafirin omzu ve dirsegi oyuncuya dogru itilir. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void PlayNudge();
+
 	/** Basin donme noktasi (dunya): goz temasi gosterisinde yuz buraya egilir. */
 	FVector GetHeadLocation() const;
 
@@ -257,5 +261,8 @@ private:
 	FName BoneArmR = NAME_None;
 	FVector LiveShoulder[2] = { FVector(0.f, -16.f, 95.f), FVector(0.f, 16.f, 95.f) };
 	FVector HeadPivotBaseLoc = FVector(0.f, 0.f, 108.f);
+	FVector SkelBodyBaseLoc = FVector(-1.0f, 0.f, 1.0f);
+	float NudgeLeft = 0.f;
+	float NudgeSide = 1.f;
 	TWeakObjectPtr<UStaticMeshComponent> ShoulderCap[2];
 };
