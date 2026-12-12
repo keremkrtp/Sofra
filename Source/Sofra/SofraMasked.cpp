@@ -736,6 +736,7 @@ void ASofraMasked::SetupSkeletalBody()
 		AnimInst->Configure(AnimStand, AnimWalk, 5.f, 0.f);
 		// Durusta masaya hafif one egik (~10 derece), yuruyuste dik/uzun siluet (fazla kamburlugu al).
 		AnimInst->SetBaseSpinePitch(10.f, -28.f);
+		AnimInst->SetSpineLean(BodyLeanForward, BodyLeanSide, 10.f);
 		AnimInst->SetBlendState(0.f, 1.f, 1.f);
 	}
 
@@ -807,6 +808,20 @@ void ASofraMasked::SetupSkeletalBody()
 	}
 }
 
+void ASofraMasked::SetBodyLean(float ForwardDeg, float SideDeg)
+{
+	BodyLeanForward = FMath::Clamp(ForwardDeg, -30.f, 60.f);
+	BodyLeanSide = FMath::Clamp(SideDeg, -40.f, 40.f);
+	if (bHasSkeletalBody && SkeletalBody)
+	{
+		if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
+		{
+			// ~0.3 sn yumusak gecis (exp interp hizi 10 -> 0.3 sn'de %95).
+			AnimInst->SetSpineLean(BodyLeanForward, BodyLeanSide, 10.f);
+		}
+	}
+}
+
 void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 {
 	if (!bHasSkeletalBody || !SkeletalBody)
@@ -821,6 +836,7 @@ void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
 	{
 		AnimInst->SetBlendState(bMoving ? 1.f : 0.f, 1.f, WalkRate);
+		AnimInst->SetSpineLean(BodyLeanForward, BodyLeanSide, 10.f);
 		AnimInst->SetArmHide(true, HideReachArm);
 	}
 
@@ -845,6 +861,11 @@ void ASofraMasked::TickBodyAnimation(float DeltaSeconds)
 	{
 		Mask->SetRelativeLocation(HeadPos + HeadDeltaQuat.RotateVector(MaskBaseOffset));
 		Mask->SetRelativeRotation((HeadDeltaQuat * MaskBaseRot).Rotator());
+	}
+	// Yuz isigi maskenin onunde sabit mesafede kalir: one egilince maske isigin icine girip beyaza patlamasin.
+	if (Glow)
+	{
+		Glow->SetRelativeLocation(HeadPos + HeadDeltaQuat.RotateVector(FVector(55.f, 0.f, -18.f)));
 	}
 	if (EyeLeft && EyeLeft->IsVisible())
 	{

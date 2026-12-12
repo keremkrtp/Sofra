@@ -946,11 +946,66 @@ namespace
 			}), FirstGuestShot + Index * 0.60f, false);
 		}
 
+		// a17..a20: Maskeli oturan misafirin (105,108) arkasinda durur; 0, 20, 35 ileri ve 35+15 yana egilme (onden gorunum).
+		const float LeanCamTime = FirstGuestShot + 3.60f;
+		{
+			FTimerHandle LeanSetupHandle;
+			World->GetTimerManager().SetTimer(LeanSetupHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, Camera]()
+			{
+				Camera->GetCameraComponent()->SetFieldOfView(72.f);
+				const FVector CamFrom(118.f, -30.f, 152.f);
+				const FVector CamAt(105.f, 145.f, 136.f);
+				Camera->SetActorLocationAndRotation(CamFrom, (CamAt - CamFrom).Rotation());
+				if (APlayerController* PC = World->GetFirstPlayerController()) { PC->SetViewTarget(Camera); }
+				for (TActorIterator<ASofraMasked> It(World); It; ++It)
+				{
+					It->ResetWalk();
+					It->SetActorHiddenInGame(false);
+					It->SetLit(true);
+					It->SetActorLocationAndRotation(FVector(105.f, 168.f, 0.f), FRotator(0.f, -90.f, 0.f));
+					It->SetBodyLean(0.f, 0.f);
+				}
+			}), LeanCamTime, false);
+		}
+
+		struct FLeanCase { float Fwd; float Side; const TCHAR* File; };
+		static const FLeanCase LeanCases[4] = {
+			{  0.f,  0.f, TEXT("a17.png") },
+			{ 20.f,  0.f, TEXT("a18.png") },
+			{ 35.f,  0.f, TEXT("a19.png") },
+			{ 35.f, 15.f, TEXT("a20.png") },
+		};
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const float ApplyAt = LeanCamTime + Index * 0.85f;
+			const float ShotAt = ApplyAt + 0.70f;
+			const float Fwd = LeanCases[Index].Fwd;
+			const float Side = LeanCases[Index].Side;
+			const TCHAR* FileName = LeanCases[Index].File;
+			if (Index > 0)
+			{
+				FTimerHandle ApplyHandle;
+				World->GetTimerManager().SetTimer(ApplyHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, Fwd, Side]()
+				{
+					for (TActorIterator<ASofraMasked> It(World); It; ++It)
+					{
+						It->SetBodyLean(Fwd, Side);
+					}
+				}), ApplyAt, false);
+			}
+			FTimerHandle LeanShotHandle;
+			World->GetTimerManager().SetTimer(LeanShotHandle, FTimerDelegate::CreateWeakLambda(Camera, [Fwd, Side, FileName]()
+			{
+				UE_LOG(LogSofraAnimShot, Log, TEXT("AnimShot %s: Lean=(%.0f, %.0f)"), FileName, Fwd, Side);
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / FileName, false, false);
+			}), ShotAt, false);
+		}
+
 		FTimerHandle ExitHandle;
 		World->GetTimerManager().SetTimer(ExitHandle, FTimerDelegate::CreateWeakLambda(Camera, []()
 		{
 			FPlatformMisc::RequestExit(false);
-		}), FirstGuestShot + 3.60f, false);
+		}), LeanCamTime + 3.60f, false);
 	}
 }
 

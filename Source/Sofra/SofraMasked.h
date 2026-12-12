@@ -147,6 +147,10 @@ public:
 	/** Yolun ilk noktasi: girdigi kapi. */
 	FVector GetDoorSpot() const { return BasePath.Num() > 0 ? BasePath[0] : GetActorLocation(); }
 
+	/** Govdeyi omurga kemikleri uzerinden yumusakca (~0.3 sn) one ve yana eger (derece). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetBodyLean(float ForwardDeg, float SideDeg);
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -237,4 +241,6 @@ private:
 	FVector MaskBaseOffset = FVector(12.5f, 0.f, 8.5f);
 	FQuat RefHeadActorQuat = FQuat::Identity;
 	FQuat MaskBaseRot = FQuat::Identity;
+	float BodyLeanForward = 0.f;
+	float BodyLeanSide = 0.f;
 };
