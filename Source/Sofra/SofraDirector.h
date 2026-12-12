@@ -292,7 +292,7 @@ public:
 
 	/** Servis 5: yasli basladiktan kac saniye sonra can iki kez calar ve kadehler kalkar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")
-	float ToastMealDelay = 12.f;
+	float ToastMealDelay = 6.f;
 
 	/** Bakis tabagin yerine bu kadar (cm) yakin geciyorsa yemege bakiyor sayilir (yemek kuculse de). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Meal")

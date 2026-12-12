@@ -1768,9 +1768,11 @@ void ASofraDirector::ElderBegins()
 		GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastBell, ToastMealDelay, false);
 	}
 	// Cift can: servis 4'te bir, servis 5'te iki kez yeme eli degisir. Servis 5'te ilki kadeh canindan once gelir.
-	SwapsLeft = Service == ESofraService::Salt ? 1 : (Service == ESofraService::Goblet ? 2 : 0);
+	// Servis 5 kisa kalsin diye tek degisim (kadeh canindan once).
+	SwapsLeft = Service == ESofraService::Salt ? 1 : (Service == ESofraService::Goblet ? 1 : 0);
 	NextSwapClock = MealClock + (Service == ESofraService::Goblet ? Rng.FRandRange(2.5f, 4.5f) : MealLengthNow() * Rng.FRandRange(0.25f, 0.45f));
-	if (Service == ESofraService::Salt || Service == ESofraService::Goblet)
+	// Servis 5'te (kadeh) ayri baskin yok: Maskeli karanlik turun icinde gelir (servis 60-75 sn kalsin diye).
+	if (Service == ESofraService::Salt || (Service == ESofraService::Goblet && !Masked))
 	{
 		// Maskeli artik haber vermeden, yemek surerken rastgele bir anda yeniden gelir.
 		const float RaidDelay = Rng.FRandRange(RaidDelayMin, RaidDelayMax) * MealScale;
