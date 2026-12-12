@@ -137,6 +137,17 @@ namespace
 		}
 		return LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("%s.%s"), *Package, AssetName));
 	}
+
+	// Sescinin gercek sesleri (Content/Sofra/Audio, koda yeni baglananlar).
+	USoundBase* LoadRealSound(const TCHAR* AssetName)
+	{
+		const FString Package = FString::Printf(TEXT("/Game/Sofra/Audio/%s"), AssetName);
+		if (!FPackageName::DoesPackageExist(Package))
+		{
+			return nullptr;
+		}
+		return LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("%s.%s"), *Package, AssetName));
+	}
 }
 
 ASofraDirector::ASofraDirector()
@@ -251,7 +262,9 @@ void ASofraDirector::BeginPlay()
 	if (!WrongSound) { WrongSound = LoadPlaceholderSound(TEXT("S_Wrong")); }
 	if (!RightSound) { RightSound = LoadPlaceholderSound(TEXT("S_Right")); }
 	if (!BreathSound) { BreathSound = LoadPlaceholderSound(TEXT("S_Breath")); }
+	if (!DoorSound) { DoorSound = LoadRealSound(TEXT("S_Door_Open")); }
 	if (!DoorSound) { DoorSound = LoadPlaceholderSound(TEXT("S_Door")); }
+	if (!AmbienceLoop) { AmbienceLoop = LoadRealSound(TEXT("S_Room_Ambience_Loop")); }
 	if (!BiteSound) { BiteSound = LoadPlaceholderSound(TEXT("S_Bite")); }
 
 	// Ayak sesi maskelinin oldugu yerden gelir: yaklastikca yukselir, saga sola kayar.
@@ -280,6 +293,9 @@ void ASofraDirector::BeginPlay()
 	}
 
 	UE_LOG(LogSofra, Log, TEXT("Sofra kuruldu: %d misafir, %d mum (%d can), %d nesne, maskeli=%s"), Guests.Num(), Candles.Num(), GetCandlesLeft(), Interactables.Num(), Masked ? TEXT("var") : TEXT("yok"));
+	// Sure kaniti: gecici sesler ~1-4 sn idi; gercek WAV'lar farkli uzunlukta.
+	auto Dur = [](const USoundBase* Sound) { return Sound ? Sound->GetDuration() : -1.f; };
+	UE_LOG(LogSofra, Log, TEXT("Ses sureleri: muzik=%.1f can=%.1f mum=%.1f adim=%.1f hata=%.1f kapi=%s %.1f ortam=%s %.1f"), Dur(MusicLoop), Dur(BellSound), Dur(SnuffSound), Dur(FootstepSound), Dur(WrongSound), *GetNameSafe(DoorSound), Dur(DoorSound), *GetNameSafe(AmbienceLoop), Dur(AmbienceLoop));
 	UE_LOG(LogSofra, Log, TEXT("Sesler: muzik=%s can=%s mum=%s adim=%s kalp=%s hata=%s dogru=%s nefes=%s lokma=%s; servis nesnesi=%d, can=%s"), *GetNameSafe(MusicLoop), *GetNameSafe(BellSound), *GetNameSafe(SnuffSound), *GetNameSafe(FootstepSound), *GetNameSafe(HeartbeatSound), *GetNameSafe(WrongSound), *GetNameSafe(RightSound), *GetNameSafe(BreathSound), *GetNameSafe(BiteSound), ServiceProps.Num(), BellActor.IsValid() ? TEXT("var") : TEXT("yok"));
 
 	const bool bShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraShot"));
@@ -337,14 +353,14 @@ void ASofraDirector::BeginPlay()
 		return;
 	}
 
-	StartService(true);
-
 	// Acilis karti: sahne arkada hazir bekler, kart gecince servis bastan baslar.
 	// Testlerde ve -SofraService ile baslatilan kosularda atlanir; tam akis testinde kisa tutulur.
 	const float Intro = (bShotTest || bPauseShotTest || ServiceIndex > 0) ? 0.f : (bFlowTest ? 2.f : IntroTime);
+	// Kart acikken servis yalniz hazirlanir (EndIntro gercekten baslatir).
+	bIntro = Intro > 0.f;
+	StartService(true);
 	if (Intro > 0.f)
 	{
-		bIntro = true;
 		IntroStart = GetWorld()->GetTimeSeconds();
 		ShowCard(TEXT("acilis"), TEXT("SOFRA"), TEXT("Davetlisin. Kimse sana kurallar\u0131 s\u00F6ylemeyecek. Onlara bak."), Intro);
 		GetWorldTimerManager().SetTimer(IntroTimer, this, &ASofraDirector::EndIntro, Intro, false);
@@ -672,6 +688,12 @@ void ASofraDirector::StartService(bool bRelight)
 
 	SetMusicPitch(1.f);
 	StartMusic();
+	if (bIntro)
+	{
+		// Acilis karti arkasinda: sahne kurulur ama servis (can, kart, sayaclar) kart gecince baslar.
+		UE_LOG(LogSofra, Log, TEXT("Servis hazirlandi (acilis karti arkasinda): %s"), ServiceName(Service));
+		return;
+	}
 
 	// Servis basligi: yeni bir servisin basladigi (ve 1-5 ile atlandigi) gorunsun.
 	static const TCHAR* Titles[] = { TEXT("I   EKMEK"), TEXT("II   \u00C7ORBA"), TEXT("III   M\u0130SAF\u0130R"), TEXT("IV   TUZ"), TEXT("V   KADEH") };
@@ -1126,8 +1148,8 @@ void ASofraDirector::FinishTitleToGame()
 	}
 	SyncMenuCursor();
 	Service = ESofraService::Bread;
-	StartService(true);
 	bIntro = true;
+	StartService(true);
 	IntroStart = GetWorld()->GetTimeSeconds();
 	ShowCard(TEXT("acilis"), TEXT("SOFRA"), TEXT("Davetlisin. Kimse sana kurallar\u0131 s\u00F6ylemeyecek. Onlara bak."), IntroTime);
 	GetWorldTimerManager().SetTimer(IntroTimer, this, &ASofraDirector::EndIntro, IntroTime, false);
@@ -1320,8 +1342,8 @@ void ASofraDirector::RestartFromOpening()
 	{
 		Pawn->SitAt(PlayerSeat ? PlayerSeat->GetActorTransform() : SeatTransform);
 	}
-	StartService(true);
 	bIntro = true;
+	StartService(true);
 	IntroStart = GetWorld()->GetTimeSeconds();
 	ShowCard(TEXT("acilis"), TEXT("SOFRA"), TEXT("Davetlisin. Kimse sana kurallar\u0131 s\u00F6ylemeyecek. Onlara bak."), IntroTime);
 	GetWorldTimerManager().SetTimer(IntroTimer, this, &ASofraDirector::EndIntro, IntroTime, false);
@@ -4256,6 +4278,16 @@ void ASofraDirector::StartMusic()
 	if (!MusicComponent)
 	{
 		MusicComponent = UGameplayStatics::SpawnSound2D(this, MusicLoop, 1.f, MusicPitch, 0.f, nullptr, false, false);
+		// Oda ortam sesi muzigin altinda, alcak.
+		if (AmbienceLoop && !AmbienceComponent)
+		{
+			AmbienceComponent = UGameplayStatics::SpawnSound2D(this, AmbienceLoop, 0.35f, 1.f, 0.f, nullptr, false, false);
+		}
+		// -nosound kosularda bilesen olusmaz; log yalniz gercek bilesende (dongu tek kez kurulur).
+		if (MusicComponent)
+		{
+			UE_LOG(LogSofra, Log, TEXT("Muzik: basladi (dongu tek, ortam=%s)"), AmbienceComponent ? TEXT("var") : TEXT("yok"));
+		}
 	}
 	else if (!MusicComponent->IsPlaying())
 	{
@@ -4618,7 +4650,7 @@ void ASofraDirector::TickFlowTest()
 		return false;
 	};
 
-	// Tek tik: hangi elle basildigi da bildirilir (sol tus = sag el, sag tus = sol el).
+	// Tek tik: hangi elle basildigi da bildirilir (sol tus = sol el, sag tus = sag el).
 	auto Click = [this](ASofraInteractable* Item, bool bLeftHand)
 	{
 		SetHoldInput(true, bLeftHand);

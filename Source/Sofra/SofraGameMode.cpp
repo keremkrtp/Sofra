@@ -184,7 +184,7 @@ void ASofraHUD::DrawHUD()
 		const float PillY = Height * 0.955f;
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.52f * HintAlpha), CenterX - PillW * 0.5f, PillY - PillH * 0.5f, PillW, PillH);
 		DrawMenuText(
-			TEXT("Fare: bak    Sol tu\u015F (bas\u0131l\u0131 tut): sa\u011F el    Sa\u011F tu\u015F (bas\u0131l\u0131 tut): sol el    ESC: duraklat"),
+			TEXT("Fare: bak    Sol tu\u015F: sol el    Sa\u011F tu\u015F: sa\u011F el    ESC: duraklat"),
 			CenterX, PillY, FMath::RoundToInt32(13.f * TextScale), FLinearColor(0.90f, 0.85f, 0.76f, 0.85f * HintAlpha), 0, false, true);
 	}
 
@@ -511,7 +511,7 @@ void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
 	const float FootLineW = 720.f * TextScale;
 	DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.28f), CenterX - FootLineW * 0.5f, Height * 0.815f, FootLineW, 1.f);
 	DrawMenuText(
-		TEXT("Fare: bak    Sol tu\u015F (bas\u0131l\u0131 tut): sa\u011F el    Sa\u011F tu\u015F (bas\u0131l\u0131 tut): sol el    ESC: duraklat"),
+		TEXT("Fare: bak    Sol tu\u015F: sol el    Sa\u011F tu\u015F: sa\u011F el    ESC: duraklat"),
 		CenterX, Height * 0.88f, FMath::RoundToInt32(14.f * TextScale), FLinearColor(0.76f, 0.71f, 0.62f, 0.82f), 0, false, true);
 }
 

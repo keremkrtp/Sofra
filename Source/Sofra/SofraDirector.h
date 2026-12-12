@@ -325,6 +325,10 @@ public:
 	/** Goturme: kapi gicirtisi ve kapanis. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
 	TObjectPtr<USoundBase> DoorSound;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> AmbienceLoop;
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> AmbienceComponent;
 
 	/** Oyuncu bir eylem yapti. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")

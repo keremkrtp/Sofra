@@ -313,20 +313,20 @@ try {
         # 4) Can calsin, sonra SOL tusu ~1,6 sn basili tut-birak (3 kez).
         $bell = Wait-Log 'Can caldi \(ekmek' 30
         Start-Sleep -Milliseconds 800
-        for ($i = 0; $i -lt 3; $i++) { Hold $LDOWN $LUP 1600; Start-Sleep -Milliseconds 600 }
+        for ($i = 0; $i -lt 3; $i++) { Hold $RDOWN $RUP 1600; Start-Sleep -Milliseconds 600 }
         $bitesRight = Count-Log 'Lokma yendi \(sag el\)'
-        Note "sol tus basili tutma: lokma yendi (sag el)" ($bitesRight -ge 2) ("can=" + $bell + ", lokma=" + $bitesRight)
+        Note "sag tus basili tutma: lokma yendi (sag el)" ($bitesRight -ge 2) ("can=" + $bell + ", lokma=" + $bitesRight)
 
-        # 5) SAG tusu ~1,6 sn basili tut: sol el oynamali.
-        Hold $RDOWN $RUP 1600
+        # 5) SOL tusu ~1,6 sn basili tut: sol el oynamali.
+        Hold $LDOWN $LUP 1600
         Start-Sleep -Milliseconds 600
         Fg "tus tutmalari sonrasi"
-        $rightPress = Count-Log 'GIRDI sag tus basildi'
+        $rightPress = Count-Log 'GIRDI sol tus basildi'
         $leftHand = (Count-Log 'GIRDI lokma basladi \(sol el') + (Count-Log 'Lokma yendi \(sol el\)')
-        Note "sag tus sol eli oynatti" (($rightPress -ge 1) -and ($leftHand -ge 1)) ("sag tus=" + $rightPress + ", sol el olayi=" + $leftHand)
+        Note "sol tus sol eli oynatti" (($rightPress -ge 1) -and ($leftHand -ge 1)) ("sol tus=" + $rightPress + ", sol el olayi=" + $leftHand)
     } else {
-        Skip "sol tus basili tutma: lokma yendi (sag el)" "engel: ekrani kaplayan baska pencere, tik atilmadi"
-        Skip "sag tus sol eli oynatti" "engel: ekrani kaplayan baska pencere, tik atilmadi"
+        Skip "sag tus basili tutma: lokma yendi (sag el)" "engel: ekrani kaplayan baska pencere, tik atilmadi"
+        Skip "sol tus sol eli oynatti" "engel: ekrani kaplayan baska pencere, tik atilmadi"
     }
 
     # 5b) Duraklatma menusu: ESC acar, oyun durur, fare kamerayi cevirmez; S + D fare hizini artirir,
@@ -361,7 +361,7 @@ try {
         Write-Output ("  hiz geri alindi: " + $sp)
     } else { Skip "ESC menuyu acti" "oyun onde degil" }
 
-    # 5c) Corba: klavye 2 ile atla; can + yasli basladiktan sonra SAG tusla (sol el) uzan -> WrongHand.
+    # 5c) Corba: klavye 2 ile atla; can + yasli basladiktan sonra SOL tusla (sol el) uzan -> WrongHand.
     if (Game-Front) {
         Tap 0x32
         Note "klavye 2: servise atlandi (corba)" (Wait-Log 'Servise atlandi: corba' 5)
@@ -369,14 +369,14 @@ try {
         Start-Sleep -Milliseconds 600
         [void](Aim-Food '(?!yok)\w')
         # Servisteki ilk yanlis el yalniz uyari (can gitmez); ikincisi mum sondurur.
-        Hold $RDOWN $RUP 1800
-        Note "corbada ilk sag tus (sol el): uyari, can gitmedi" ((Wait-Log 'Uyari: WrongHand \(can gitmedi\)' 3) -and ((Count-Log 'IHLAL: WrongHand') -eq 0)) ("yasli basladi=" + $elder)
+        Hold $LDOWN $LUP 1800
+        Note "corbada ilk sol tus (sol el): uyari, can gitmedi" ((Wait-Log 'Uyari: WrongHand \(can gitmedi\)' 3) -and ((Count-Log 'IHLAL: WrongHand') -eq 0)) ("yasli basladi=" + $elder)
         Start-Sleep -Milliseconds 2200
         [void](Aim-Food '(?!yok)\w')
-        Hold $RDOWN $RUP 1800
-        Note "corbada ikinci sag tus: WrongHand (mum sondu)" (Wait-Log 'IHLAL: WrongHand' 3)
+        Hold $LDOWN $LUP 1800
+        Note "corbada ikinci sol tus: WrongHand (mum sondu)" (Wait-Log 'IHLAL: WrongHand' 3)
         Start-Sleep -Milliseconds 2500
-    } else { Skip "corbada ilk sag tus (sol el): uyari, can gitmedi" "oyun onde degil" }
+    } else { Skip "corbada ilk sol tus (sol el): uyari, can gitmedi" "oyun onde degil" }
 
     # 6) Klavye: ust sira 3, sonra numpad 4. Tus yalniz oyun ondeyken gonderilir.
     if (Game-Front) {
