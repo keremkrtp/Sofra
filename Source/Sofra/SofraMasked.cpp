@@ -203,24 +203,25 @@ ASofraMasked::ASofraMasked()
 
 	Glow = CreateDefaultSubobject<UPointLightComponent>(TEXT("Glow"));
 	Glow->SetupAttachment(Root);
-	// Yuz isigi: maskenin onunde, biraz asagida; maske yuz gibi (golgeli oyuklar) okunsun, kisa menzil.
+	// Yuz isigi: maskenin onunde, biraz asagida; maske yuz gibi okunsun, pelerini maviye boyamasin.
 	Glow->SetRelativeLocation(FVector(55.f, 0.f, 160.f));
 	Glow->SetIntensityUnits(ELightUnits::Candelas);
-	Glow->SetIntensity(3.2f);
-	Glow->SetAttenuationRadius(190.f);
-	Glow->SetLightColor(FLinearColor(0.55f, 0.65f, 0.9f));
+	Glow->SetIntensity(2.0f);
+	Glow->SetAttenuationRadius(125.f);
+	Glow->SetLightColor(FLinearColor(0.84f, 0.87f, 0.92f));
+	Glow->SetSpecularScale(0.35f);
 	Glow->SetCastShadows(false);
 
-	// Kenar isigi: arkadan ve yukaridan, cok los ve soguk; 1280x720'de boy, omuz ve kol secilsin.
+	// Kenar isigi: arkadan ve yukaridan, hafif soguk kul tonu; siluet duvardan ayrilsin ama mavi parlamasin.
 	RimLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("RimLight"));
 	RimLight->SetupAttachment(Root);
 	RimLight->SetRelativeLocation(FVector(-48.f, 0.f, 215.f));
 	RimLight->SetIntensityUnits(ELightUnits::Candelas);
-	RimLight->SetIntensity(9.f);
-	RimLight->SetAttenuationRadius(170.f);
-	RimLight->SetLightColor(FLinearColor(0.45f, 0.58f, 1.f));
+	RimLight->SetIntensity(3.0f);
+	RimLight->SetAttenuationRadius(165.f);
+	RimLight->SetLightColor(FLinearColor(0.76f, 0.80f, 0.88f));
 	RimLight->SetCastShadows(false);
-	RimLight->SetSpecularScale(1.6f);
+	RimLight->SetSpecularScale(0.55f);
 
 	// Goz temasi icin yakin yuz: govdeden bagimsiz, yonetmen dunyada yerlestirir (mutlak konum ve yon).
 	CloseRoot = CreateDefaultSubobject<USceneComponent>(TEXT("CloseRoot"));
@@ -243,12 +244,12 @@ ASofraMasked::ASofraMasked()
 	}
 	CloseLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CloseLight"));
 	CloseLight->SetupAttachment(CloseRoot);
-	// Yuzun onunde ve altinda: los, soguk, alttan vuran isik (burun ve goz oyuklari golgede kalsin).
+	// Yuzun onunde ve altinda: los, hafif soguk kul isigi (yakin maske okunsun, maviye donmesin).
 	CloseLight->SetRelativeLocation(FVector(13.f, 3.f, -8.f));
 	CloseLight->SetIntensityUnits(ELightUnits::Candelas);
-	CloseLight->SetIntensity(1.2f);
-	CloseLight->SetAttenuationRadius(24.f); // yalniz yuz: yakindaki el/kol aydinlanip patlamasin
-	CloseLight->SetLightColor(FLinearColor(0.5f, 0.62f, 1.f));
+	CloseLight->SetIntensity(1.1f);
+	CloseLight->SetAttenuationRadius(22.f); // yalniz yuz: yakindaki el/kol aydinlanip patlamasin
+	CloseLight->SetLightColor(FLinearColor(0.82f, 0.85f, 0.92f));
 	CloseLight->SetCastShadows(false);
 	for (UPrimitiveComponent* Part : { (UPrimitiveComponent*)CloseMask, (UPrimitiveComponent*)CloseEyeL, (UPrimitiveComponent*)CloseEyeR })
 	{
@@ -285,7 +286,7 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		// Gercek el: soluk, kemik rengine yakin ve hafif isiyan (dokudaki ten x Tint). Kol koyu kaftan (iki parca).
 		// Isima dusuk tutulur: los masada parlayan beyaz leke olmasin, parmaklar secilsin.
 		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(0.05f, 0.05f, 0.06f), 0.f); // siyah eldiven: yakinda parlamasin
-		const FLinearColor SleeveTint(0.9f, 0.85f, 1.1f);
+		const FLinearColor SleeveTint(0.20f, 0.21f, 0.24f);
 		bSleeveModel = SetupMaskedClippedSleeve(Arm, SleeveTint, MaskedUpperClipMin, 1.f, SleeveZMin, SleeveZSpan)
 			&& SetupMaskedClippedSleeve(Forearm, SleeveTint, 0.f, MaskedForearmClipMax, SleeveZMin, SleeveZSpan);
 		if (bHandModel)
@@ -803,11 +804,11 @@ void ASofraMasked::SetupSkeletalBody()
 	LastWalkPhase = -1.f;
 	bFootPlantPending = false;
 
-	// Neredeyse siyah, hafif soguk tonlu pelerin kumasi (maske tek soluk parca kalir).
+	// Neredeyse siyah komur tonu, yalnizca cok hafif soguk iz (uzaktan mavi hayalet gibi gorunmesin; maske tek soluk parca kalir).
 	if (UMaterialInstanceDynamic* SkelMat = SkeletalBody->CreateDynamicMaterialInstance(0))
 	{
-		SkelMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.0045f, 0.0055f, 0.0095f));
-		SkelMat->SetScalarParameterValue(TEXT("Roughness"), 0.90f);
+		SkelMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.0040f, 0.0042f, 0.0050f));
+		SkelMat->SetScalarParameterValue(TEXT("Roughness"), 0.97f);
 		SkelMat->SetScalarParameterValue(TEXT("Metallic"), 0.f);
 		SkelMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
 	}
@@ -861,10 +862,10 @@ void ASofraMasked::SetupSkeletalBody()
 		MaskBaseOffset = FVector(14.4f, 0.f, 8.8f) + FitCenterFix;
 		if (UMaterialInstanceDynamic* MaskMat = Cast<UMaterialInstanceDynamic>(Mask->GetMaterial(0)))
 		{
-			MaskMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.66f, 0.64f, 0.60f));
-			MaskMat->SetScalarParameterValue(TEXT("Roughness"), 0.84f);
+			MaskMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.76f, 0.75f, 0.72f));
+			MaskMat->SetScalarParameterValue(TEXT("Roughness"), 0.82f);
 			MaskMat->SetScalarParameterValue(TEXT("Metallic"), 0.02f);
-			MaskMat->SetScalarParameterValue(TEXT("Emissive"), 0.03f);
+			MaskMat->SetScalarParameterValue(TEXT("Emissive"), 0.045f);
 		}
 	}
 

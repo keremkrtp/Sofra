@@ -7,6 +7,8 @@
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
 class UStaticMeshComponent;
 class ASofraInteractable;
 class ASofraDirector;
@@ -147,6 +149,9 @@ public:
 	/** Lokmanin rengi (yemege gore). */
 	void SetMorselColor(const FLinearColor& Color);
 
+	/** Yalnizca goruntu testi (-SofraSpoonShot) icin birinci sahis gorsel onizleme (oynanisi degistirmez). */
+	void SetVisualPreview(bool bEnable, int32 Mode, float Tilt = 0.f, bool bLeftHand = false);
+
 	/** Bakisi kisa bir irkilmeyle verilen yone cevir (oturus yonune gore yaw, pitch). Ihlalde bakanlari gorsun diye. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void FlinchTo(float Yaw, float Pitch);
@@ -284,4 +289,76 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SkinParts;
+
+	// Birinci sahis el dolgu isigi ve gorsel yardimcilar (oynanisa dokunmaz).
+	void SetupHandVisuals();
+	void UpdateHandFillLight(float DeltaSeconds, float RightLiftCm, float LeftLiftCm);
+	void ApplyVisualPreviewOverride(FVector& InOutWant, bool& InOutUseLeft, float& InOutSpeed);
+	void UpdateSpoonAndMorselVisuals(float DeltaSeconds, const FVector& ActiveHand, const FRotator& ActiveHandRot, bool bUseLeft, const ASofraDirector* ActiveDirector, int32 ActiveServiceInt);
+	void TriggerSpillStain(const FVector& SpoonWorldPos, float TiltSign);
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> HandFillLight;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SpoonSoupMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SpoonSoupSheen;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> SpoonDripStream;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SpoonDripDrops;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SpoonSteamMotes;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SpillStainParts;
+
+	UPROPERTY()
+	TObjectPtr<USceneComponent> BreadPivot;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> BreadPieceMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> BreadCrumbFace;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> BreadCrumbParts;
+
+	bool bHasBreadPieceModel = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SpoonMat;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SpoonSoupMat;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SpoonSheenMat;
+
+	TWeakObjectPtr<UStaticMeshComponent> DirectorSpoonHidden;
+
+	float HandFillAlpha = 0.f;
+	float HandFillSideY = 0.f;
+	float HandFillCandleScale = 1.f;
+	float HandFillCandleCheck = -1.f;
+
+	bool bPrevSpoonOn = false;
+	float PrevSpoonTilt = 0.f;
+	int32 PrevSpoonBites = -1;
+	float PrevSpoonHurt = 0.f;
+	FVector LastSpoonBowlWorld = FVector::ZeroVector;
+	float SpillStainLeft = 0.f;
+	FVector SpillStainCenter = FVector::ZeroVector;
+	bool bSpoonSoupIsStew = false;
+
+	bool bVisualPreview = false;
+	int32 VisualPreviewMode = 0;
+	float VisualPreviewTilt = 0.f;
+	bool bVisualPreviewLeft = false;
 };

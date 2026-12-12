@@ -4,6 +4,7 @@
 #include "SofraGuest.h"
 #include "SofraInteractable.h"
 #include "SofraMasked.h"
+#include "SofraPlayerPawn.h"
 #include "SofraTypes.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -1007,6 +1008,205 @@ namespace
 			FPlatformMisc::RequestExit(false);
 		}), LeanCamTime + 3.60f, false);
 	}
+
+	/**
+	 * -SofraSpoonShot: birinci sahis kasik gorunumu (s1 duz, s2 sola egik, s3 saga egik,
+	 * s4 dokulmek uzere, s5 dokuldu) ve sol el kontrol karesini Saved/Shots altina kaydedip cikar.
+	 */
+	void StartSpoonShots(UWorld* World)
+	{
+		struct FSpoonCase { const TCHAR* File; int32 Mode; float Tilt; bool bLeft; };
+		static const FSpoonCase Cases[] = {
+			{ TEXT("s1.png"), 1,  0.00f, false },
+			{ TEXT("s2.png"), 1, -0.52f, false },
+			{ TEXT("s3.png"), 1,  0.52f, false },
+			{ TEXT("s4.png"), 1,  0.94f, false },
+			{ TEXT("s5.png"), 2,  0.94f, false },
+			{ TEXT("s6_sol_el.png"), 1, -0.35f, true },
+		};
+		const int32 Count = UE_ARRAY_COUNT(Cases);
+
+		// t=5.0 sn: corba servisine gec, kamerayi oyuncunun kasesine dogru eg.
+		const float SetupTime = 5.0f;
+		{
+			FTimerHandle SetupHandle;
+			World->GetTimerManager().SetTimer(SetupHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (ASofraDirector* Dir = ASofraDirector::Get(World))
+				{
+					Dir->JumpToService(ESofraService::Soup);
+					Dir->SetFlag(TEXT("BellRung"));
+					Dir->SetFlag(TEXT("ElderDrank"));
+				}
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					PC->SetControlRotation(FRotator(-28.f, 0.f, 0.f));
+				}
+			}), SetupTime, false);
+		}
+
+		// Baslik karti (~1.5 sn) bittikten sonra her kare icin onizlemeyi kur ve goruntule.
+		const float FirstCaseTime = 7.4f;
+		const float StepSec = 1.15f;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const float ApplyAt = FirstCaseTime + Index * StepSec;
+			const float ShotAt = ApplyAt + 0.65f;
+			const FSpoonCase Case = Cases[Index];
+			{
+				FTimerHandle ApplyHandle;
+				World->GetTimerManager().SetTimer(ApplyHandle, FTimerDelegate::CreateWeakLambda(World, [World, Case]()
+				{
+					if (APlayerController* PC = World->GetFirstPlayerController())
+					{
+						PC->SetControlRotation(FRotator(-28.f, 0.f, 0.f));
+						if (ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(PC->GetPawn()))
+						{
+							Pawn->SetVisualPreview(true, Case.Mode, Case.Tilt, Case.bLeft);
+						}
+					}
+				}), ApplyAt, false);
+			}
+			{
+				FTimerHandle ShotHandle;
+				World->GetTimerManager().SetTimer(ShotHandle, FTimerDelegate::CreateWeakLambda(World, [Case]()
+				{
+					UE_LOG(LogSofraAnimShot, Log, TEXT("SpoonShot %s: mode=%d tilt=%.2f left=%d"), Case.File, Case.Mode, Case.Tilt, Case.bLeft ? 1 : 0);
+					FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Case.File, false, false);
+				}), ShotAt, false);
+			}
+		}
+
+		// Ekmek servisinde elde koparilmis ekmek ve kirintilar (b1_ekmek_elde.png) + yakin misafirlerde ekmek.
+		const float BreadSetupAt = FirstCaseTime + Count * StepSec;
+		{
+			FTimerHandle BreadSetupHandle;
+			World->GetTimerManager().SetTimer(BreadSetupHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (ASofraDirector* Dir = ASofraDirector::Get(World))
+				{
+					Dir->JumpToService(ESofraService::Bread);
+					Dir->SetFlag(TEXT("BellRung"));
+				}
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					PC->SetControlRotation(FRotator(-26.f, 0.f, 0.f));
+					if (ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(PC->GetPawn()))
+					{
+						Pawn->SetVisualPreview(true, 3, 0.f, false);
+					}
+				}
+				for (TActorIterator<ASofraGuest> It(World); It; ++It)
+				{
+					It->SetEatStyle(ESofraEatStyle::Bread);
+					It->SetEating(true);
+					It->RestartEat(3.2f);
+				}
+			}), BreadSetupAt, false);
+		}
+		{
+			FTimerHandle BreadShotHandle;
+			World->GetTimerManager().SetTimer(BreadShotHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					PC->SetControlRotation(FRotator(-26.f, 0.f, 0.f));
+				}
+				UE_LOG(LogSofraAnimShot, Log, TEXT("SpoonShot b1_ekmek_elde.png: mode=3"));
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / TEXT("b1_ekmek_elde.png"), false, false);
+			}), BreadSetupAt + 2.35f, false);
+		}
+
+		// Tuzluk (h1_tuzluk_elde.png) ve sarapli kadeh (h2_kadeh_elde.png) elde okunurluk kontrol kareleri.
+		const float SaltSetupAt = BreadSetupAt + 2.8f;
+		{
+			FTimerHandle SaltSetupHandle;
+			World->GetTimerManager().SetTimer(SaltSetupHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (ASofraDirector* Dir = ASofraDirector::Get(World))
+				{
+					Dir->JumpToService(ESofraService::Salt);
+					Dir->SetFlag(TEXT("BellRung"));
+					Dir->SetFlag(TEXT("ElderDrank"));
+				}
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					PC->SetControlRotation(FRotator(-22.f, 0.f, 0.f));
+					if (ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(PC->GetPawn()))
+					{
+						Pawn->SetVisualPreview(false, 0, 0.f, false);
+						for (TActorIterator<ASofraInteractable> It(World); It; ++It)
+						{
+							if (It->ItemId == TEXT("Salt"))
+							{
+								const FVector HoldPos = Pawn->GetActorTransform().TransformPosition(FVector(42.f, 16.f, -20.f));
+								It->SetActorLocationAndRotation(HoldPos, FRotator::ZeroRotator);
+								Pawn->SetHeldLeft(false);
+								Pawn->SetHeldActor(*It);
+								break;
+							}
+						}
+					}
+				}
+			}), SaltSetupAt, false);
+		}
+		{
+			FTimerHandle SaltShotHandle;
+			World->GetTimerManager().SetTimer(SaltShotHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (APlayerController* PC = World->GetFirstPlayerController()) { PC->SetControlRotation(FRotator(-22.f, 0.f, 0.f)); }
+				UE_LOG(LogSofraAnimShot, Log, TEXT("SpoonShot h1_tuzluk_elde.png"));
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / TEXT("h1_tuzluk_elde.png"), false, false);
+			}), SaltSetupAt + 2.2f, false);
+		}
+
+		const float GobletSetupAt = SaltSetupAt + 2.6f;
+		{
+			FTimerHandle GobletSetupHandle;
+			World->GetTimerManager().SetTimer(GobletSetupHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (ASofraDirector* Dir = ASofraDirector::Get(World))
+				{
+					Dir->JumpToService(ESofraService::Goblet);
+					Dir->SetFlag(TEXT("BellRung"));
+					Dir->SetFlag(TEXT("ElderDrank"));
+				}
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					PC->SetControlRotation(FRotator(-24.f, 0.f, 0.f));
+					if (ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(PC->GetPawn()))
+					{
+						for (TActorIterator<ASofraInteractable> It(World); It; ++It)
+						{
+							if (It->ItemId == TEXT("Goblet"))
+							{
+								const FVector HoldPos = Pawn->GetActorTransform().TransformPosition(FVector(42.f, 15.f, -22.f));
+								It->SetActorLocationAndRotation(HoldPos, FRotator::ZeroRotator);
+								Pawn->SetHeldLeft(false);
+								Pawn->SetHeldActor(*It);
+								break;
+							}
+						}
+					}
+				}
+			}), GobletSetupAt, false);
+		}
+		{
+			FTimerHandle GobletShotHandle;
+			World->GetTimerManager().SetTimer(GobletShotHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (APlayerController* PC = World->GetFirstPlayerController()) { PC->SetControlRotation(FRotator(-24.f, 0.f, 0.f)); }
+				UE_LOG(LogSofraAnimShot, Log, TEXT("SpoonShot h2_kadeh_elde.png"));
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / TEXT("h2_kadeh_elde.png"), false, false);
+			}), GobletSetupAt + 2.2f, false);
+		}
+
+		FTimerHandle ExitHandle;
+		World->GetTimerManager().SetTimer(ExitHandle, FTimerDelegate::CreateWeakLambda(World, []()
+		{
+			FPlatformMisc::RequestExit(false);
+		}), GobletSetupAt + 2.8f, false);
+	}
 }
 
 void SofraTestScene::Build(UWorld* World)
@@ -1189,6 +1389,12 @@ void SofraTestScene::Build(UWorld* World)
 		Salt->FinishSpawning(FTransform(Location));
 		Salt->SetActorScale3D(FVector(0.085f, 0.085f, 0.09f));
 		Salt->UseModel(TEXT("Tuzluk"), EFit::Height, 10.f, TableTop - Location.Z);
+		if (UMaterialInstanceDynamic* SaltMat = Cast<UMaterialInstanceDynamic>(Salt->Visual->GetMaterial(0)))
+		{
+			// Tuzluk elde tutulurken koyu kaftan yeninden rahatca ayrilsin.
+			SaltMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.48f, 1.44f, 1.38f));
+			SaltMat->SetScalarParameterValue(TEXT("Roughness"), 0.42f);
+		}
 	}
 
 	// Oyuncunun kadehi: besinci serviste alinir, icilmez, yere dokulur.
@@ -1204,6 +1410,15 @@ void SofraTestScene::Build(UWorld* World)
 		Goblet->FinishSpawning(FTransform(Location));
 		Goblet->SetActorScale3D(GobletScale);
 		Goblet->UseModel(TEXT("Kadeh"), EFit::Height, GobletHeight, TableTop - Location.Z);
+		if (UMaterialInstanceDynamic* GobletMat = Cast<UMaterialInstanceDynamic>(Goblet->Visual->GetMaterial(0)))
+		{
+			// Pirinc kadeh elde koyu yenin onunde temiz okunsun.
+			GobletMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.38f, 1.26f, 1.04f));
+		}
+		// Kadeh icinde parlak koyu yakut sarap yuzeyi (Taban -7 cm, agiz +10 cm -> yuzey +7.6 cm).
+		const TCHAR* Cyl = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
+		AddDishPart(Goblet, Goblet->Mesh, Cyl, FVector(0.f, 0.f, 7.6f), FVector(7.8f, 7.8f, 0.42f), FLinearColor(0.32f, 0.012f, 0.022f), 0.06f, Goblet);
+		AddDishPart(Goblet, Goblet->Mesh, Cyl, FVector(0.6f, -0.5f, 7.85f), FVector(2.8f, 2.2f, 0.16f), FLinearColor(0.62f, 0.035f, 0.055f), 0.04f, Goblet);
 	}
 
 	// Kapi (yaslinin arkasindaki duvarda, yana kacik) ve maskelinin yolu.
@@ -1335,5 +1550,9 @@ void SofraTestScene::Build(UWorld* World)
 	else if (FParse::Param(FCommandLine::Get(), TEXT("SofraAnimShot")))
 	{
 		StartAnimShots(World);
+	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("SofraSpoonShot")))
+	{
+		StartSpoonShots(World);
 	}
 }

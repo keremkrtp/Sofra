@@ -80,6 +80,10 @@ public:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> HandSpoon;
 
+	/** Ekmek servisinde elde tutulan koparilmis ekmek parcasi (SM_Ekmek). */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> HandBread;
+
 	/** Kadehten yere dokulen sarap. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sofra")
 	TObjectPtr<UStaticMeshComponent> PourStream;
@@ -200,6 +204,7 @@ private:
 	float NodLeft = 0.f;
 	ESofraEatStyle EatStyle = ESofraEatStyle::None;
 	bool bHasSpoonModel = false;
+	bool bHasBreadModel = false;
 	bool bTableSpoonSearched = false;
 	TWeakObjectPtr<UStaticMeshComponent> TableSpoonMesh;
 	FHandState Hands[2];
