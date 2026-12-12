@@ -937,6 +937,9 @@ private:
 	void WaveEnd(bool bCount);
 	void TickWave(float DeltaSeconds, bool bClick, bool bLeft);
 	void WaveBreaker();
+	void TickWaveBreaker(float DeltaSeconds);
+	void FinishWaveBreaker();
+	void TickBreakerShotTest(float DeltaSeconds);
 	void TickSpoon(float DeltaSeconds, bool bClick, bool bLeft);
 	/** El isi hatasi: serviste ilk hata uyari (komsu durter, dogru ornek), sonrakiler ihlal. */
 	void WorkFault(FName Rule, const TCHAR* Why);
@@ -978,6 +981,12 @@ private:
 	int32 WaveBreakerState = 0;
 	float WaveBreakerAt = 0.f;
 	TWeakObjectPtr<ASofraGuest> WaveBreakerGuest;
+	int32 WaveBreakerPhase = 0;
+	int32 WaveBreakerShotMask = 0;
+	int32 WaveBreakerReturned = 0;
+	TWeakObjectPtr<ASofraGuest> WaveBreakerHolder;
+	TWeakObjectPtr<ASofraGuest> WaveBreakerNudger;
+	TArray<TWeakObjectPtr<ASofraGuest>> WaveBreakerWatchers;
 	bool bWorkWarned = false;
 	bool bPrevClick = false;
 	bool bAutoBite = false;
@@ -1075,4 +1084,9 @@ private:
 	bool bEndMirrorShotTest = false;
 	float EndMirrorTestWait = 0.f;
 	int32 EndMirrorShotNext = 0;
+
+	// -SofraBreakerShot: kurali bozan misafir gosterisi goruntu testi (f1h_1..4 + f1h_kurali_bozan).
+	bool bBreakerShotTest = false;
+	float BreakerTestWait = 0.f;
+	float BreakerTestExitClock = -1.f;
 };
