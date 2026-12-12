@@ -70,23 +70,19 @@ def main():
     if not isinstance(mesh, unreal.SkeletalMesh):
         unreal.log_error(f"SOFRA_RIG skeletal mesh gelmedi: {mesh}")
         return
-    mats = mesh.get_editor_property("materials")
-    for slot in mats:
-        slot.set_editor_property("material_interface", mi)
+    # Yuvalar kopya struct gelir: yenisi kurulup geri yazilir.
+    mats = [unreal.SkeletalMaterial(material_interface=mi, material_slot_name=slot.get_editor_property("material_slot_name"))
+            for slot in mesh.get_editor_property("materials")]
     mesh.set_editor_property("materials", mats)
     eal.save_asset(f"{DEST}/SK_Misafir")
     box = mesh.get_bounds().box_extent
     origin = mesh.get_bounds().origin
-    unreal.log(f"SOFRA_RIG SK_Misafir: kemik {mesh.skeleton.get_editor_property('bone_tree').__len__() if mesh.skeleton else '?'}, "
+    unreal.log_warning(f"SOFRA_RIG SK_Misafir: materyal {mesh.get_editor_property('materials')[0].get_editor_property('material_interface').get_name()}, "
                f"merkez ({origin.x:.1f}, {origin.y:.1f}, {origin.z:.1f}), yari boyut ({box.x:.1f}, {box.y:.1f}, {box.z:.1f})")
-    # Kemik yerleri: sol taraf -Y, ileri +X olmali.
-    ref = unreal.SkeletalMeshEditorSubsystem if hasattr(unreal, "SkeletalMeshEditorSubsystem") else None
-    for name in ("mixamorig:Head", "mixamorig_Head", "mixamorig:LeftArm", "mixamorig_LeftArm", "mixamorig:LeftToeBase", "mixamorig_LeftToeBase"):
-        try:
-            loc = mesh.get_editor_property("skeleton").get_reference_pose().get_ref_bone_pose(name, unreal.AnimPoseSpaces.WORLD).translation
-            unreal.log(f"SOFRA_RIG kemik {name}: ({loc.x:.1f}, {loc.y:.1f}, {loc.z:.1f})")
-        except Exception as exc:  # noqa: BLE001 - yalniz bilgi
-            unreal.log(f"SOFRA_RIG kemik {name}: okunamadi ({exc})")
-
+    # Kemik yerleri: sol taraf -Y, ileri +X olmali (Unreal "mixamorig:" onekini atar).
+    pose = mesh.skeleton.get_reference_pose()
+    for name in ("Head", "LeftArm", "LeftToeBase"):
+        loc = pose.get_ref_bone_pose(name, unreal.AnimPoseSpaces.WORLD).translation
+        unreal.log_warning(f"SOFRA_RIG kemik {name}: ({loc.x:.1f}, {loc.y:.1f}, {loc.z:.1f})")
 
 main()
