@@ -1077,11 +1077,51 @@ namespace
 			}
 		}
 
+		// Ekmek servisinde elde koparilmis ekmek ve kirintilar (b1_ekmek_elde.png) + yakin misafirlerde ekmek.
+		const float BreadSetupAt = FirstCaseTime + Count * StepSec;
+		{
+			FTimerHandle BreadSetupHandle;
+			World->GetTimerManager().SetTimer(BreadSetupHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (ASofraDirector* Dir = ASofraDirector::Get(World))
+				{
+					Dir->JumpToService(ESofraService::Bread);
+					Dir->SetFlag(TEXT("BellRung"));
+				}
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					PC->SetControlRotation(FRotator(-26.f, 0.f, 0.f));
+					if (ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(PC->GetPawn()))
+					{
+						Pawn->SetVisualPreview(true, 3, 0.f, false);
+					}
+				}
+				for (TActorIterator<ASofraGuest> It(World); It; ++It)
+				{
+					It->SetEatStyle(ESofraEatStyle::Bread);
+					It->SetEating(true);
+					It->RestartEat(3.2f);
+				}
+			}), BreadSetupAt, false);
+		}
+		{
+			FTimerHandle BreadShotHandle;
+			World->GetTimerManager().SetTimer(BreadShotHandle, FTimerDelegate::CreateWeakLambda(World, [World]()
+			{
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					PC->SetControlRotation(FRotator(-26.f, 0.f, 0.f));
+				}
+				UE_LOG(LogSofraAnimShot, Log, TEXT("SpoonShot b1_ekmek_elde.png: mode=3"));
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / TEXT("b1_ekmek_elde.png"), false, false);
+			}), BreadSetupAt + 2.35f, false);
+		}
+
 		FTimerHandle ExitHandle;
 		World->GetTimerManager().SetTimer(ExitHandle, FTimerDelegate::CreateWeakLambda(World, []()
 		{
 			FPlatformMisc::RequestExit(false);
-		}), FirstCaseTime + Count * StepSec + 0.6f, false);
+		}), BreadSetupAt + 3.0f, false);
 	}
 }
 

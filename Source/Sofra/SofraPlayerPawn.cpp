@@ -51,6 +51,7 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
@@ -147,6 +148,27 @@ ASofraPlayerPawn::ASofraPlayerPawn()
 		UStaticMeshComponent* Stain = MakePart(*FString::Printf(TEXT("SpillStain_%d"), I), CylinderMesh.Object, FVector(0.06f, 0.05f, 0.002f));
 		Stain->SetVisibility(false);
 		SpillStainParts.Add(Stain);
+	}
+
+	// Elde koparilmis ekmek parcasi ve dokulen kirintilar.
+	BreadPivot = MakeWrist(TEXT("BreadPivot"));
+	BreadPieceMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BreadPieceMesh"));
+	BreadPieceMesh->SetupAttachment(BreadPivot);
+	BreadPieceMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BreadPieceMesh->SetCastShadow(false);
+	BreadPieceMesh->SetVisibility(false);
+
+	BreadCrumbFace = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BreadCrumbFace"));
+	BreadCrumbFace->SetupAttachment(BreadPivot);
+	BreadCrumbFace->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BreadCrumbFace->SetCastShadow(false);
+	BreadCrumbFace->SetVisibility(false);
+
+	for (int32 I = 0; I < 5; ++I)
+	{
+		UStaticMeshComponent* Crumb = MakePart(*FString::Printf(TEXT("BreadCrumb_%d"), I), CubeMesh.Object, FVector(0.005f, 0.004f, 0.004f));
+		Crumb->SetVisibility(false);
+		BreadCrumbParts.Add(Crumb);
 	}
 
 	auto MakeChild = [this](USceneComponent* Parent, const FString& Name, UStaticMesh* MeshAsset, const FVector& Loc, const FRotator& Rot, const FVector& Scale)
@@ -268,6 +290,22 @@ void ASofraPlayerPawn::BeginPlay()
 	SpoonMat = SofraModels::Fit(SpoonMesh, TEXT("Kasik"), SofraModels::EFit::Longest, 21.f, FRotator(0.f, -90.f, 0.f), FVector(4.2f, 0.f, 0.f), true);
 	bHasSpoonModel = SpoonMat != nullptr;
 	SpoonMesh->SetVisibility(false);
+	bHasBreadPieceModel = SofraModels::Fit(BreadPieceMesh, TEXT("Ekmek"), SofraModels::EFit::Width, 9.2f, FRotator(-32.f, 38.f, -24.f), FVector::ZeroVector, true) != nullptr;
+	if (bHasBreadPieceModel)
+	{
+		// Koparilmis dilim/parca orani: gercek SM_Ekmek dokusuyla asimetrik kaba koparilmis parca.
+		const FVector BaseScale = BreadPieceMesh->GetRelativeScale3D();
+		BreadPieceMesh->SetRelativeScale3D(FVector(BaseScale.X * 1.10f, BaseScale.Y * 0.72f, BaseScale.Z * 0.82f));
+		if (UMaterialInstanceDynamic* LobeMat = SofraModels::Fit(BreadCrumbFace, TEXT("Ekmek"), SofraModels::EFit::Width, 5.8f, FRotator(48.f, -55.f, 22.f), FVector(-1.8f, 1.3f, -0.4f), true))
+		{
+			const FVector S2 = BreadCrumbFace->GetRelativeScale3D();
+			BreadCrumbFace->SetRelativeScale3D(FVector(S2.X * 0.92f, S2.Y * 0.68f, S2.Z * 0.78f));
+			LobeMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.22f, 1.12f, 0.92f));
+			LobeMat->SetScalarParameterValue(TEXT("Emissive"), 0.03f);
+		}
+	}
+	BreadPieceMesh->SetVisibility(false);
+	BreadCrumbFace->SetVisibility(false);
 	SetupHandVisuals();
 
 	// Muma odakta alan derinligi: ayarlar hazir, agirligi odakla birlikte acilir.
@@ -1029,6 +1067,17 @@ void ASofraPlayerPawn::SetupHandVisuals()
 		const bool bRing = I < 2;
 		SofraGraybox::Paint(SpillStainParts[I], bRing ? LentilSoak : LentilStain, bRing ? 0.f : 0.022f, bRing ? 0.88f : 0.22f);
 	}
+	// Koparilmis ekmek parcasi ve dokulen kirintilar.
+	for (int32 I = 0; I < BreadCrumbParts.Num(); ++I)
+	{
+		const bool bCrust = (I & 1) == 0;
+		SofraGraybox::Paint(BreadCrumbParts[I], bCrust ? FLinearColor(0.50f, 0.30f, 0.12f) : FLinearColor(0.76f, 0.60f, 0.34f), 0.05f, 0.90f);
+	}
+	if (UMaterialInstanceDynamic* BreadMat = BreadPieceMesh ? Cast<UMaterialInstanceDynamic>(BreadPieceMesh->GetMaterial(0)) : nullptr)
+	{
+		BreadMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.06f, 0.96f, 0.84f));
+		BreadMat->SetScalarParameterValue(TEXT("Emissive"), 0.03f);
+	}
 }
 
 void ASofraPlayerPawn::SetVisualPreview(bool bEnable, int32 Mode, float Tilt, bool bLeftHand)
@@ -1071,6 +1120,17 @@ void ASofraPlayerPawn::ApplyVisualPreviewOverride(FVector& InOutWant, bool& InOu
 	{
 		// Dokuldukten hemen sonra: el masaya inerken, kasik masada/bos.
 		InOutWant = Body.TransformPosition(FVector(HandRest.X, HandRest.Y * SideSign, HandRest.Z));
+	}
+	else if (VisualPreviewMode == 3)
+	{
+		// Ekmek lokmasi agza giderken: el tabaktan agza giden yayin ortasinda, parmaklarda koparilmis ekmek.
+		const FVector PlateSpot = Body.TransformPosition(FVector(73.f, 0.f, -38.f));
+		const FVector Mouth = Camera->GetComponentLocation() + Camera->GetForwardVector() * 32.f - Camera->GetUpVector() * 21.f + Camera->GetRightVector() * (bVisualPreviewLeft ? -13.f : 13.f);
+		const float A = FMath::SmoothStep(0.f, 1.f, 0.56f);
+		const FVector BreadPos = FMath::Lerp(PlateSpot + FVector(0.f, 0.f, 4.f), Mouth, A) + FVector(0.f, 0.f, 6.f * FMath::Sin(PI * A));
+		const FVector BodyRight = Body.GetUnitAxis(EAxis::Y);
+		const FVector BodyForward = Body.GetUnitAxis(EAxis::X);
+		InOutWant = BreadPos + BodyRight * (SideSign * 10.5f) - BodyForward * 3.5f - Camera->GetUpVector() * 5.0f;
 	}
 }
 
@@ -1146,8 +1206,9 @@ void ASofraPlayerPawn::UpdateSpoonAndMorselVisuals(float DeltaSeconds, const FVe
 
 	const bool bPreviewSpoon = bVisualPreview && VisualPreviewMode == 1;
 	const bool bPreviewSpilled = bVisualPreview && VisualPreviewMode == 2;
+	const bool bPreviewBread = bVisualPreview && VisualPreviewMode == 3;
 	const bool bIsStew = !bVisualPreview && ActiveService == ESofraService::Salt;
-	const bool bUseSpoon = bHasSpoonModel && !bPreviewSpilled && (bPreviewSpoon || (bBiteHand && (ActiveService == ESofraService::Soup || ActiveService == ESofraService::Salt)));
+	const bool bUseSpoon = bHasSpoonModel && !bPreviewSpilled && !bPreviewBread && (bPreviewSpoon || (bBiteHand && (ActiveService == ESofraService::Soup || ActiveService == ESofraService::Salt)));
 	const float Tilt = bPreviewSpoon ? VisualPreviewTilt : (bDirectorSpoonOn ? DirectorTilt : 0.f);
 	const bool bShowSoup = bUseSpoon && (bPreviewSpoon || bDirectorSpoonOn || bBiteMorsel);
 
@@ -1252,8 +1313,11 @@ void ASofraPlayerPawn::UpdateSpoonAndMorselVisuals(float DeltaSeconds, const FVe
 			}
 		}
 
-		// Corba servisinde eski duz kure MorselMesh gizli (yerine SpoonSoupMesh var).
+		// Corba servisinde eski duz kure MorselMesh ve ekmek parcasi gizli.
 		MorselMesh->SetVisibility(false);
+		BreadPieceMesh->SetVisibility(false);
+		BreadCrumbFace->SetVisibility(false);
+		for (UStaticMeshComponent* Crumb : BreadCrumbParts) { if (Crumb) { Crumb->SetVisibility(false); } }
 	}
 	else
 	{
@@ -1263,13 +1327,47 @@ void ASofraPlayerPawn::UpdateSpoonAndMorselVisuals(float DeltaSeconds, const FVe
 		for (UStaticMeshComponent* Drop : SpoonDripDrops) { if (Drop) { Drop->SetVisibility(false); } }
 		for (UStaticMeshComponent* Steam : SpoonSteamMotes) { if (Steam) { Steam->SetVisibility(false); } }
 
-		// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.
-		MorselMesh->SetVisibility(bBiteMorsel && !bPreviewSpilled);
-		if (bBiteMorsel && !bPreviewSpilled)
+		const bool bShowBread = !bPreviewSpilled && (bPreviewBread || (bBiteMorsel && (ActiveService == ESofraService::Bread || ActiveService == ESofraService::Goblet)));
+		if (bShowBread && bHasBreadPieceModel)
 		{
-			MorselMesh->SetWorldScale3D(FVector(0.055f, 0.048f, 0.04f));
-			const FVector FingerTip = ActiveHand + ActiveHandRot.RotateVector(FVector(4.6f, bUseLeft ? 0.6f : -0.6f, 1.2f));
-			MorselMesh->SetWorldLocationAndRotation(FingerTip, ActiveHandRot);
+			// Koparilmis ekmek parcasi parmaklarin ucunda gorunur, altindan birkac kirinti dokulur.
+			MorselMesh->SetVisibility(false);
+			const float ActiveSide = bUseLeft ? -1.f : 1.f;
+			const FVector BreadAt = ActiveHand + ActiveHandRot.RotateVector(FVector(5.2f, -1.3f * ActiveSide, 2.0f));
+			const FRotator BreadRot(ActiveHandRot.Pitch + 10.f, ActiveHandRot.Yaw - 18.f * ActiveSide, 14.f * ActiveSide);
+			BreadPivot->SetWorldLocationAndRotation(BreadAt, BreadRot);
+			BreadPieceMesh->SetVisibility(true);
+			BreadCrumbFace->SetVisibility(true);
+
+			for (int32 I = 0; I < BreadCrumbParts.Num(); ++I)
+			{
+				UStaticMeshComponent* Crumb = BreadCrumbParts[I];
+				if (!Crumb) { continue; }
+				const float Phase = FMath::Frac(Time * 1.45f + I * 0.20f);
+				const FVector CrumbBase = BreadAt + FRotator(0.f, BaseYaw, 0.f).RotateVector(FVector(2.2f, -2.6f * ActiveSide, -0.8f));
+				const float DriftX = FMath::Sin(Time * 2.8f + I * 2.1f) * (0.8f + Phase * 2.2f);
+				const float DriftY = FMath::Cos(Time * 2.4f + I * 1.7f) * (1.0f + Phase * 2.4f) - ActiveSide * Phase * 2.8f;
+				const float FallZ = 2.0f + Phase * 15.f;
+				const float S = (0.0058f + 0.0022f * (I % 3)) * (1.f - Phase * 0.28f);
+				Crumb->SetVisibility(true);
+				Crumb->SetWorldLocationAndRotation(CrumbBase + FVector(DriftX, DriftY, -FallZ), FRotator(Time * 95.f + I * 40.f, Time * 70.f + I * 55.f, I * 30.f));
+				Crumb->SetWorldScale3D(FVector(S * 1.35f, S * 0.95f, S * 0.72f));
+			}
+		}
+		else
+		{
+			BreadPieceMesh->SetVisibility(false);
+			BreadCrumbFace->SetVisibility(false);
+			for (UStaticMeshComponent* Crumb : BreadCrumbParts) { if (Crumb) { Crumb->SetVisibility(false); } }
+
+			// Eldeki lokma (et/kavurma servisi): parmaklarin ucunda, agza giderken gorunur.
+			MorselMesh->SetVisibility(bBiteMorsel && !bPreviewSpilled);
+			if (bBiteMorsel && !bPreviewSpilled)
+			{
+				MorselMesh->SetWorldScale3D(FVector(0.055f, 0.048f, 0.04f));
+				const FVector FingerTip = ActiveHand + ActiveHandRot.RotateVector(FVector(4.6f, bUseLeft ? 0.6f : -0.6f, 1.2f));
+				MorselMesh->SetWorldLocationAndRotation(FingerTip, ActiveHandRot);
+			}
 		}
 	}
 

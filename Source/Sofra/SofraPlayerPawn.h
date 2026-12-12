@@ -318,6 +318,20 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SpillStainParts;
 
+	UPROPERTY()
+	TObjectPtr<USceneComponent> BreadPivot;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> BreadPieceMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> BreadCrumbFace;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> BreadCrumbParts;
+
+	bool bHasBreadPieceModel = false;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> SpoonMat;
 

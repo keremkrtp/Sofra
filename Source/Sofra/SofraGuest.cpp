@@ -364,6 +364,11 @@ ASofraGuest::ASofraGuest()
 	HandSpoon->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HandSpoon->SetCastShadow(false);
 	HandSpoon->SetVisibility(false);
+	HandBread = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HandBread"));
+	HandBread->SetupAttachment(GripRight);
+	HandBread->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HandBread->SetCastShadow(false);
+	HandBread->SetVisibility(false);
 	PourStream = MakePart(TEXT("PourStream"), CylinderMesh.Object, FVector(0.022f, 0.022f, 1.f));
 	PourStream->SetVisibility(false);
 
@@ -503,6 +508,14 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 		// Corba/yahni kasigi: duz beyaz cubuk yerine iceri aktarilan SM_Kasik modeli (+Y cukur -> -96 yaw ile ileri ve hafif ice).
 		bHasSpoonModel = SofraModels::Fit(HandSpoon, TEXT("Kasik"), SofraModels::EFit::Longest, 20.f, FRotator(0.f, -96.f, 0.f), FVector(5.8f, -0.8f, 1.3f), true) != nullptr;
 		HandSpoon->SetVisibility(false);
+		// Ekmek dalgasinda misafir elinde koparilmis gercek ekmek parcasi (SM_Ekmek).
+		bHasBreadModel = SofraModels::Fit(HandBread, TEXT("Ekmek"), SofraModels::EFit::Width, 7.2f, FRotator(18.f, 26.f, -12.f), FVector(5.8f, -0.6f, 0.9f), true) != nullptr;
+		if (bHasBreadModel)
+		{
+			const FVector S = HandBread->GetRelativeScale3D();
+			HandBread->SetRelativeScale3D(FVector(S.X * 1.08f, S.Y * 0.74f, S.Z * 0.88f));
+		}
+		HandBread->SetVisibility(false);
 
 		SetupSkeletalBody();
 	}
@@ -829,12 +842,20 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	{
 		HandSpoon->AttachToComponent(EatComp, FAttachmentTransformRules::KeepRelativeTransform);
 	}
+	if (EatComp && HandBread && HandBread->GetAttachParent() != EatComp)
+	{
+		HandBread->AttachToComponent(EatComp, FAttachmentTransformRules::KeepRelativeTransform);
+	}
 	if (EatComp && HandProp->GetAttachParent() != EatComp)
 	{
 		HandProp->AttachToComponent(EatComp, FAttachmentTransformRules::KeepRelativeTransform);
 	}
 	const bool bShowSpoon = bShowProp && EatStyle == ESofraEatStyle::Spoon && bHasSpoonModel;
+	const ASofraDirector* ActiveDir = GetWorld() ? ASofraDirector::Get(this) : nullptr;
+	const bool bBreadService = !ActiveDir || ActiveDir->GetService() == ESofraService::Bread || ActiveDir->GetService() == ESofraService::Goblet;
+	const bool bShowBread = bShowProp && EatStyle == ESofraEatStyle::Bread && bBreadService && bHasBreadModel;
 	HandSpoon->SetVisibility(bShowSpoon);
+	if (HandBread) { HandBread->SetVisibility(bShowBread); }
 	if (!bTableSpoonSearched && GetWorld())
 	{
 		bTableSpoonSearched = true;
@@ -856,8 +877,8 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 		// Kasik eldeyken tabagin yanindaki yatan kasik gorunmesin.
 		LyingSpoon->SetVisibility(!bShowSpoon);
 	}
-	HandProp->SetVisibility(bShowProp && !bShowSpoon);
-	if (bShowProp && !bShowSpoon)
+	HandProp->SetVisibility(bShowProp && !bShowSpoon && !bShowBread);
+	if (bShowProp && !bShowSpoon && !bShowBread)
 	{
 		HandProp->SetRelativeLocation(EatStyle == ESofraEatStyle::Spoon ? FVector(8.f, 0.f, 1.f) : FVector(5.8f, bEatLeft ? 0.5f : -0.5f, 0.5f));
 	}
