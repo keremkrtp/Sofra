@@ -128,12 +128,60 @@ ASofraMasked::ASofraMasked()
 
 	Glow = CreateDefaultSubobject<UPointLightComponent>(TEXT("Glow"));
 	Glow->SetupAttachment(Root);
-	Glow->SetRelativeLocation(FVector(70.f, 0.f, 150.f));
+	// Yuz isigi: maskenin onunde, biraz asagida; maske yuz gibi (golgeli oyuklar) okunsun, kisa menzil.
+	Glow->SetRelativeLocation(FVector(55.f, 0.f, 160.f));
 	Glow->SetIntensityUnits(ELightUnits::Candelas);
-	Glow->SetIntensity(1.3f);
-	Glow->SetAttenuationRadius(320.f);
+	Glow->SetIntensity(3.2f);
+	Glow->SetAttenuationRadius(190.f);
 	Glow->SetLightColor(FLinearColor(0.55f, 0.65f, 0.9f));
 	Glow->SetCastShadows(false);
+
+	// Kenar isigi: arkadan ve yukaridan, cok los ve soguk; 1280x720'de boy, omuz ve kol secilsin.
+	RimLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("RimLight"));
+	RimLight->SetupAttachment(Root);
+	RimLight->SetRelativeLocation(FVector(-48.f, 0.f, 215.f));
+	RimLight->SetIntensityUnits(ELightUnits::Candelas);
+	RimLight->SetIntensity(9.f);
+	RimLight->SetAttenuationRadius(170.f);
+	RimLight->SetLightColor(FLinearColor(0.45f, 0.58f, 1.f));
+	RimLight->SetCastShadows(false);
+	RimLight->SetSpecularScale(1.6f);
+
+	// Goz temasi icin yakin yuz: govdeden bagimsiz, yonetmen dunyada yerlestirir (mutlak konum ve yon).
+	CloseRoot = CreateDefaultSubobject<USceneComponent>(TEXT("CloseRoot"));
+	CloseRoot->SetupAttachment(Root);
+	CloseRoot->SetUsingAbsoluteLocation(true);
+	CloseRoot->SetUsingAbsoluteRotation(true);
+	CloseRoot->SetUsingAbsoluteScale(true);
+	CloseMask = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CloseMask"));
+	CloseMask->SetupAttachment(CloseRoot);
+	CloseMask->SetStaticMesh(CubeMesh.Object);
+	CloseMask->SetRelativeScale3D(FVector(0.03f, 0.15f, 0.2f));
+	for (TObjectPtr<UStaticMeshComponent>* Eye : { &CloseEyeL, &CloseEyeR })
+	{
+		const bool bLeft = Eye == &CloseEyeL;
+		*Eye = CreateDefaultSubobject<UStaticMeshComponent>(bLeft ? TEXT("CloseEyeL") : TEXT("CloseEyeR"));
+		(*Eye)->SetupAttachment(CloseRoot);
+		(*Eye)->SetStaticMesh(SphereMesh.Object);
+		(*Eye)->SetRelativeLocation(FVector(0.5f, bLeft ? -3.1f : 3.1f, 3.2f));
+		(*Eye)->SetRelativeScale3D(FVector(0.006f, 0.014f, 0.009f));
+	}
+	CloseLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CloseLight"));
+	CloseLight->SetupAttachment(CloseRoot);
+	// Yuzun onunde ve altinda: los, soguk, alttan vuran isik (burun ve goz oyuklari golgede kalsin).
+	CloseLight->SetRelativeLocation(FVector(22.f, 6.f, -14.f));
+	CloseLight->SetIntensityUnits(ELightUnits::Candelas);
+	CloseLight->SetIntensity(1.2f);
+	CloseLight->SetAttenuationRadius(48.f);
+	CloseLight->SetLightColor(FLinearColor(0.5f, 0.62f, 1.f));
+	CloseLight->SetCastShadows(false);
+	for (UPrimitiveComponent* Part : { (UPrimitiveComponent*)CloseMask, (UPrimitiveComponent*)CloseEyeL, (UPrimitiveComponent*)CloseEyeR })
+	{
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->SetVisibility(false);
+	}
+	CloseLight->SetVisibility(false);
 }
 
 void ASofraMasked::OnConstruction(const FTransform& Transform)
@@ -142,7 +190,8 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 	if (bGrayboxColors)
 	{
 		// Neredeyse siyah, cok hafif koyu kirmizi izli pelerin ve govde.
-		const FLinearColor Cloak(0.007f, 0.0018f, 0.0022f);
+		// Kenar isiginda kumas parlasin diye biraz daha acik ve daha az mat.
+		const FLinearColor Cloak(0.013f, 0.005f, 0.007f);
 		const FLinearColor CloakTrim(0.025f, 0.003f, 0.004f);
 		const FLinearColor PaleBone(0.76f, 0.72f, 0.65f);
 		SofraGraybox::Paint(Body, Cloak, 0.f, 0.96f);
@@ -152,7 +201,7 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(EyeLeft, FLinearColor::Black);
 		SofraGraybox::Paint(EyeRight, FLinearColor::Black);
 		SofraGraybox::Paint(Arm, Cloak, 0.f, 0.96f);
-		for (UStaticMeshComponent* Part : CloakParts) { SofraGraybox::Paint(Part, Cloak, 0.f, 0.96f); }
+		for (UStaticMeshComponent* Part : CloakParts) { SofraGraybox::Paint(Part, Cloak, 0.f, 0.78f); }
 		for (UStaticMeshComponent* Part : CloakTrimParts) { SofraGraybox::Paint(Part, CloakTrim, 0.f, 0.92f); }
 		// Omzun ustunden inen uzun el: soluk kemik rengi, cok hafif isima (parlayan beyaz leke olmasin).
 		for (UStaticMeshComponent* Part : PaleHandParts) { SofraGraybox::Paint(Part, PaleBone, 0.14f, 0.64f); }
@@ -204,11 +253,27 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		if (UMaterialInstanceDynamic* MaskMaterial = SofraModels::Fit(Mask, TEXT("Maske_Maskeli"), SofraModels::EFit::Height, 46.f, FRotator::ZeroRotator, FVector(15.f, 0.f, 182.f), true))
 		{
 			MaskMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.40f, 1.38f, 1.32f));
-			MaskMaterial->SetScalarParameterValue(TEXT("Emissive"), 0.26f);
+			// Isima dusuk: yuz isigiyla burun ve goz oyuklari golgelensin (duz gri leke olmasin).
+			MaskMaterial->SetScalarParameterValue(TEXT("Emissive"), 0.12f);
 			MaskMaterial->SetScalarParameterValue(TEXT("Roughness"), 0.42f);
 			EyeLeft->SetVisibility(false);
 			EyeRight->SetVisibility(false);
 		}
+		// Yakin yuz: ayni maske, yuz boyunda (~21 cm), ortalanmis; ayni soluk ton, cok az isima.
+		if (UMaterialInstanceDynamic* CloseMat = SofraModels::Fit(CloseMask, TEXT("Maske_Maskeli"), SofraModels::EFit::Height, CloseFaceHeight, FRotator::ZeroRotator, FVector::ZeroVector, true))
+		{
+			CloseMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.25f, 1.24f, 1.2f));
+			CloseMat->SetScalarParameterValue(TEXT("Emissive"), 0.03f);
+			CloseMat->SetScalarParameterValue(TEXT("Roughness"), 0.4f);
+		}
+		else
+		{
+			SofraGraybox::Paint(CloseMask, FLinearColor(0.6f, 0.6f, 0.58f), 0.03f, 0.4f);
+		}
+		CloseMask->SetVisibility(bCloseFace);
+		// Goz delikleri: soguk, yakinlastikca parlayan isilti.
+		CloseEyeMat = SofraGraybox::Paint(CloseEyeL, FLinearColor(0.55f, 0.75f, 1.f), 0.f, 0.5f);
+		if (CloseEyeMat) { CloseEyeR->SetMaterial(0, CloseEyeMat); }
 	}
 }
 
@@ -274,6 +339,7 @@ void ASofraMasked::ResetWalk()
 	bHalted = false;
 	bAtReach = false;
 	ReachAlpha = 0.f;
+	GrabTarget.Reset();
 	Hand->SetVisibility(false, true);
 	Arm->SetVisibility(false);
 	SetActorHiddenInGame(true);
@@ -299,8 +365,15 @@ void ASofraMasked::ComeCloser(const FVector& PlayerLocation)
 void ASofraMasked::TickHand(float DeltaSeconds)
 {
 	// Ensede beklerken: bir saniye sonra el omzun ustunden masaya iner, gitmeden once geri cekilir.
-	const bool bWant = State == EState::Walking && bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f;
-	ReachAlpha = FMath::FInterpConstantTo(ReachAlpha, bWant ? 1.f : 0.f, DeltaSeconds, bWant ? 0.8f : 1.1f);
+	// Goturmede el misafirin omzuna iner ve onu izler (daha hizli).
+	const AActor* Grab = GrabTarget.Get();
+	if (Grab)
+	{
+		HandTarget = Grab->GetActorLocation() + FVector(0.f, 0.f, 112.f) - Grab->GetActorForwardVector() * 8.f
+			+ (GetActorLocation() - Grab->GetActorLocation()).GetSafeNormal2D() * 6.f;
+	}
+	const bool bWant = State == EState::Walking && ((bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f) || Grab);
+	ReachAlpha = FMath::FInterpConstantTo(ReachAlpha, bWant ? 1.f : 0.f, DeltaSeconds, Grab ? 1.8f : (bWant ? 0.8f : 1.1f));
 	const bool bShow = ReachAlpha > 0.01f && State == EState::Walking;
 	Hand->SetVisibility(bShow, true);
 	Arm->SetVisibility(bShow);
@@ -337,6 +410,38 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 		const FVector Delta = ArmEnd - Shoulder;
 		Arm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
 		Arm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+	}
+}
+
+void ASofraMasked::GrabShoulder(AActor* Guest)
+{
+	GrabTarget = Guest;
+}
+
+void ASofraMasked::SetLit(bool bInLit)
+{
+	Glow->SetVisibility(bInLit);
+	RimLight->SetVisibility(bInLit);
+}
+
+void ASofraMasked::ShowCloseFace(bool bShow)
+{
+	bCloseFace = bShow;
+	CloseMask->SetVisibility(bShow);
+	CloseEyeL->SetVisibility(bShow);
+	CloseEyeR->SetVisibility(bShow);
+	CloseLight->SetVisibility(bShow);
+}
+
+void ASofraMasked::PlaceCloseFace(const FVector& Location, const FRotator& Rotation, float EyeGlow, bool bFaceLit)
+{
+	CloseRoot->SetWorldLocationAndRotation(Location, Rotation);
+	// Karanlik turda yalniz goz delikleri isir.
+	CloseMask->SetVisibility(bCloseFace && bFaceLit);
+	CloseLight->SetVisibility(bCloseFace && bFaceLit);
+	if (CloseEyeMat)
+	{
+		CloseEyeMat->SetScalarParameterValue(TEXT("Emissive"), FMath::Lerp(0.6f, 9.f, FMath::Clamp(EyeGlow, 0.f, 1.f)));
 	}
 }
 

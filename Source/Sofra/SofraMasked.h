@@ -6,6 +6,7 @@
 
 class UPointLightComponent;
 class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
 
 /**
  * Maskeli: ucuncu serviste odaya girer, masanin etrafini dolasir ve cikar.
@@ -75,6 +76,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	float GazeHeight = 140.f;
 
+	/** Goz temasi oyununda yakin maskenin boyu (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
+	float CloseFaceHeight = 21.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Graybox")
 	bool bGrayboxColors = true;
 
@@ -114,6 +119,28 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void ComeCloser(const FVector& PlayerLocation);
 
+	/** Goturme: el verilen misafirin omzuna iner ve onu izler (nullptr: el geri cekilir). */
+	void GrabShoulder(AActor* Guest);
+
+	/** Soguk kenar isigi ve yuz isigi (karanlik turda kapali: orada gorunmemesi tasarim). */
+	void SetLit(bool bInLit);
+
+	/** Goz temasi: omuzdan egilen yakin yuz (ayri, dunyada serbest konumlanan maske). */
+	void ShowCloseFace(bool bShow);
+	/** Yakin yuzu yerlestir: konum, kameraya donuk yon, goz isimasi 0-1, yuz isigi acik mi. */
+	void PlaceCloseFace(const FVector& Location, const FRotator& Rotation, float EyeGlow, bool bFaceLit);
+	bool IsCloseFaceShown() const { return bCloseFace; }
+
+	/** Ensedeki bekleyisi uzat (goz temasi oyunu surerken gitmesin). */
+	void ExtendPause(float Seconds) { PauseLeft = FMath::Max(PauseLeft, Seconds); }
+	void SetPauseLeft(float Seconds) { PauseLeft = Seconds; }
+
+	/** Yolda bir noktada (ense disinda) durmus, oyuncuya donuk bekliyor mu. */
+	bool IsPausedAtPoint() const { return State == EState::Walking && PauseLeft > 0.f && !bAtReach && !bHoldFacing && !bHalted; }
+
+	/** Yolun ilk noktasi: girdigi kapi. */
+	FVector GetDoorSpot() const { return BasePath.Num() > 0 ? BasePath[0] : GetActorLocation(); }
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -122,6 +149,24 @@ private:
 	// Gercek el ve koyu kaftan kolu takildi mi (yoksa kure ve silindir).
 	bool bHandModel = false;
 	bool bSleeveModel = false;
+	TWeakObjectPtr<AActor> GrabTarget;
+	/** Arkadan ve yukaridan soguk kenar isigi: pelerinin boyu ve omuzlari secilsin. */
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> RimLight;
+	/** Yakin yuz: kok (mutlak konum), maske, iki goz deligi isiltisi, soguk yuz isigi. */
+	UPROPERTY()
+	TObjectPtr<USceneComponent> CloseRoot;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> CloseMask;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> CloseEyeL;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> CloseEyeR;
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> CloseLight;
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> CloseEyeMat;
+	bool bCloseFace = false;
 	enum class EState : uint8 { Idle, Walking, Finished };
 
 	void EnsurePath();

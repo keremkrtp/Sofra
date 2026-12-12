@@ -284,6 +284,11 @@ void ASofraGuest::SetStaring(bool bInStaring)
 	bStaring = bInStaring;
 }
 
+FVector ASofraGuest::GetHeadLocation() const
+{
+	return HeadPivot ? HeadPivot->GetComponentLocation() : GetActorLocation() + FVector(0.f, 0.f, 115.f);
+}
+
 void ASofraGuest::SetEating(bool bInEating)
 {
 	bEating = bInEating;

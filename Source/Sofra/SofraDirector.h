@@ -192,6 +192,32 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
 	float RaidWalkSpeed = 230.f;
 
+	// ---- Goz temasi (Maskeli ensede): dizinin sirasi servis 3, 4, 5 (Maskeli, tuz, kadeh). ----
+	/** Gercek gecis sayisi (yuz bir yandan girip bakisi kovalar, sonra cekilir). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	TArray<int32> EyePasses = { 2, 3, 4 };
+	/** Sahte hamle sayisi (yarim girip geri cekilme). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	TArray<int32> EyeFeints = { 0, 1, 2 };
+	/** Kovalama hizi (derece/sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	TArray<float> EyeChaseSpeed = { 45.f, 70.f, 95.f };
+	/** Oyunun toplam suresi (sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	TArray<float> EyeDuration = { 9.f, 12.f, 14.f };
+	/** Yuz nisangaha bu acidan yakinsa goz temasi birikir. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	float EyeContactAngle = 14.f;
+	/** Bu kadar birikirse ihlal (sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	float EyeContactLimit = 0.6f;
+	/** Uzaklasinca birikimin bosalma hizi (sn/sn). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	float EyeContactDrain = 0.35f;
+	/** Yuzun kameraya uzakligi (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|EyeContact")
+	float EyeFaceDistance = 45.f;
+
 	/** Her baskinda kurali bozan bir misafir goturulur (yeri bos kalir). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Raid")
 	bool bTakeGuests = true;
@@ -296,6 +322,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
 	TObjectPtr<USoundBase> BreathSound;
 
+	/** Goturme: kapi gicirtisi ve kapanis. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra|Audio")
+	TObjectPtr<USoundBase> DoorSound;
+
 	/** Oyuncu bir eylem yapti. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void ReportAction(ESofraAction Action, FName Target, AActor* Source);
@@ -386,6 +416,8 @@ private:
 	void MaskedEnters();
 	void TickMasked(float DeltaSeconds);
 	void TriggerViolation(FName RuleId);
+	/** Servisteki ilk yanlis el: uyari (bilek tutulur, el geri itilir), can gitmez. Uyari verildiyse true. */
+	bool WarnWrongHand(const FVector& HandAt, bool bWrongLeft);
 	void SnuffNextCandle();
 	void EndViolation();
 	void Fail();
@@ -461,6 +493,46 @@ private:
 	TWeakObjectPtr<ASofraGuest> Victim;
 	int32 TakePhase = 0;
 	float TakeClock = 0.f;
+	/** Goturme: Maskeli'nin eli omza indi, misafir irkildi. */
+	bool bTakeFlinched = false;
+
+	// Goz temasi oyunu durumu.
+	void StartEyeContact();
+	void TickEyeContact(float DeltaSeconds);
+	void EndEyeContact(bool bViolated);
+	void TickEyeDemo(float DeltaSeconds);
+	/** Yakin yuzu kameranin cevresinde (koltuga gore yaw/pitch) yerlestirir. */
+	void PlaceFace(float RelYaw, float Pitch, float EyeGlow);
+	/** Misafirlerin bakabildigi gorunmez nokta (gosteri ve goturme). */
+	AActor* GetEyeMark();
+	/** 0: yok, 1: suruyor, 2: bu baskinda bitti. */
+	int32 EyePhase = 0;
+	float EyeClock = 0.f;
+	float EyeSegClock = 0.f;
+	float EyeFaceYaw = 180.f;
+	float EyeFacePitch = -20.f;
+	float EyeContact = 0.f;
+	float EyeContactMax = 0.f;
+	int32 EyeSide = 1;
+	int32 EyeSeg = 0;
+	int32 EyePassDone = 0;
+	int32 EyePassTotal = 0;
+	float EyeSegLength = 3.f;
+	float EyeSpeedNow = 45.f;
+	/** Her parca: 0 gercek gecis, 1 sahte hamle. */
+	TArray<uint8> EyePlan;
+	bool bEyeTestStare = false;
+	/** Goz temasi ihlalinde yuz ihlal boyunca kalir. */
+	bool bEyeHoldFace = false;
+	/** Servis 3 gosterisi: 0 yok, 1 suruyor, 2 bitti. */
+	int32 EyeDemoPhase = 0;
+	float EyeDemoClock = 0.f;
+	int32 EyeDemoSide = 0;
+	int32 EyeDemoTurns = 0;
+	FVector EyeDemoFacePos = FVector::ZeroVector;
+	TWeakObjectPtr<ASofraGuest> EyeDemoGuest;
+	UPROPERTY()
+	TObjectPtr<AActor> EyeMark;
 	struct FTakenSeat
 	{
 		TWeakObjectPtr<ASofraGuest> Guest;
@@ -669,6 +741,9 @@ private:
 	ESofraService Service = ESofraService::Bread;
 	bool bInViolation = false;
 	bool bFailed = false;
+	/** Bu serviste yanlis el icin uyari verildi mi (ilki can goturmez). */
+	bool bHandWarned = false;
+	bool bTestHandWarnSeen = false;
 	bool bServiceDone = false;
 	float LookTime = 0.f;
 	float MusicPitch = 1.f;
@@ -708,6 +783,10 @@ private:
 	int32 TestLiar = 0;
 	int32 TestLiarShot = 0;
 	int32 TestLiarCopy = 0;
+	int32 TestEyeDemo = 0;
+	int32 TestEyeShots = 0;
+	int32 TestEyeViol = 0;
+	float TestEyeTime = 0.f;
 	float TestLiarTime = 0.f;
 	/** Cift can testi: goruntu asamasi, gorulen degisim sayisi, bilerek eski elle uzanma (-SofraService=4). */
 	int32 TestSwap = 0;

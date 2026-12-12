@@ -34,6 +34,8 @@ namespace
 	const FName Item_Bread(TEXT("Bread"));
 	const FName Item_Soup(TEXT("Soup"));
 	const FName Rule_RaisedHead(TEXT("RaisedHead"));
+	// Maskeli ensedeyken omzundan egilen yuzle goz goze gelmek.
+	const FName Rule_EyeContact(TEXT("EyeContact"));
 	const FName Flag_Bowed(TEXT("Bowed"));
 	const FName Tag_Bell(TEXT("Sofra.Bell"));
 	const FName Flag_SoupDemo(TEXT("SoupDemo"));
@@ -215,6 +217,7 @@ void ASofraDirector::BeginPlay()
 	if (!WrongSound) { WrongSound = LoadPlaceholderSound(TEXT("S_Wrong")); }
 	if (!RightSound) { RightSound = LoadPlaceholderSound(TEXT("S_Right")); }
 	if (!BreathSound) { BreathSound = LoadPlaceholderSound(TEXT("S_Breath")); }
+	if (!DoorSound) { DoorSound = LoadPlaceholderSound(TEXT("S_Door")); }
 	if (!BiteSound) { BiteSound = LoadPlaceholderSound(TEXT("S_Bite")); }
 
 	// Ayak sesi maskelinin oldugu yerden gelir: yaklastikca yukselir, saga sola kayar.
@@ -308,6 +311,9 @@ void ASofraDirector::BeginPlay()
 		TestStep = Service == ESofraService::Goblet ? 23 : (Service == ESofraService::Salt ? 15 : (Service == ESofraService::Masked ? 10 : (Service == ESofraService::Soup ? 3 : 0)));
 		bTestAlt = Service == ESofraService::Soup;
 		bTestFail = ServiceIndex == 3;
+		// -SofraEyeStare: Maskeli ensedeyken bilerek yuze bakilir (EyeContact ihlali); yalanci ornegi alinmaz (can yetsin).
+		bEyeTestStare = FParse::Param(FCommandLine::Get(), TEXT("SofraEyeStare"));
+		if (bEyeTestStare) { TestLiarCopy = 1; }
 		bTestSwapWrong = ServiceIndex == 4;
 		bTestRefuse = ServiceIndex == 5;
 		TestStepTime = GetWorld()->GetTimeSeconds();
@@ -473,6 +479,7 @@ void ASofraDirector::StartService(bool bRelight)
 	bFailed = false;
 	bInViolation = false;
 	bServiceDone = false;
+	bHandWarned = false;
 	LookTime = 0.f;
 	Flags.Reset();
 	WarningGuest.Reset();
@@ -485,6 +492,9 @@ void ASofraDirector::StartService(bool bRelight)
 	bQuietClose = false;
 	bRaid = false;
 	bRaidPending = false;
+	EyePhase = 0;
+	EyeDemoPhase = 0;
+	if (Masked) { Masked->ShowCloseFace(false); }
 	FinishTake();
 	if (Service == ESofraService::Bread) { RestoreTaken(); Marked.Reset(); LiarInService.Reset(); }
 	Timers.ClearTimer(LiarTimer);
@@ -1385,6 +1395,7 @@ void ASofraDirector::TickFinal(float DeltaSeconds)
 				Masked->ResetWalk();
 				Masked->WalkSpeed = RaidWalkSpeed;
 				Masked->PauseSeconds = RaidNeckPause;
+				Masked->SetLit(true);
 				Masked->BeginWalk();
 				StepTime = 0.f;
 				StartHeartbeat();
@@ -1805,6 +1816,12 @@ void ASofraDirector::MaskedEnters()
 		Masked->WalkSpeed = RaidWalkSpeed;
 		Masked->PauseSeconds = RaidNeckPause;
 	}
+	// Kenar/yuz isigi: karanlik turda kapali (orada gorunmemesi tasarim).
+	Masked->SetLit(DarkPhase != 2);
+	UE_LOG(LogSofra, Log, TEXT("Maskeli kenar isigi: %s."), DarkPhase != 2 ? TEXT("acik") : TEXT("kapali (karanlik tur)"));
+	EyePhase = 0;
+	EyeDemoPhase = bTutorialRaid ? 0 : 2;
+	Masked->ShowCloseFace(false);
 	Masked->BeginWalk();
 	PickVictim();
 	// Yalanci (servis 5): goturulecek misafir, Maskeli girdikten az sonra basini kaldirip yemeye uzanir.
@@ -1903,6 +1920,14 @@ void ASofraDirector::TickMasked(float DeltaSeconds)
 		bBreathPlayed = false;
 	}
 
+	// Goz temasi: ensede artik pasif bekleme yok; omzunun ustunden egilir (servis 3'ten itibaren).
+	if (Masked->IsReaching() && EyePhase == 0 && !bInViolation && Service >= ESofraService::Masked)
+	{
+		StartEyeContact();
+	}
+	TickEyeContact(DeltaSeconds);
+	TickEyeDemo(DeltaSeconds);
+
 	TickTake(DeltaSeconds);
 
 	if (bInViolation)
@@ -1935,6 +1960,289 @@ void ASofraDirector::TickMasked(float DeltaSeconds)
 			StopWarning();
 		}
 	}
+}
+
+// ---------------------------------------------------------------- goz temasi
+
+AActor* ASofraDirector::GetEyeMark()
+{
+	if (!EyeMark)
+	{
+		// Misafirlerin bakabildigi gorunmez, tasinabilir nokta.
+		EyeMark = GetWorld()->SpawnActor<AActor>();
+		if (EyeMark)
+		{
+			USceneComponent* Point = NewObject<USceneComponent>(EyeMark, TEXT("EyeMarkRoot"));
+			Point->SetMobility(EComponentMobility::Movable);
+			EyeMark->SetRootComponent(Point);
+			Point->RegisterComponent();
+		}
+	}
+	return EyeMark;
+}
+
+void ASofraDirector::PlaceFace(float RelYaw, float Pitch, float EyeGlow)
+{
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (!Camera || !Masked)
+	{
+		return;
+	}
+	// Nefes sallantisi: cok hafif inip kalkma ve yana kayma.
+	const float Now = GetWorld()->GetTimeSeconds();
+	const FRotator Dir(Pitch + 0.8f * FMath::Sin(Now * 2.1f), GetSeat().Rotator().Yaw + RelYaw + 0.7f * FMath::Sin(Now * 1.3f), 0.f);
+	const FVector Eye = Camera->GetCameraLocation();
+	const FVector At = Eye + Dir.Vector() * EyeFaceDistance;
+	// Yuz kameraya bakar, hafif egik (omzun ustunden egilmis).
+	FRotator Face = (Eye - At).Rotation();
+	Face.Roll = -10.f * FMath::Sign(RelYaw);
+	Masked->PlaceCloseFace(At, Face, EyeGlow, DarkPhase != 2);
+}
+
+void ASofraDirector::StartEyeContact()
+{
+	const int32 Index = FMath::Clamp(static_cast<int32>(Service) - static_cast<int32>(ESofraService::Masked), 0, 2);
+	const int32 Passes = EyePasses.IsValidIndex(Index) ? FMath::Max(EyePasses[Index], 1) : 2;
+	int32 Feints = EyeFeints.IsValidIndex(Index) ? FMath::Max(EyeFeints[Index], 0) : 0;
+	const float Duration = EyeDuration.IsValidIndex(Index) ? EyeDuration[Index] : 10.f;
+	EyeSpeedNow = EyeChaseSpeed.IsValidIndex(Index) ? EyeChaseSpeed[Index] : 45.f;
+	// Plan: gecis, (sahte), gecis, (sahte), ... son gecisler arka arkaya.
+	EyePlan.Reset();
+	const int32 FeintTotal = Feints;
+	for (int32 Pass = 0; Pass < Passes; ++Pass)
+	{
+		EyePlan.Add(0);
+		if (Feints > 0 && Pass < Passes - 1) { EyePlan.Add(1); --Feints; }
+	}
+	EyeSegLength = FMath::Max((Duration - FeintTotal * 1.6f) / Passes, 2.5f);
+	EyePhase = 1;
+	EyeClock = 0.f;
+	EyeSegClock = 0.f;
+	EyeSeg = 0;
+	EyePassDone = 0;
+	EyePassTotal = Passes;
+	EyeContact = 0.f;
+	EyeContactMax = 0.f;
+	EyeSide = Rng.FRand() < 0.5f ? -1 : 1;
+	EyeFaceYaw = EyeSide * 150.f;
+	float Yaw = 0.f;
+	GetAim(Yaw, EyeFacePitch);
+	Masked->ExtendPause(Duration + 3.f);
+	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		// Ilk yan: nefes o yandan duyulur, el o omza iner.
+		const FRotator Side(0.f, GetSeat().Rotator().Yaw + EyeSide * 100.f, 0.f);
+		Masked->HandTarget = Camera->GetCameraLocation() + Side.Vector() * 24.f - FVector(0.f, 0.f, 26.f);
+		if (BreathSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, BreathSound, Camera->GetCameraLocation() + Side.Vector() * 80.f, FRotator::ZeroRotator, 0.8f, 1.15f, 0.f, StepAttenuation);
+		}
+	}
+	Masked->ShowCloseFace(true);
+	PlaceFace(EyeFaceYaw, EyeFacePitch, 0.f);
+	UE_LOG(LogSofra, Log, TEXT("Goz temasi basladi (servis %d, gecis %d, sahte %d, %.0f derece/sn, %.0f sn, ilk yan %s)."),
+		static_cast<int32>(Service) + 1, Passes, FeintTotal, EyeSpeedNow, Duration, EyeSide > 0 ? TEXT("sag") : TEXT("sol"));
+}
+
+void ASofraDirector::TickEyeContact(float DeltaSeconds)
+{
+	if (EyePhase == 2 && bEyeHoldFace && Masked)
+	{
+		if (bInViolation) { PlaceFace(EyeFaceYaw, EyeFacePitch, 1.f); }
+		else { bEyeHoldFace = false; Masked->ShowCloseFace(false); }
+	}
+	if (EyePhase != 1)
+	{
+		return;
+	}
+	if (!Masked || !Masked->IsWalking() || bFailed || !bRaid)
+	{
+		EndEyeContact(false);
+		return;
+	}
+	if (bInViolation)
+	{
+		// Baska bir kural bozuldu (bas kalkti, el oynadi): oyun yarida kalir.
+		EndEyeContact(LastRule == Rule_EyeContact);
+		return;
+	}
+	EyeClock += DeltaSeconds;
+	EyeSegClock += DeltaSeconds;
+	float Yaw = 0.f;
+	float Pitch = 0.f;
+	GetAim(Yaw, Pitch);
+	const float MaxYaw = GetPawn() ? GetPawn()->MaxYaw : 105.f;
+	const bool bFeint = EyePlan.IsValidIndex(EyeSeg) && EyePlan[EyeSeg] == 1;
+	const float Length = bFeint ? 1.6f : EyeSegLength;
+	const float ChaseEnd = (bFeint ? 0.5f : 0.72f) * Length;
+	const float HoldEnd = (bFeint ? 0.56f : 0.8f) * Length;
+	const float Out = EyeSide * 150.f;
+	// Ekran disindayken (oyuncunun arkasi) hizli girer; gorus alaninda kovalama hiz sinirina uyar.
+	const bool bBehind = FMath::Abs(EyeFaceYaw) > MaxYaw + 15.f;
+	if (EyeSegClock < ChaseEnd)
+	{
+		// Gercek gecis bakisi kovalar; sahte hamle yarim girip oyuncunun yaninda durur.
+		const float Target = bFeint ? FMath::Clamp(Yaw + EyeSide * 32.f, -170.f, 170.f) : Yaw;
+		EyeFaceYaw = FMath::FInterpConstantTo(EyeFaceYaw, Target, DeltaSeconds, bBehind ? EyeSpeedNow * 2.5f : EyeSpeedNow);
+	}
+	else if (EyeSegClock >= HoldEnd)
+	{
+		EyeFaceYaw = FMath::FInterpConstantTo(EyeFaceYaw, Out, DeltaSeconds, 320.f);
+	}
+	// Yukseklik: oyuncunun egik bakisina iner (yalniz saga sola kacilabilir).
+	EyeFacePitch = FMath::FInterpTo(EyeFacePitch, FMath::Clamp(Pitch, -55.f, 5.f) + 1.5f, DeltaSeconds, 5.f);
+
+	// Goz temasi: yuz nisangaha yakin mi.
+	const FVector FaceDir = FRotator(EyeFacePitch, GetSeat().Rotator().Yaw + EyeFaceYaw, 0.f).Vector();
+	const FVector ViewDir = FRotator(Pitch, GetSeat().Rotator().Yaw + Yaw, 0.f).Vector();
+	const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(FaceDir, ViewDir), -1.f, 1.f)));
+	if (Angle < EyeContactAngle)
+	{
+		EyeContact += DeltaSeconds;
+	}
+	else
+	{
+		EyeContact = FMath::Max(EyeContact - EyeContactDrain * DeltaSeconds, 0.f);
+	}
+	EyeContactMax = FMath::Max(EyeContactMax, EyeContact);
+	// Uyari: yaklastikca kalp hizlanir, kenarlar kararir, goz delikleri parlar.
+	const float Close = FMath::Clamp(1.f - (Angle - EyeContactAngle) / 35.f, 0.f, 1.f);
+	const float Alarm = FMath::Max(Close, EyeContact / EyeContactLimit);
+	DreadTarget = FMath::Max(DreadTarget, 0.45f + 0.55f * Alarm);
+	if (HeartComponent)
+	{
+		HeartComponent->SetVolumeMultiplier(0.5f + 0.5f * Alarm);
+		HeartComponent->SetPitchMultiplier(1.25f + 0.6f * Alarm);
+	}
+	PlaceFace(EyeFaceYaw, EyeFacePitch, Alarm);
+	if (EyeContact >= EyeContactLimit)
+	{
+		UE_LOG(LogSofra, Log, TEXT("Goz temasi: yuz nisangahta %.2f sn kaldi (aci %.1f)."), EyeContact, Angle);
+		TriggerViolation(Rule_EyeContact);
+		return;
+	}
+
+	if (EyeSegClock >= Length)
+	{
+		// Parca bitti: siradaki obur yandan girer. Yonu nefesin geldigi yon ve omuzdaki el belli eder.
+		if (!bFeint)
+		{
+			++EyePassDone;
+			UE_LOG(LogSofra, Log, TEXT("Goz temasi: gecis %d/%d (birikim %.2f sn)."), EyePassDone, EyePassTotal, EyeContact);
+		}
+		else
+		{
+			UE_LOG(LogSofra, Log, TEXT("Goz temasi: sahte hamle (%s)."), EyeSide > 0 ? TEXT("sag") : TEXT("sol"));
+		}
+		++EyeSeg;
+		EyeSegClock = 0.f;
+		if (!EyePlan.IsValidIndex(EyeSeg))
+		{
+			EndEyeContact(false);
+			return;
+		}
+		EyeSide = -EyeSide;
+		EyeFaceYaw = EyeSide * 150.f;
+		if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			const FRotator Side(0.f, GetSeat().Rotator().Yaw + EyeSide * 100.f, 0.f);
+			const FVector Shoulder = Camera->GetCameraLocation() + Side.Vector() * 24.f - FVector(0.f, 0.f, 26.f);
+			Masked->HandTarget = Shoulder;
+			if (BreathSound)
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, BreathSound, Camera->GetCameraLocation() + Side.Vector() * 80.f, FRotator::ZeroRotator, 0.8f, 1.15f, 0.f, StepAttenuation);
+			}
+		}
+	}
+}
+
+void ASofraDirector::TickEyeDemo(float DeltaSeconds)
+{
+	// Servis 3 gosterisi: Maskeli oyuncuya gelmeden once karsidaki bir misafirin omzundan egilir,
+	// saga sola oynar; misafir basini her seferinde obur yana cevirir.
+	if (!Masked || EyeDemoPhase == 2)
+	{
+		return;
+	}
+	if (EyeDemoPhase == 0)
+	{
+		if (!bTutorialRaid || !Masked->IsPausedAtPoint() || bInViolation)
+		{
+			return;
+		}
+		ASofraGuest* Best = nullptr;
+		float BestDist = 190.f;
+		for (int32 Index = 1; Index < Seating.Num() - 1; ++Index)
+		{
+			ASofraGuest* Guest = Seating[Index].Get();
+			if (!Guest || Guest == Victim.Get() || Guest == FindElder()) { continue; }
+			const float Dist = FVector::Dist2D(Guest->GetActorLocation(), Masked->GetActorLocation());
+			if (Dist < BestDist) { BestDist = Dist; Best = Guest; }
+		}
+		if (!Best)
+		{
+			return;
+		}
+		EyeDemoGuest = Best;
+		EyeDemoPhase = 1;
+		EyeDemoClock = 0.f;
+		EyeDemoSide = 0;
+		EyeDemoTurns = 0;
+		EyeDemoFacePos = Best->GetHeadLocation() - Best->GetActorForwardVector() * 30.f + FVector(0.f, 0.f, 25.f);
+		Masked->SetPauseLeft(5.4f);
+		Masked->ShowCloseFace(true);
+		UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi: Maskeli %s misafirinin omzundan egildi."), *Best->GetName());
+	}
+	ASofraGuest* Guest = EyeDemoGuest.Get();
+	EyeDemoClock += DeltaSeconds;
+	if (!Guest || EyeDemoClock >= 4.8f || bInViolation)
+	{
+		EyeDemoPhase = 2;
+		Masked->ShowCloseFace(false);
+		if (Guest) { Guest->SetWatchTarget(nullptr); Guest->SetBowing(true); }
+		UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi bitti: misafir basini %d kez obur yana cevirdi."), EyeDemoTurns);
+		return;
+	}
+	// 0.8 sn'de bir yan degistirir (ilk girisi soldan).
+	const int32 Side = (FMath::FloorToInt32((EyeDemoClock + 0.4f) / 0.8f) % 2 == 0) ? -1 : 1;
+	const FVector Head = Guest->GetHeadLocation();
+	const FVector Fwd = Guest->GetActorForwardVector();
+	const FVector Right = Guest->GetActorRightVector();
+	if (Side != EyeDemoSide)
+	{
+		EyeDemoSide = Side;
+		++EyeDemoTurns;
+		// Misafir hemen obur yana, asagi bakar.
+		if (AActor* Mark = GetEyeMark())
+		{
+			Mark->SetActorLocation(Head + Fwd * 70.f - Right * Side * 110.f - FVector(0.f, 0.f, 45.f));
+			Guest->SetBowing(false);
+			Guest->SetWatchTarget(Mark, 14.f, 0.f);
+		}
+	}
+	const FVector Want = Head + Fwd * 24.f + Right * Side * 22.f + FVector(0.f, 0.f, 4.f);
+	EyeDemoFacePos = FMath::VInterpTo(EyeDemoFacePos, Want, DeltaSeconds, 5.f);
+	const FRotator Face = (Head - EyeDemoFacePos).Rotation();
+	Masked->PlaceCloseFace(EyeDemoFacePos, Face, 0.5f, DarkPhase != 2);
+}
+
+void ASofraDirector::EndEyeContact(bool bViolated)
+{
+	if (EyePhase != 1)
+	{
+		return;
+	}
+	EyePhase = 2;
+	if (Masked)
+	{
+		bEyeHoldFace = bViolated; // Ihlalde yuz ihlal boyunca kalir, oyuncuya dik bakar.
+		Masked->ShowCloseFace(bViolated);
+		Masked->HandTarget = SaltOfferSpot + GetSeat().GetRotation().GetForwardVector() * 4.f - FVector(0.f, 0.f, 1.5f);
+		// Ihlal yoksa kisa bir nefes sonra gider; ihlalde ihlal suresince kalir.
+		Masked->SetPauseLeft(bViolated ? StareDuration + 0.5f : 1.2f);
+	}
+	UE_LOG(LogSofra, Log, TEXT("Goz temasi bitti: birikim en cok %.2f sn (sinir %.2f), gecis %d/%d, %.1f sn%s."),
+		EyeContactMax, EyeContactLimit, EyePassDone, EyePassTotal, EyeClock, bViolated ? TEXT(", IHLAL") : TEXT(""));
 }
 
 void ASofraDirector::RaidOmen()
@@ -2017,14 +2325,23 @@ void ASofraDirector::TickTake(float DeltaSeconds)
 		if (Distance < 100.f)
 		{
 			// Maskeli arkasinda durur: sert ses, isik kisilir.
+			// Eli misafirin omzuna iner; misafir once donar (basi egik), el inince irkilir.
 			TakePhase = 2;
 			TakeClock = 0.f;
-			Masked->HoldFor(TakePause, Guest->GetActorLocation());
+			bTakeFlinched = false;
+			Masked->HoldFor(TakePause + 1.5f, Guest->GetActorLocation());
+			Masked->GrabShoulder(Guest);
 			Guest->SetEating(false);
 			Guest->ReleaseHands();
-			Guest->SetWatchTarget(Masked, 14.f);
-			if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.7f, 0.8f); }
-			UE_LOG(LogSofra, Log, TEXT("Maskeli kurali bozan misafirin arkasinda durdu."));
+			// Yuzu omzunun ustunden misafirin onune egilir; kural bozan misafir ona bakar (goz temasi).
+			Guest->SetBowing(false);
+			if (AActor* Mark = GetEyeMark())
+			{
+				Mark->SetActorLocation(Guest->GetHeadLocation() + Guest->GetActorForwardVector() * 26.f + Guest->GetActorRightVector() * 14.f);
+				Guest->SetWatchTarget(Mark, 12.f, 0.f);
+			}
+			if (EyePhase != 1) { Masked->ShowCloseFace(true); }
+			UE_LOG(LogSofra, Log, TEXT("Maskeli kurali bozan misafirin arkasinda durdu; misafir yuzune bakti (goz temasi), eli omzuna iniyor."));
 		}
 		return;
 	}
@@ -2033,10 +2350,38 @@ void ASofraDirector::TickTake(float DeltaSeconds)
 	{
 		if (Candle) { Candle->SetDim(0.16f); }
 	}
-	if (TakePhase == 2 && TakeClock >= 0.9f)
+	if (TakePhase == 2 && !bTakeFlinched && TakeClock < 0.9f && EyePhase != 1 && EyeMark)
 	{
-		// Sandalyesiyle birlikte geri, karanliga cekilir.
+		// Yakin yuz misafirin bakisinin oldugu yerde, ona donuk.
+		const FVector Head = Guest->GetHeadLocation();
+		Masked->PlaceCloseFace(EyeMark->GetActorLocation(), (Head - EyeMark->GetActorLocation()).Rotation(), 0.8f, DarkPhase != 2);
+	}
+	if (TakePhase == 2 && !bTakeFlinched && TakeClock >= 0.9f)
+	{
+		if (EyePhase != 1) { Masked->ShowCloseFace(false); }
+		// El omza indi: misafir irkilir, basi kalkar ve Maskeli'ye doner; sert ses.
+		bTakeFlinched = true;
+		Guest->SetBowing(false);
+		Guest->SetWatchTarget(Masked, 22.f);
+		if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.7f, 0.8f); }
+		UE_LOG(LogSofra, Log, TEXT("Goturme: el omzunda, misafir irkildi."));
+	}
+	if (TakePhase == 2 && TakeClock >= 1.6f)
+	{
+		// Sandalyesi geri cekilir; misafir ve Maskeli birlikte kapiya yurur (el omuzda kalir).
 		TakePhase = 3;
+		const FVector Door = Masked->GetDoorSpot();
+		const FVector BackStep = -Guest->GetActorForwardVector() * (TakePullBack * 0.7f);
+		const FVector Out = Guest->GetActorLocation() + BackStep;
+		FVector ToDoor = Door - Out;
+		ToDoor.Z = 0.f;
+		const FVector DoorStep = ToDoor.GetSafeNormal() * FMath::Min(170.f, ToDoor.Size());
+		const FRotator FaceDoor(0.f, ToDoor.Rotation().Yaw, 0.f);
+		MoveProp(Guest, Out, Guest->GetActorRotation(), 0.8f);
+		MoveProp(Guest, Out + DoorStep, FaceDoor, 1.2f, 0.8f);
+		MoveProp(Masked, Masked->GetActorLocation() + BackStep, Masked->GetActorRotation(), 0.8f);
+		MoveProp(Masked, Masked->GetActorLocation() + BackStep + DoorStep, FaceDoor, 1.2f, 0.8f);
+		Masked->HoldFor(2.6f, Door);
 		const FVector Back = -Guest->GetActorForwardVector() * TakePullBack;
 		FTakenSeat Entry;
 		Entry.Guest = Guest;
@@ -2056,12 +2401,15 @@ void ASofraDirector::TickTake(float DeltaSeconds)
 			if (UStaticMeshComponent* Comp = Chair->GetStaticMeshComponent()) { Comp->SetMobility(EComponentMobility::Movable); }
 			MoveProp(Chair, Chair->GetActorLocation() + Back, Chair->GetActorRotation(), 1.1f);
 		}
-		MoveProp(Guest, Guest->GetActorLocation() + Back, Guest->GetActorRotation(), 1.1f);
 		Taken.Add(Entry);
 		UE_LOG(LogSofra, Log, TEXT("Misafir sandalyesiyle geri cekiliyor (sandalye %s)."), Chair ? TEXT("bulundu") : TEXT("yok"));
 	}
-	else if (TakePhase == 3 && TakeClock >= 2.1f)
+	else if (TakePhase == 3 && TakeClock >= 3.6f)
 	{
+		// Kapinin karanliginda: el birakir, kapi kapanir.
+		Masked->GrabShoulder(nullptr);
+		if (DoorSound) { UGameplayStatics::PlaySound2D(this, DoorSound, 0.55f); }
+		UE_LOG(LogSofra, Log, TEXT("Goturme: kapi kapandi."));
 		FinishTake();
 	}
 }
@@ -2070,6 +2418,7 @@ void ASofraDirector::FinishTake()
 {
 	// Geri cekilen misafir karanliga alinir: gorunmez olur, sofradan eksilir; sandalyesi geride bos kalir.
 	ASofraGuest* Guest = Victim.Get();
+	if (Masked) { Masked->GrabShoulder(nullptr); }
 	if (Guest && TakePhase == 3)
 	{
 		Guest->SetActorHiddenInGame(true);
@@ -2147,6 +2496,9 @@ float ASofraDirector::HintTime() const
 void ASofraDirector::EndRaid()
 {
 	// Maskeli cikti: misafirler dogrulur, yemek kaldigi yerden surer.
+	EndEyeContact(false);
+	if (EyeDemoPhase == 1) { EyeDemoClock = 99.f; TickEyeDemo(0.f); }
+	if (Masked) { Masked->ShowCloseFace(false); }
 	bRaid = false;
 	FinishTake();
 	// Baskin yalancisi goturulmediyse (yarim kaldi) gosterisi de biter.
@@ -2225,6 +2577,58 @@ void ASofraDirector::ReportAction(ESofraAction Action, FName Target, AActor* Sou
 		UE_LOG(LogSofra, Log, TEXT("Serbest eylem: %s"), *Target.ToString());
 		CompleteService();
 	}
+}
+
+bool ASofraDirector::WarnWrongHand(const FVector& HandAt, bool bWrongLeft)
+{
+	// Her serviste ilk yanlis el can goturmez: yandaki misafir bilegi tutup geri iter, herkes bir an doner.
+	if (bHandWarned || bFailed || bInViolation || Seating.Num() == 0)
+	{
+		return false;
+	}
+	bHandWarned = true;
+	bHoldInput[0] = bHoldInput[1] = false;
+	BitePhase = 0;
+	EndHint();
+	Hurt = FMath::Max(Hurt, 0.4f);
+	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.6f, 1.35f); }
+	APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!bRaid)
+	{
+		for (ASofraGuest* Guest : Guests)
+		{
+			if (!Guest) { continue; }
+			Guest->SetWatchTarget(Player, 9.f);
+			HintGuests.Add(Guest);
+		}
+	}
+	// Yanlis elin tarafindaki misafir bilegi tutar; obur yandaki dogru eli kaldirip gosterir.
+	const bool bShowRight = bWrongLeft;
+	ASofraGuest* Near = Seating[0].Get();
+	ASofraGuest* Left = Seating.Last().Get();
+	const FTransform Seat = GetSeat();
+	const FVector Wrist = FMath::Lerp(Seat.GetLocation(), HandAt, 0.55f) + FVector(0.f, 0.f, 6.f);
+	ASofraGuest* Grabber = bShowRight ? Left : Near;
+	ASofraGuest* Shower = bShowRight ? Near : Left;
+	if (Grabber)
+	{
+		Grabber->SetHandWorld(bShowRight, Wrist, 16.f);
+		HintGuests.AddUnique(Grabber);
+	}
+	if (Shower && Shower != Grabber)
+	{
+		Shower->SetHandPose(bShowRight, ESofraHandPose::Raise, 7.f, 1.5f);
+		HintGuests.AddUnique(Shower);
+	}
+	if (ASofraPlayerPawn* Pawn = GetPawn())
+	{
+		// El geri itilir: bos ele cekilir, bakis bir an iten ele kayar.
+		Pawn->SetBiteHand(bWrongLeft, false, HandAt, false);
+		Pawn->FocusOn(Wrist, 0.6f, 0.2f);
+	}
+	GetWorldTimerManager().SetTimer(HintTimer, this, &ASofraDirector::EndHint, 1.6f, false);
+	UE_LOG(LogSofra, Log, TEXT("Uyari: WrongHand (can gitmedi)"));
+	return true;
 }
 
 void ASofraDirector::TriggerViolation(FName RuleId)
@@ -2814,7 +3218,7 @@ void ASofraDirector::PlayerInteract(ASofraInteractable* Focus)
 			&& !FindViolatedRule(Focus->Action, Focus->ItemId) && bInteractLeft != (Focus->ItemId == Item_Goblet && !bEatLeftNow))
 		{
 			UE_LOG(LogSofra, Log, TEXT("Yanlis el: %s %s elle alinmak istendi."), *Focus->ItemId.ToString(), bInteractLeft ? TEXT("sol") : TEXT("sag"));
-			TriggerViolation(Rule_WrongHand);
+			if (!WarnWrongHand(Focus->GetActorLocation(), bInteractLeft)) { TriggerViolation(Rule_WrongHand); }
 			return;
 		}
 		ReportAction(Focus->Action, Focus->ItemId, Focus);
@@ -3415,7 +3819,7 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 		if (!Broken.IsNone())
 		{
 			BitePhase = 0;
-			TriggerViolation(Broken);
+			if (Broken != Rule_WrongHand || !WarnWrongHand(FoodItem->GetActorLocation(), bBiteLeft)) { TriggerViolation(Broken); }
 		}
 		else if (BitePhase == 1 && BiteTime >= BiteReachTime) { BitePhase = 2; BiteTime = 0.f; }
 		else if (BitePhase == 2 && BiteTime >= BiteCarryTime) { BiteEaten(); BitePhase = 3; BiteTime = 0.f; }
@@ -3612,6 +4016,63 @@ void ASofraDirector::TickFlowTest()
 		PlayerInteract(Item);
 		SetHoldInput(false, bLeftHand);
 	};
+	// Goz temasi gosterisi (servis 3): kisa bir bakis (ihlal suresinden kisa), goruntu, bas yeniden egik.
+	if (EyeDemoPhase == 1 && TestEyeDemo < 2 && PC && EyeDemoGuest.IsValid() && !bInViolation)
+	{
+		const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+		if (TestEyeDemo == 0 && EyeDemoClock > 1.3f && Camera)
+		{
+			PC->SetControlRotation((EyeDemoGuest->GetHeadLocation() - Camera->GetCameraLocation()).Rotation());
+			TestEyeDemo = 1; TestEyeTime = Now;
+		}
+		else if (TestEyeDemo == 1 && Now - TestEyeTime > 0.3f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST goz temasi gosterisi: misafir=%s yan degistirme=%d"), *GetNameSafe(EyeDemoGuest.Get()), EyeDemoTurns);
+			TestShot(TEXT("f6j_goz_gosteri.png"));
+			PC->SetControlRotation(FRotator(-32.f, SeatYaw, 0.f));
+			TestEyeDemo = 2;
+		}
+		return;
+	}
+	// Goz temasi: test oyuncusu bakisini yuzden uzaga surer (fareyle kacar gibi, hiz sinirli: 260 derece/sn).
+	// -SofraEyeStare kosusunda bilerek yuze bakar (ihlal beklenir).
+	if (EyePhase == 1 && PC && !bInViolation)
+	{
+		SetHoldInput(false, false);
+		SetHoldInput(false, true);
+		float Yaw = 0.f;
+		float Pitch = 0.f;
+		GetAim(Yaw, Pitch);
+		const float MaxYaw = TestPawn ? TestPawn->MaxYaw - 3.f : 100.f;
+		const float Rel = EyeFaceYaw - Yaw;
+		float Want = Yaw;
+		if (bEyeTestStare)
+		{
+			Want = FMath::Clamp(EyeFaceYaw, -MaxYaw, MaxYaw);
+		}
+		else if (FMath::Abs(Rel) < 45.f)
+		{
+			// Yuzden uzaga kac; koseye sikistiysa merkezden hizla obur yana gec.
+			const float Away = Rel >= 0.f ? -1.f : 1.f;
+			const bool bCornered = Away * Yaw > MaxYaw - 12.f;
+			Want = bCornered ? EyeFaceYaw - Away * 60.f : Yaw + Away * 40.f;
+		}
+		const float Step = 26.f;
+		const float NewYaw = FMath::Clamp(Yaw + FMath::Clamp(Want - Yaw, -Step, Step), -MaxYaw, MaxYaw);
+		PC->SetControlRotation(FRotator(-28.f, SeatYaw + NewYaw, 0.f));
+		// Goruntuler: yuz solda, sagda, merkeze yakin (uyari).
+		const float RelNow = EyeFaceYaw - NewYaw;
+		if (!(TestEyeShots & 1) && RelNow < -20.f && RelNow > -38.f) { TestEyeShots |= 1; TestShot(TEXT("f6i_goz_solda.png")); }
+		else if (!(TestEyeShots & 2) && RelNow > 20.f && RelNow < 38.f) { TestEyeShots |= 2; TestShot(TEXT("f6i_goz_sagda.png")); }
+		else if (!(TestEyeShots & 4) && EyeContact > 0.3f) { TestEyeShots |= 4; TestShot(TEXT("f6i_goz_uyari.png")); }
+		return;
+	}
+	if (TestEyeViol == 0 && LastRule == Rule_EyeContact && bInViolation)
+	{
+		UE_LOG(LogSofra, Log, TEXT("TEST goz temasi ihlali: kalan can %d"), GetCandlesLeft());
+		TestEyeViol = 1; TestEyeTime = Now;
+	}
+	if (TestEyeViol == 1 && Now - TestEyeTime > 0.5f) { TestShot(TEXT("f6i_goz_ihlal.png")); TestEyeViol = 2; }
 	// Sol elle uzanan misafir gosterisi: yakalandigi an goruntulenir.
 	if (TestMark == 0 && HandDemoGuest.IsValid() && HandDemoCaughtAt > 0.f && Now - HandDemoCaughtAt > 1.f)
 	{
@@ -3917,6 +4378,16 @@ void ASofraDirector::TickFlowTest()
 			if (TestSub < 4) { AimAtFood(); }
 			if (TestSub == 0 && InStep > 0.8f) { SetHoldInput(true, true); TestSub = 1; }
 			else if (TestSub == 1 && BitePhase == 1 && BiteTime > 0.18f) { TestShot(TEXT("f4d_sol_el_uzandi.png")); TestSub = 2; }
+			else if ((TestSub == 1 || TestSub == 2) && bHandWarned && !bTestHandWarnSeen && !bInViolation)
+			{
+				// Ilk yanlis el: uyari, can gitmez. Bilek tutulurken bir kare, sonra yeniden uzan.
+				bTestHandWarnSeen = true;
+				SetHoldInput(false, true);
+				UE_LOG(LogSofra, Log, TEXT("TEST sol el uyarisi: kalan can %d, ihlal=%d"), GetCandlesLeft(), bInViolation ? 1 : 0);
+				TestSub = 10; TestStepTime = Now;
+			}
+			else if (TestSub == 10 && InStep > 0.5f && InStep < 0.6f) { TestShot(TEXT("f4c_sol_el_uyari.png")); }
+			else if (TestSub == 10 && InStep > 2.2f) { SetHoldInput(true, true); TestSub = 1; }
 			else if ((TestSub == 1 || TestSub == 2) && bInViolation)
 			{
 				SetHoldInput(false, true);
@@ -4002,8 +4473,15 @@ void ASofraDirector::TickFlowTest()
 		else if (TestSub == 1 && InStep > 1.9f && PC) { PC->SetControlRotation(FRotator(-32.f, SeatYaw, 0.f)); Next(); }
 		break;
 	case 14: // basi egik bekle: maskeli enseye gelir, eli masaya iner
-		if (PC && !bInViolation && InStep > 2.5f) { PC->SetControlRotation(FRotator(-32.f, SeatYaw, 0.f)); }
-		if (Masked && Masked->IsReaching())
+		if (PC && !bInViolation && InStep > 2.5f && EyePhase != 1) { PC->SetControlRotation(FRotator(-32.f, SeatYaw, 0.f)); }
+		// Goz temasi oyunu ensede oynandi: bittiyse adim tamam.
+		if (EyePhase == 2 && TestSub <= 1 && !bInViolation)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST goz temasi: birikim en cok %.2f sn, ihlal=%d, kalan can %d"), EyeContactMax, TestEyeViol > 0 ? 1 : 0, GetCandlesLeft());
+			TestShot(TEXT("f6b_maskeli_el.png"));
+			Next();
+		}
+		else if (Masked && Masked->IsReaching() && EyePhase == 0)
 		{
 			if (TestSub == 0) { TestSub = 1; TestStepTime = Now; }
 			else if (InStep > 3.2f)

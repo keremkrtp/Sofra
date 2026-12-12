@@ -122,6 +122,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void Nod();
 
+	/** Basin donme noktasi (dunya): goz temasi gosterisinde yuz buraya egilir. */
+	FVector GetHeadLocation() const;
+
 	/** Yeme dongusunu bastan baslat: el once tabaga, sonra agza gider. Period: bir lokmanin suresi (sn). */
 	void RestartEat(float Period);
 
