@@ -85,7 +85,7 @@ void ASofraHUD::DrawHUD()
 	const ASofraDirector* D = Director.Get();
 	const bool bPaused = D && D->IsPaused();
 	const bool bTitle = D && D->IsTitleScreen();
-	if (bPaused || bTitle)
+	if (D && D->IsMenuOpen())
 	{
 		UpdateMenuMouseHover(Director.Get());
 	}
@@ -122,7 +122,7 @@ void ASofraHUD::DrawHUD()
 	const float CenterX = Width * 0.5f;
 	const float CenterY = Height * 0.5f;
 	// Parlak mum isiginda kaybolmasin: once koyu kalin cizgi, ustune ince acik renk.
-	if (!bPaused && !bTitle)
+	if (!bPaused && !bTitle && !DrawUiAim(D, bRing))
 	{
 		if (bRing)
 		{
@@ -182,10 +182,10 @@ void ASofraHUD::DrawHUD()
 		const float PillW = 760.f * TextScale;
 		const float PillH = 30.f * TextScale;
 		const float PillY = Height * 0.955f;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.52f * HintAlpha), CenterX - PillW * 0.5f, PillY - PillH * 0.5f, PillW, PillH);
+		DrawRect(FLinearColor(FLinearColor(FColor(0x19, 0x13, 0x14)).R, FLinearColor(FColor(0x19, 0x13, 0x14)).G, FLinearColor(FColor(0x19, 0x13, 0x14)).B, 0.6f * HintAlpha), CenterX - PillW * 0.5f, PillY - PillH * 0.5f, PillW, PillH);
 		DrawMenuText(
 			*D->GetControlsHintText(),
-			CenterX, PillY, FMath::RoundToInt32(13.f * TextScale), FLinearColor(0.90f, 0.85f, 0.76f, 0.85f * HintAlpha), 0, false, true);
+			CenterX, PillY, FMath::RoundToInt32(13.f * TextScale), FLinearColor(FColor(0xF3, 0xE6, 0xCF)) * FLinearColor(1.f, 1.f, 1.f, 0.9f * HintAlpha), 0, false, true);
 	}
 
 	if (bTitle)
@@ -201,7 +201,8 @@ void ASofraHUD::DrawHUD()
 	}
 
 	// Yazili kartlar (acilis, servis basligi, yanma, kapanis, jenerik): siyah zemin ustune acik renk, ortali.
-	const float CardAlpha = D ? D->GetCardAlpha() : 0.f;
+	// Oyun sonu ekrani jenerik kartinin yerini alir (ekip adlari orada, dugmenin altinda).
+	const float CardAlpha = (D && !D->IsCreditsScreen()) ? D->GetCardAlpha() : 0.f;
 	if (CardAlpha > 0.01f)
 	{
 		const float TextScale = Height / 720.f;
@@ -213,13 +214,19 @@ void ASofraHUD::DrawHUD()
 			Sub.ParseIntoArrayLines(SubLines, true);
 		}
 		const bool bMulti = SubLines.Num() > 1;
-		DrawCardLine(D->GetCardTitle(), bSub ? (bMulti ? 0.39f : 0.43f) : 0.48f, FMath::RoundToInt32(46.f * TextScale), FLinearColor(0.96f, 0.88f, 0.7f, CardAlpha));
+		DrawCardLine(D->GetCardTitle(), bSub ? (bMulti ? 0.39f : 0.43f) : 0.48f, FMath::RoundToInt32(46.f * TextScale), FLinearColor(FColor(0xF3, 0xE6, 0xCF)) * FLinearColor(1.f, 1.f, 1.f, CardAlpha));
 		for (int32 LineIdx = 0; LineIdx < SubLines.Num(); ++LineIdx)
 		{
 			const float LineY = bMulti ? (0.54f + LineIdx * 0.072f) : 0.59f;
 			const int32 SubSize = FMath::RoundToInt32((bMulti ? 18.f : 19.f) * TextScale);
-			DrawCardLine(SubLines[LineIdx], LineY, SubSize, FLinearColor(0.82f, 0.78f, 0.70f, CardAlpha));
+			DrawCardLine(SubLines[LineIdx], LineY, SubSize, FLinearColor(FColor(0xF3, 0xE6, 0xCF)) * FLinearColor(0.85f, 0.85f, 0.85f, CardAlpha));
 		}
+	}
+
+	// Oyun sonu ekrani (finalden sonra): jenerik kartinin ustune.
+	if (D && D->IsCreditsScreen() && !bTitle)
+	{
+		DrawEndScreen(D);
 	}
 
 	if (bPaused)
@@ -306,268 +313,4 @@ void ASofraHUD::DrawMenuText(const FString& Text, float X, float CenterY, int32 
 	DrawText(Text, Color, DrawX, CenterY - TextHeight * 0.5f, Legacy, LegacyScale);
 }
 
-void ASofraHUD::DrawMenuRows(const FString* Labels, const FString* Values, int32 Count, int32 Selected, float StartYRatio, float StepYRatio, float BoxWidthBase)
-{
-	if (!Canvas || !Labels || Count <= 0)
-	{
-		return;
-	}
-	const float Width = Canvas->ClipX;
-	const float Height = Canvas->ClipY;
-	const float TextScale = Height / 720.f;
-	const float CenterX = Width * 0.5f;
-	const float BoxW = BoxWidthBase * TextScale;
-	const float BoxH = 38.f * TextScale;
-	const float BoxLeft = CenterX - BoxW * 0.5f;
-	const float MarkerX = BoxLeft + 18.f * TextScale;
-	const float LabelX = BoxLeft + 42.f * TextScale;
-	const float ValueX = BoxLeft + BoxW - 22.f * TextScale;
-	const int32 RowFontSize = FMath::RoundToInt32(19.f * TextScale);
-	const bool bCanMeasure = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer();
-	const FSlateFontInfo MeasureFont = bCanMeasure ? FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(RowFontSize, 8)) : FSlateFontInfo();
-
-	MenuHitRows.Reset(Count);
-	MenuTextScale = TextScale;
-
-	for (int32 Index = 0; Index < Count; ++Index)
-	{
-		const float RowY = Height * (StartYRatio + Index * StepYRatio);
-		const float BoxTop = RowY - BoxH * 0.5f;
-		const bool bSel = (Index == Selected);
-		if (bSel)
-		{
-			DrawRect(FLinearColor(0.86f, 0.72f, 0.44f, 0.22f), BoxLeft, BoxTop, BoxW, BoxH);
-			DrawRect(FLinearColor(0.98f, 0.88f, 0.62f, 0.95f), BoxLeft, BoxTop, 5.f * TextScale, BoxH);
-			DrawRect(FLinearColor(0.94f, 0.82f, 0.56f, 0.45f), BoxLeft, BoxTop, BoxW, 1.f);
-			DrawRect(FLinearColor(0.94f, 0.82f, 0.56f, 0.45f), BoxLeft, BoxTop + BoxH - 1.f, BoxW, 1.f);
-			DrawMenuText(TEXT(">"), MarkerX, RowY, RowFontSize, FLinearColor(1.0f, 0.90f, 0.62f, 1.f), -1, true, true);
-		}
-		const FLinearColor RowColor = bSel ? FLinearColor(1.0f, 0.96f, 0.84f, 1.f) : FLinearColor(0.76f, 0.71f, 0.62f, 0.92f);
-		DrawMenuText(Labels[Index], LabelX, RowY, RowFontSize, RowColor, -1, true, true);
-		const bool bHasVal = Values && !Values[Index].IsEmpty();
-		float ValW = 100.f * TextScale;
-		if (bHasVal)
-		{
-			if (bCanMeasure)
-			{
-				ValW = static_cast<float>(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Values[Index], MeasureFont).X);
-			}
-			const FLinearColor ValColor = bSel ? FLinearColor(1.0f, 0.92f, 0.68f, 1.f) : FLinearColor(0.72f, 0.67f, 0.58f, 0.90f);
-			DrawMenuText(Values[Index], ValueX, RowY, RowFontSize, ValColor, 1, true, true);
-		}
-		FMenuHitRow Hit;
-		Hit.Left = BoxLeft;
-		Hit.Right = BoxLeft + BoxW;
-		Hit.Top = BoxTop;
-		Hit.Bottom = BoxTop + BoxH;
-		Hit.ValueLeft = ValueX - ValW;
-		Hit.ValueMidX = ValueX - ValW * 0.5f;
-		Hit.bHasValue = bHasVal;
-		MenuHitRows.Add(Hit);
-	}
-	// Gercek girdi testi (-SofraInputLog) menu satirlarinin ekrandaki yerini bu satirlardan okur.
-	static const bool bLogRows = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
-	static FString LastRows;
-	if (bLogRows)
-	{
-		FString Rows;
-		for (const FMenuHitRow& Row : MenuHitRows)
-		{
-			Rows += FString::Printf(TEXT(" [%.0f %.0f]"), (Row.Left + Row.Right) * 0.5f, (Row.Top + Row.Bottom) * 0.5f);
-		}
-		if (Rows != LastRows)
-		{
-			LastRows = Rows;
-			UE_LOG(LogTemp, Log, TEXT("GIRDI menu satirlari (%s, ekran %.0fx%.0f):%s"), *Labels[0], Width, Height, *Rows);
-		}
-	}
-}
-
-void ASofraHUD::UpdateMenuMouseHover(ASofraDirector* D)
-{
-	if (!D || !D->IsMenuOpen() || MenuHitRows.Num() == 0)
-	{
-		return;
-	}
-	const APlayerController* PC = GetOwningPlayerController();
-	float MX = 0.f;
-	float MY = 0.f;
-	if (!PC || !PC->GetMousePosition(MX, MY))
-	{
-		return;
-	}
-	if (!bHasMenuMouse)
-	{
-		LastMenuMouseX = MX;
-		LastMenuMouseY = MY;
-		bHasMenuMouse = true;
-		return;
-	}
-	// Fare oynamadiysa klavye secimini ezme.
-	if (FMath::Abs(MX - LastMenuMouseX) < 0.5f && FMath::Abs(MY - LastMenuMouseY) < 0.5f)
-	{
-		return;
-	}
-	LastMenuMouseX = MX;
-	LastMenuMouseY = MY;
-	for (int32 Index = 0; Index < MenuHitRows.Num(); ++Index)
-	{
-		const FMenuHitRow& Row = MenuHitRows[Index];
-		if (MX >= Row.Left && MX <= Row.Right && MY >= Row.Top && MY <= Row.Bottom)
-		{
-			D->SetMenuSelection(Index);
-			break;
-		}
-	}
-}
-
-void ASofraHUD::HandleMenuClick(ASofraDirector* D)
-{
-	if (!D || !D->IsMenuOpen() || MenuHitRows.Num() == 0)
-	{
-		return;
-	}
-	const APlayerController* PC = GetOwningPlayerController();
-	float MX = 0.f;
-	float MY = 0.f;
-	if (!PC || !PC->GetMousePosition(MX, MY))
-	{
-		return;
-	}
-	for (int32 Index = 0; Index < MenuHitRows.Num(); ++Index)
-	{
-		const FMenuHitRow& Row = MenuHitRows[Index];
-		if (MX >= Row.Left && MX <= Row.Right && MY >= Row.Top && MY <= Row.Bottom)
-		{
-			D->SetMenuSelection(Index);
-			if (Row.bHasValue)
-			{
-				// < ve > isaretlerinin ya da satirin sol/sag yarisinin tiklanmasi degeri azaltir/artirir.
-				int32 Delta = 1;
-				if (MX >= Row.ValueLeft - 10.f * MenuTextScale)
-				{
-					Delta = (MX < Row.ValueMidX) ? -1 : 1;
-				}
-				else
-				{
-					Delta = (MX < (Row.Left + Row.Right) * 0.5f) ? -1 : 1;
-				}
-				D->PauseMenuAdjust(Delta);
-			}
-			else
-			{
-				D->PauseMenuSelect();
-			}
-			break;
-		}
-	}
-}
-
-void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
-{
-	if (!Canvas || !D)
-	{
-		return;
-	}
-	const float Width = Canvas->ClipX;
-	const float Height = Canvas->ClipY;
-	const float TextScale = Height / 720.f;
-	const float CenterX = Width * 0.5f;
-
-	// Sahneyi yaklasik %70 karart.
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.72f), 0.f, 0.f, Width, Height);
-
-	// Baslik ve alt cizgi.
-	DrawMenuText(TEXT("DURAKLATILDI"), CenterX, Height * 0.135f, FMath::RoundToInt32(34.f * TextScale), FLinearColor(0.96f, 0.88f, 0.70f, 1.f), 0, true, true);
-	const float LineW = 480.f * TextScale;
-	DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.45f), CenterX - LineW * 0.5f, Height * 0.19f, LineW, FMath::Max(1.5f * TextScale, 1.f));
-
-	const int32 Qual = D->GetQualityLevel();
-	const TCHAR* QualLabel = Qual == 0 ? TEXT("< D\u00DC\u015E\u00DCK >") : (Qual == 2 ? TEXT("< Y\u00DCKSEK >") : TEXT("< ORTA >"));
-	const FString Labels[8] = {
-		TEXT("DEVAM"),
-		TEXT("FARE HIZI"),
-		TEXT("SES"),
-		TEXT("Y EKSEN\u0130"),
-		TEXT("G\u00D6R\u00DCNT\u00DC"),
-		TEXT("FPS"),
-		TEXT("BA\u015ETAN BA\u015ELA"),
-		TEXT("\u00C7IKI\u015E")
-	};
-	const FString Values[8] = {
-		FString(),
-		FString::Printf(TEXT("< %.1f >"), D->GetMouseSpeed()),
-		FString::Printf(TEXT("< %d >"), D->GetVolumePercent()),
-		D->GetInvertY() ? TEXT("< TERS >") : TEXT("< NORMAL >"),
-		QualLabel,
-		D->GetShowFps() ? TEXT("< A\u00C7IK >") : TEXT("< KAPALI >"),
-		FString(),
-		FString()
-	};
-
-	DrawMenuRows(Labels, Values, 8, D->GetPauseSelection(), 0.26f, 0.068f, 500.f);
-
-	// Alt cizgi ve kontroller (yalniz tuslar, kurallar degil).
-	const float FootLineW = 720.f * TextScale;
-	DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.28f), CenterX - FootLineW * 0.5f, Height * 0.815f, FootLineW, 1.f);
-	DrawMenuText(
-		TEXT("Fare: bak    Sol tu\u015F: sol el    Sa\u011F tu\u015F: sa\u011F el    ESC: duraklat"),
-		CenterX, Height * 0.88f, FMath::RoundToInt32(14.f * TextScale), FLinearColor(0.76f, 0.71f, 0.62f, 0.82f), 0, false, true);
-}
-
-void ASofraHUD::DrawTitleMenu(const ASofraDirector* D)
-{
-	if (!Canvas || !D)
-	{
-		return;
-	}
-	const float Width = Canvas->ClipX;
-	const float Height = Canvas->ClipY;
-	const float TextScale = Height / 720.f;
-	const float CenterX = Width * 0.5f;
-
-	// Sahneyi yaklasik %35 karart (ayarlar acikken okunurluk icin hafifce daha koyu).
-	const bool bSettings = D->IsTitleSettings();
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, bSettings ? 0.55f : 0.35f), 0.f, 0.f, Width, Height);
-
-	if (!bSettings)
-	{
-		// Buyuk SOFRA basligi ve ince altin cizgi.
-		DrawMenuText(TEXT("SOFRA"), CenterX, Height * 0.20f, FMath::RoundToInt32(66.f * TextScale), FLinearColor(0.96f, 0.88f, 0.70f, 1.f), 0, true, true);
-		const float LineW = 340.f * TextScale;
-		DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.50f), CenterX - LineW * 0.5f, Height * 0.295f, LineW, FMath::Max(1.5f * TextScale, 1.f));
-
-		const FString Labels[3] = {
-			TEXT("BA\u015ELA"),
-			TEXT("AYARLAR"),
-			TEXT("\u00C7IKI\u015E")
-		};
-		DrawMenuRows(Labels, nullptr, 3, D->GetTitleSelection(), 0.585f, 0.085f, 340.f);
-	}
-	else
-	{
-		DrawMenuText(TEXT("AYARLAR"), CenterX, Height * 0.145f, FMath::RoundToInt32(34.f * TextScale), FLinearColor(0.96f, 0.88f, 0.70f, 1.f), 0, true, true);
-		const float LineW = 480.f * TextScale;
-		DrawRect(FLinearColor(0.82f, 0.70f, 0.48f, 0.45f), CenterX - LineW * 0.5f, Height * 0.205f, LineW, FMath::Max(1.5f * TextScale, 1.f));
-
-		const int32 Qual = D->GetQualityLevel();
-		const TCHAR* QualLabel = Qual == 0 ? TEXT("< D\u00DC\u015E\u00DCK >") : (Qual == 2 ? TEXT("< Y\u00DCKSEK >") : TEXT("< ORTA >"));
-		const FString Labels[6] = {
-			TEXT("FARE HIZI"),
-			TEXT("SES"),
-			TEXT("Y EKSEN\u0130"),
-			TEXT("G\u00D6R\u00DCNT\u00DC"),
-			TEXT("FPS"),
-			TEXT("GER\u0130")
-		};
-		const FString Values[6] = {
-			FString::Printf(TEXT("< %.1f >"), D->GetMouseSpeed()),
-			FString::Printf(TEXT("< %d >"), D->GetVolumePercent()),
-			D->GetInvertY() ? TEXT("< TERS >") : TEXT("< NORMAL >"),
-			QualLabel,
-			D->GetShowFps() ? TEXT("< A\u00C7IK >") : TEXT("< KAPALI >"),
-			FString()
-		};
-		DrawMenuRows(Labels, Values, 6, D->GetTitleSelection(), 0.285f, 0.078f, 500.f);
-	}
-}
+// Menu, ayarlar, oyun sonu ve nisangah cizimi: SofraMenuDraw.cpp.
