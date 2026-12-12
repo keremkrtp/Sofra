@@ -7291,7 +7291,7 @@ void ASofraDirector::StartEndingMirror()
 			EndMirrorBackdrop = Back;
 		}
 
-		// Kapida duran yeni, maskesiz gorunumlu ayakta misafir silueti.
+		// Kapida duran yeni, maskesiz ayakta misafir silueti: gercek misafir govde modeli (omuz, baslikli kafa ve kollar).
 		if (AActor* Sil = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity))
 		{
 			USceneComponent* RootComp = NewObject<USceneComponent>(Sil, TEXT("Root"));
@@ -7299,33 +7299,51 @@ void ASofraDirector::StartEndingMirror()
 			RootComp->RegisterComponent();
 			Sil->SetActorLocationAndRotation(FVector(658.f, 330.f, 0.f), FRotator(0.f, 180.f, 0.f));
 
-			UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-			UStaticMesh* Sph = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+			UStaticMeshComponent* SilBody = NewObject<UStaticMeshComponent>(Sil, TEXT("GuestSilhouetteBody"));
+			SilBody->SetupAttachment(RootComp);
+			SilBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			SilBody->SetCastShadow(false);
+			SilBody->RegisterComponent();
 
-			auto AddSilPart = [&](const TCHAR* Name, UStaticMesh* Mesh, const FVector& Loc, const FVector& Scale, const FLinearColor& Col)
+			UMaterialInstanceDynamic* SilMat = SofraModels::Fit(SilBody, TEXT("Misafir_Govde"), SofraModels::EFit::Height, 178.f);
+			if (SilMat)
 			{
-				UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(Sil, Name);
-				Part->SetupAttachment(RootComp);
-				Part->SetStaticMesh(Mesh);
-				Part->SetRelativeLocation(Loc);
-				Part->SetRelativeScale3D(Scale);
-				Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				Part->SetCastShadow(false);
-				Part->RegisterComponent();
-				SofraGraybox::Paint(Part, Col, 0.f, 0.96f);
-				return Part;
-			};
-
-			const FLinearColor DarkCoat(0.010f, 0.008f, 0.009f);
-			const FLinearColor BareHead(0.025f, 0.016f, 0.013f);
-			// Uzun ayakta paltolu govde, omuzlar, iki yanda inik kollar ve maskesiz kafa silueti.
-			AddSilPart(TEXT("CoatLower"), Cyl, FVector(0.f, 0.f, 52.f), FVector(0.32f, 0.42f, 1.04f), DarkCoat);
-			AddSilPart(TEXT("Torso"), Cyl, FVector(0.f, 0.f, 118.f), FVector(0.28f, 0.44f, 0.56f), DarkCoat);
-			AddSilPart(TEXT("Shoulders"), Sph, FVector(0.f, 0.f, 140.f), FVector(0.26f, 0.50f, 0.22f), DarkCoat);
-			AddSilPart(TEXT("ArmL"), Cyl, FVector(0.f, -24.f, 108.f), FVector(0.11f, 0.11f, 0.64f), DarkCoat);
-			AddSilPart(TEXT("ArmR"), Cyl, FVector(0.f, 24.f, 108.f), FVector(0.11f, 0.11f, 0.64f), DarkCoat);
-			AddSilPart(TEXT("Neck"), Cyl, FVector(0.f, 0.f, 152.f), FVector(0.11f, 0.11f, 0.14f), BareHead);
-			AddSilPart(TEXT("Head"), Sph, FVector(0.f, 0.f, 166.f), FVector(0.21f, 0.18f, 0.24f), BareHead);
+				// Tum govde (omuzlar, baslikli kafa, kollar) kirpilmadan koyu siluet olarak gorunsun.
+				SilMat->SetScalarParameterValue(TEXT("ClipZMin"), -10000.f);
+				SilMat->SetScalarParameterValue(TEXT("ClipZMax"), 10000.f);
+				SilMat->SetScalarParameterValue(TEXT("ClipY"), 100000.f);
+				SilMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.018f, 0.014f, 0.015f));
+				SilMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+				SilMat->SetScalarParameterValue(TEXT("Roughness"), 0.96f);
+			}
+			else
+			{
+				SilBody->DestroyComponent();
+				UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+				UStaticMesh* Sph = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+				auto AddSilPart = [&](const TCHAR* Name, UStaticMesh* Mesh, const FVector& Loc, const FVector& Scale, const FLinearColor& Col)
+				{
+					UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(Sil, Name);
+					Part->SetupAttachment(RootComp);
+					Part->SetStaticMesh(Mesh);
+					Part->SetRelativeLocation(Loc);
+					Part->SetRelativeScale3D(Scale);
+					Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					Part->SetCastShadow(false);
+					Part->RegisterComponent();
+					SofraGraybox::Paint(Part, Col, 0.f, 0.96f);
+					return Part;
+				};
+				const FLinearColor DarkCoat(0.010f, 0.008f, 0.009f);
+				const FLinearColor BareHead(0.025f, 0.016f, 0.013f);
+				AddSilPart(TEXT("CoatLower"), Cyl, FVector(0.f, 0.f, 52.f), FVector(0.32f, 0.42f, 1.04f), DarkCoat);
+				AddSilPart(TEXT("Torso"), Cyl, FVector(0.f, 0.f, 118.f), FVector(0.28f, 0.44f, 0.56f), DarkCoat);
+				AddSilPart(TEXT("Shoulders"), Sph, FVector(0.f, 0.f, 140.f), FVector(0.26f, 0.50f, 0.22f), DarkCoat);
+				AddSilPart(TEXT("ArmL"), Cyl, FVector(0.f, -24.f, 108.f), FVector(0.11f, 0.11f, 0.64f), DarkCoat);
+				AddSilPart(TEXT("ArmR"), Cyl, FVector(0.f, 24.f, 108.f), FVector(0.11f, 0.11f, 0.64f), DarkCoat);
+				AddSilPart(TEXT("Neck"), Cyl, FVector(0.f, 0.f, 152.f), FVector(0.11f, 0.11f, 0.14f), BareHead);
+				AddSilPart(TEXT("Head"), Sph, FVector(0.f, 0.f, 166.f), FVector(0.21f, 0.18f, 0.24f), BareHead);
+			}
 			Sil->SetActorHiddenInGame(true);
 			EndMirrorGuest = Sil;
 		}
