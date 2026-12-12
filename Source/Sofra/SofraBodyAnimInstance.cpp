@@ -22,19 +22,19 @@ namespace
 		return FCompactPoseBoneIndex(INDEX_NONE);
 	}
 
-	void ApplySpineLeanToPose(FCompactPose& Pose, float ForwardDeg, float SideDeg)
+	void ApplySpineLeanToPose(FCompactPose& Pose, float ForwardDeg, float SideDeg, float YawDeg)
 	{
-		if (FMath::Abs(ForwardDeg) < 0.05f && FMath::Abs(SideDeg) < 0.05f)
+		if (FMath::Abs(ForwardDeg) < 0.05f && FMath::Abs(SideDeg) < 0.05f && FMath::Abs(YawDeg) < 0.05f)
 		{
 			return;
 		}
 		const FBoneContainer& Bones = Pose.GetBoneContainer();
-		struct FSpineSpec { const TCHAR* Prefixed; const TCHAR* Short; float FwdW; float SideW; };
+		struct FSpineSpec { const TCHAR* Prefixed; const TCHAR* Short; float FwdW; float SideW; float YawW; };
 		static const FSpineSpec Specs[] = {
-			{ TEXT("mixamorig:Spine"),  TEXT("Spine"),  0.24f, 0.25f },
-			{ TEXT("mixamorig:Spine1"), TEXT("Spine1"), 0.30f, 0.30f },
-			{ TEXT("mixamorig:Spine2"), TEXT("Spine2"), 0.32f, 0.30f },
-			{ TEXT("mixamorig:Neck"),   TEXT("Neck"),   0.14f, 0.15f },
+			{ TEXT("mixamorig:Spine"),  TEXT("Spine"),  0.24f, 0.25f, 0.15f },
+			{ TEXT("mixamorig:Spine1"), TEXT("Spine1"), 0.30f, 0.30f, 0.30f },
+			{ TEXT("mixamorig:Spine2"), TEXT("Spine2"), 0.32f, 0.30f, 0.35f },
+			{ TEXT("mixamorig:Neck"),   TEXT("Neck"),   0.14f, 0.15f, 0.20f },
 		};
 
 		FCSPose<FCompactPose> CSPose;
@@ -48,10 +48,11 @@ namespace
 			CSPose.InitPose(Pose);
 			const FQuat BoneCSQ = CSPose.GetComponentSpaceTransform(Idx).GetRotation();
 			// Mixamo iskeletinde +Y ileri, +Z yukari, +X sol:
-			// (-1,0,0) etrafinda +aci +Z'yi +Y'ye (one) eger; (0,-1,0) etrafinda +aci +Z'yi -X'e (saga) eger.
+			// (-1,0,0) etrafinda +aci one eger; (0,-1,0) etrafinda +aci saga eger; (0,0,1) etrafinda +aci saga cevirir.
 			const FQuat DeltaFwd(FVector(-1.f, 0.f, 0.f), FMath::DegreesToRadians(ForwardDeg * Spec.FwdW));
 			const FQuat DeltaSide(FVector(0.f, -1.f, 0.f), FMath::DegreesToRadians(SideDeg * Spec.SideW));
-			const FQuat CSDelta = DeltaSide * DeltaFwd;
+			const FQuat DeltaYaw(FVector(0.f, 0.f, 1.f), FMath::DegreesToRadians(YawDeg * Spec.YawW));
+			const FQuat CSDelta = DeltaYaw * DeltaSide * DeltaFwd;
 			const FQuat LocalDelta = BoneCSQ.Inverse() * CSDelta * BoneCSQ;
 			Pose[Idx].SetRotation((Pose[Idx].GetRotation() * LocalDelta).GetNormalized());
 		}
@@ -87,6 +88,12 @@ void USofraBodyAnimInstance::SetSpineLean(float InForwardDeg, float InSideDeg, f
 	DesiredLeanSpeed = FMath::Max(InInterpSpeed, 0.5f);
 }
 
+void USofraBodyAnimInstance::SetSpineYaw(float InYawDeg, float InInterpSpeed)
+{
+	DesiredSpineYaw = FMath::Clamp(InYawDeg, -45.f, 45.f);
+	DesiredYawSpeed = FMath::Max(InInterpSpeed, 0.5f);
+}
+
 void USofraBodyAnimInstance::SetArmHide(bool bRightArm, float HideAlpha)
 {
 	const float Clamped = FMath::Clamp(HideAlpha, 0.f, 1.f);
@@ -116,6 +123,8 @@ void FSofraBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSe
 		TargetLeanForward = Inst->DesiredLeanForward;
 		TargetLeanSide = Inst->DesiredLeanSide;
 		LeanInterpSpeed = Inst->DesiredLeanSpeed;
+		TargetSpineYaw = Inst->DesiredSpineYaw;
+		YawInterpSpeed = Inst->DesiredYawSpeed;
 		TargetHideLeftArm = Inst->DesiredHideLeftArm;
 		TargetHideRightArm = Inst->DesiredHideRightArm;
 		const float LenB = AnimB ? AnimB->GetPlayLength() : 0.f;
@@ -161,6 +170,7 @@ void FSofraBodyAnimProxy::Update(float DeltaSeconds)
 	CurrentAlpha = FMath::FInterpConstantTo(CurrentAlpha, TargetAlpha, DeltaSeconds, BlendSpeed);
 	CurrentLeanForward = FMath::FInterpTo(CurrentLeanForward, TargetLeanForward, DeltaSeconds, LeanInterpSpeed);
 	CurrentLeanSide = FMath::FInterpTo(CurrentLeanSide, TargetLeanSide, DeltaSeconds, LeanInterpSpeed);
+	CurrentSpineYaw = FMath::FInterpTo(CurrentSpineYaw, TargetSpineYaw, DeltaSeconds, YawInterpSpeed);
 	const float HideRateL = (TargetHideLeftArm > CurrentHideLeftArm) ? 14.f : 6.f;
 	const float HideRateR = (TargetHideRightArm > CurrentHideRightArm) ? 14.f : 6.f;
 	CurrentHideLeftArm = FMath::FInterpTo(CurrentHideLeftArm, TargetHideLeftArm, DeltaSeconds, HideRateL);
@@ -195,7 +205,7 @@ bool FSofraBodyAnimProxy::Evaluate(FPoseContext& Output)
 	}
 
 	const float TotalPitch = FMath::Lerp(BasePitchA, BasePitchB, CurrentAlpha) + CurrentLeanForward;
-	ApplySpineLeanToPose(Output.Pose, TotalPitch, CurrentLeanSide);
+	ApplySpineLeanToPose(Output.Pose, TotalPitch, CurrentLeanSide, CurrentSpineYaw);
 
 	// Kodla uzanan kol varken ayni taraftaki iskelet kol zincirini omuz altina katla (cift kol olmasin).
 	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();

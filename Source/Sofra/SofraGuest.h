@@ -128,6 +128,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void PlayNudge();
 
+	/** Komsuya kisa bas ve omuz bakisi (~0.5 sn, yalnizca ust govde). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void PlayGlance(bool bRightSide);
+
 	/** Basin donme noktasi (dunya): goz temasi gosterisinde yuz buraya egilir. */
 	FVector GetHeadLocation() const;
 
@@ -242,6 +246,7 @@ private:
 	// Iskelet govde ve oturus/bas egme animasyonu (Content/Sofra/Characters/Anim).
 	void SetupSkeletalBody();
 	void TickBodyAnimation(float DeltaSeconds);
+	void ApplyGlanceToHead(FRotator& Desired, float& Speed) const;
 	FVector GetAnimatedShoulder(bool bRight) const;
 
 	UPROPERTY()
@@ -264,5 +269,7 @@ private:
 	FVector SkelBodyBaseLoc = FVector(-1.0f, 0.f, 1.0f);
 	float NudgeLeft = 0.f;
 	float NudgeSide = 1.f;
+	float GlanceLeft = 0.f;
+	float GlanceSide = 1.f;
 	TWeakObjectPtr<UStaticMeshComponent> ShoulderCap[2];
 };
