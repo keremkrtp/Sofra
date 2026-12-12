@@ -292,6 +292,21 @@ ASofraMasked::ASofraMasked()
 	CloseAboveSleeveR = MakeAboveLimb(TEXT("CloseAboveSleeveR"));
 	CloseAboveRoot->SetVisibility(false, true);
 	CloseLight->SetVisibility(false);
+
+	// Ihlal omza el gorseli (Job A): soluk eldivenli el, koyu yen ve golgesiz kisa menzilli dolgu isigi.
+	PunishHandR = MakePart(TEXT("PunishHandR"), nullptr);
+	PunishSleeveR = MakePart(TEXT("PunishSleeveR"), nullptr);
+	PunishLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("PunishLight"));
+	PunishLight->SetupAttachment(Root);
+	PunishLight->SetUsingAbsoluteLocation(true);
+	PunishLight->SetIntensityUnits(ELightUnits::Candelas);
+	PunishLight->SetIntensity(2.4f);
+	PunishLight->SetAttenuationRadius(58.f);
+	PunishLight->SetSourceRadius(6.f);
+	PunishLight->SetLightColor(FLinearColor(1.0f, 0.90f, 0.78f));
+	PunishLight->SetSpecularScale(0.35f);
+	PunishLight->SetCastShadows(false);
+	PunishLight->SetVisibility(false);
 }
 
 void ASofraMasked::OnConstruction(const FTransform& Transform)
@@ -317,9 +332,8 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		for (UStaticMeshComponent* Part : CloakTrimParts) { SofraGraybox::Paint(Part, CloakTrim, 0.f, 0.92f); }
 		// Omzun ustunden inen uzun el: soluk kemik rengi, cok hafif isima (parlayan beyaz leke olmasin).
 		for (UStaticMeshComponent* Part : PaleHandParts) { SofraGraybox::Paint(Part, PaleBone, 0.03f, 0.64f); }
-		// Gercek el: soluk, kemik rengine yakin ve hafif isiyan (dokudaki ten x Tint). Kol koyu kaftan (iki parca).
-		// Isima dusuk tutulur: los masada parlayan beyaz leke olmasin, parmaklar secilsin.
-		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(0.05f, 0.05f, 0.06f), 0.f); // siyah eldiven: yakinda parlamasin
+		// Gercek el: soluk eldiven tonu (karanlikta da okunsun, beyaz leke gibi patlamasin). Kol koyu kaftan (iki parca).
+		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(0.78f, 0.73f, 0.65f), 0.05f);
 		const FLinearColor SleeveTint(0.20f, 0.21f, 0.24f);
 		bSleeveModel = SetupMaskedClippedSleeve(Arm, SleeveTint, MaskedUpperClipMin, 1.f, SleeveZMin, SleeveZSpan)
 			&& SetupMaskedClippedSleeve(Forearm, SleeveTint, 0.f, MaskedForearmClipMax, SleeveZMin, SleeveZSpan);
@@ -481,6 +495,25 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 			}
 		}
 		if (CloseAboveRoot) { CloseAboveRoot->SetVisibility(bCloseFaceAbove, true); }
+		// Ihlalde omza inen soluk eldivenli el ve koyu siyah pelerin yeni.
+		if (PunishHandR)
+		{
+			SofraLimbs::SetupHand(PunishHandR, true, FLinearColor(0.88f, 0.84f, 0.78f), 0.05f);
+			if (UMaterialInstanceDynamic* PMat = Cast<UMaterialInstanceDynamic>(PunishHandR->GetMaterial(0)))
+			{
+				PMat->SetScalarParameterValue(TEXT("Roughness"), 0.65f);
+			}
+			PunishHandR->SetVisibility(false);
+		}
+		if (PunishSleeveR)
+		{
+			SofraLimbs::SetupSleeve(PunishSleeveR, false, FLinearColor(0.015f, 0.012f, 0.016f));
+			if (UMaterialInstanceDynamic* SMat = Cast<UMaterialInstanceDynamic>(PunishSleeveR->GetMaterial(0)))
+			{
+				SMat->SetScalarParameterValue(TEXT("Roughness"), 0.96f);
+			}
+			PunishSleeveR->SetVisibility(false);
+		}
 		// Goz delikleri: soguk, yakinlastikca parlayan isilti.
 		CloseEyeMat = SofraGraybox::Paint(CloseEyeL, FLinearColor(0.55f, 0.75f, 1.f), 0.f, 0.5f);
 		if (CloseEyeMat) { CloseEyeR->SetMaterial(0, CloseEyeMat); }
@@ -519,6 +552,7 @@ void ASofraMasked::EnsurePath()
 
 void ASofraMasked::BeginWalk()
 {
+	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
 	EnsurePath();
 	if (WorldPath.Num() < 2)
 	{
@@ -540,6 +574,7 @@ void ASofraMasked::BeginWalk()
 
 void ASofraMasked::ResetWalk()
 {
+	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
 	EnsurePath();
 	// Ihlallerle degisen yol ve hiz ilk haline doner.
 	WorldPath = BasePath;
@@ -599,7 +634,7 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 				+ (GetActorLocation() - Grab->GetActorLocation()).GetSafeNormal2D() * 6.f;
 		}
 	}
-	const bool bWant = State == EState::Walking && ((!bSuppressReachHand && bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f) || Grab);
+	const bool bWant = !bPunishHandActive && State == EState::Walking && ((!bSuppressReachHand && bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f) || Grab);
 	const float GrabRate = (bIntroControl && Grab) ? 2.6f : (Grab ? 1.8f : (bWant ? 0.8f : 1.1f));
 	ReachAlpha = FMath::FInterpConstantTo(ReachAlpha, bWant ? 1.f : 0.f, DeltaSeconds, GrabRate);
 	const bool bShow = ReachAlpha > 0.01f && State == EState::Walking;
@@ -764,6 +799,7 @@ void ASofraMasked::SetEyeBodyPose(bool bActive, const FVector& FeetLocation, flo
 
 void ASofraMasked::StageAtReachForEyeTest()
 {
+	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
 	EnsurePath();
 	if (!WorldPath.IsValidIndex(ReachAt))
 	{
@@ -1153,6 +1189,7 @@ bool ASofraMasked::ConsumeFootPlant()
 
 void ASofraMasked::SetIntroPose(const FVector& Feet, float Yaw, bool bMoving, float LeanFwd, float LeanSide)
 {
+	SetPunishShoulderHand(false, FVector::ZeroVector, FRotator::ZeroRotator, 0.f, 0.f);
 	EnsurePath();
 	if (!bIntroControl && Hand)
 	{
@@ -1188,8 +1225,8 @@ void ASofraMasked::EndIntroPose()
 	{
 		if (UMaterialInstanceDynamic* HandMat = Cast<UMaterialInstanceDynamic>(Hand->GetMaterial(0)))
 		{
-			HandMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.05f, 0.05f, 0.06f));
-			HandMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+			HandMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.78f, 0.73f, 0.65f));
+			HandMat->SetScalarParameterValue(TEXT("Emissive"), 0.05f);
 		}
 	}
 	bIntroControl = false;
@@ -1197,6 +1234,100 @@ void ASofraMasked::EndIntroPose()
 	SetBodyLean(0.f, 0.f);
 	GrabShoulder(nullptr);
 	ResetWalk();
+}
+
+void ASofraMasked::UpdateOverlayActorVisibility()
+{
+	const bool bWantOverlay = bPunishHandActive;
+	auto SetMainHidden = [this](bool bHideBody)
+	{
+		for (USceneComponent* Comp : {
+			static_cast<USceneComponent*>(SkeletalBody.Get()),
+			static_cast<USceneComponent*>(Body.Get()),
+			static_cast<USceneComponent*>(Head.Get()),
+			static_cast<USceneComponent*>(Mask.Get()),
+			static_cast<USceneComponent*>(EyeLeft.Get()),
+			static_cast<USceneComponent*>(EyeRight.Get()),
+			static_cast<USceneComponent*>(Glow.Get()),
+			static_cast<USceneComponent*>(RimLight.Get()) })
+		{
+			if (Comp) { Comp->SetHiddenInGame(bHideBody); }
+		}
+	};
+
+	if (bWantOverlay)
+	{
+		if (State != EState::Walking)
+		{
+			if (!bOverlayHidBody)
+			{
+				bOverlayHidBody = true;
+				SetMainHidden(true);
+			}
+			SetActorHiddenInGame(false);
+		}
+	}
+	else
+	{
+		if (bOverlayHidBody)
+		{
+			bOverlayHidBody = false;
+			SetMainHidden(false);
+		}
+		if (State != EState::Walking && !bIntroControl)
+		{
+			SetActorHiddenInGame(true);
+		}
+	}
+}
+
+void ASofraMasked::SetPunishShoulderHand(bool bShow, const FVector& CameraLoc, const FRotator& CameraRot, float ReachFrac, float PressFrac)
+{
+	bPunishHandActive = bShow && ReachFrac > 0.01f;
+	UpdateOverlayActorVisibility();
+	if (!PunishHandR || !PunishSleeveR || !PunishLight)
+	{
+		return;
+	}
+	if (!bPunishHandActive)
+	{
+		PunishHandR->SetVisibility(false);
+		PunishSleeveR->SetVisibility(false);
+		PunishLight->SetVisibility(false);
+		return;
+	}
+
+	const FRotationMatrix CamMat(CameraRot);
+	const FVector CamFwd = CamMat.GetUnitAxis(EAxis::X);
+	const FVector CamRight = CamMat.GetUnitAxis(EAxis::Y);
+	const FVector CamUp = CamMat.GetUnitAxis(EAxis::Z);
+
+	const float A = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(ReachFrac, 0.f, 1.f));
+	const float P = FMath::Clamp(PressFrac, 0.f, 1.f);
+
+	// Sag alt kosede arkadan oyuncunun omzuna inen soluk eldivenli el (basti aninda hafif asagi coker).
+	const FVector StartPalm = CameraLoc + CamFwd * 12.f + CamRight * 34.f + CamUp * (-16.f);
+	const FVector LandPalm = CameraLoc + CamFwd * (35.5f + 1.2f * P) + CamRight * (18.5f - 1.2f * P) + CamUp * (-12.8f - 2.0f * P);
+	const FVector PalmPos = FMath::Lerp(StartPalm, LandPalm, A);
+
+	const FVector HandFwd = (CamFwd * 0.68f - CamRight * 0.50f - CamUp * (0.52f + 0.10f * P)).GetSafeNormal();
+	FVector HandUp = (CamUp * 0.80f - CamFwd * 0.45f - CamRight * 0.36f);
+	HandUp = (HandUp - HandFwd * FVector::DotProduct(HandUp, HandFwd)).GetSafeNormal();
+
+	const FTransform HandXf = SofraLimbs::HandTransform(true, PalmPos, HandFwd, HandUp, 17.5f);
+	PunishHandR->SetWorldTransform(HandXf);
+	PunishHandR->SetVisibility(true);
+
+	const FVector WristPt = SofraLimbs::Wrist(true, HandXf) + HandFwd * 1.4f;
+	const FVector ShoulderBack = CameraLoc - CamFwd * 10.f + CamRight * 44.f + CamUp * (-15.f);
+	PunishSleeveR->SetWorldTransform(SofraLimbs::SleeveTransform(ShoulderBack, WristPt, 10.5f));
+	PunishSleeveR->SetVisibility(true);
+
+	// Yalniz el parmaklarini aydinlatan yumusak golgesiz isik (koyu yeni patlatmaz).
+	PunishLight->SetAttenuationRadius(34.f);
+	PunishLight->SetWorldLocation(PalmPos + CamUp * 9.f + CamFwd * 4.f - CamRight * 4.f);
+	PunishLight->SetIntensity(0.95f * A);
+	PunishLight->SetVisibility(true);
 }
 
 void ASofraMasked::TickBodyAnimation(float DeltaSeconds)

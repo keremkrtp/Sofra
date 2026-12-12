@@ -178,6 +178,9 @@ public:
 	void SetIntroPose(const FVector& Feet, float Yaw, bool bMoving, float LeanFwd, float LeanSide);
 	void EndIntroPose();
 
+	/** Ihlal (Job A): oyuncunun omzuna inen soluk eldivenli el ve koyu yen (kamera uzayinda). */
+	void SetPunishShoulderHand(bool bShow, const FVector& CameraLoc, const FRotator& CameraRot, float ReachFrac, float PressFrac);
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -318,4 +321,15 @@ private:
 	bool bFootPlantPending = false;
 	bool bIntroControl = false;
 	bool bIntroMoving = false;
+
+	// Ihlal omza el gorseli (Job A): golgesiz kisa menzilli isik ve tek soluk el.
+	void UpdateOverlayActorVisibility();
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> PunishHandR;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> PunishSleeveR;
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> PunishLight;
+	bool bPunishHandActive = false;
+	bool bOverlayHidBody = false;
 };

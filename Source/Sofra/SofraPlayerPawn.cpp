@@ -780,7 +780,36 @@ void ASofraPlayerPawn::TickLook(float DeltaSeconds)
 	const float BlurTarget = (bCandleFocusBlur && FocusLeft > 0.f) ? 1.f : 0.f;
 	BlurWeight = FMath::FInterpConstantTo(BlurWeight, BlurTarget, DeltaSeconds, 2.5f);
 	Camera->PostProcessSettings.DepthOfFieldFstop = CandleFocusFstop;
-	Camera->PostProcessBlendWeight = BlurWeight;
+	if (bSuppressMotionBlur)
+	{
+		Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
+		Camera->PostProcessSettings.MotionBlurAmount = 0.f;
+		Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = (BlurWeight > 0.01f);
+		Camera->PostProcessSettings.bOverride_DepthOfFieldFstop = (BlurWeight > 0.01f);
+		Camera->PostProcessBlendWeight = 1.f;
+	}
+	else
+	{
+		Camera->PostProcessSettings.bOverride_MotionBlurAmount = false;
+		Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
+		Camera->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+		Camera->PostProcessBlendWeight = BlurWeight;
+	}
+
+	// Ihlal aninda kisa keskin irkilme (kontrol acisini bozmadan yalniz yerel kamera sallantisi).
+	if (PunishJoltLeft > 0.f)
+	{
+		PunishJoltLeft = FMath::Max(PunishJoltLeft - DeltaSeconds, 0.f);
+		const float U = 1.f - (PunishJoltLeft / FMath::Max(PunishJoltDuration, 0.01f));
+		const float Env = FMath::Sin(PI * FMath::Pow(FMath::Clamp(U, 0.f, 1.f), 0.45f)) * (1.f - U);
+		Camera->SetRelativeLocation(FVector(-1.8f * Env, 0.f, -1.5f * Env));
+		Camera->SetRelativeRotation(FRotator(-2.6f * Env, 0.f, -2.1f * Env));
+	}
+	else if (!Camera->GetRelativeLocation().IsNearlyZero() || !Camera->GetRelativeRotation().IsNearlyZero())
+	{
+		Camera->SetRelativeLocation(FVector::ZeroVector);
+		Camera->SetRelativeRotation(FRotator::ZeroRotator);
+	}
 }
 
 void ASofraPlayerPawn::TickHand(float DeltaSeconds)
@@ -1619,4 +1648,20 @@ void ASofraPlayerPawn::ClearIntroCamera(const FTransform& Seat)
 	}
 	SetIntroHandsHidden(false);
 	SitAt(Seat);
+}
+
+void ASofraPlayerPawn::PlayPunishJolt(float Duration)
+{
+	PunishJoltDuration = FMath::Clamp(Duration, 0.05f, 0.35f);
+	PunishJoltLeft = PunishJoltDuration;
+}
+
+void ASofraPlayerPawn::SetMotionBlurSuppressed(bool bSuppress)
+{
+	bSuppressMotionBlur = bSuppress;
+	if (!bSuppress && Camera)
+	{
+		Camera->PostProcessSettings.bOverride_MotionBlurAmount = false;
+		Camera->PostProcessBlendWeight = BlurWeight;
+	}
 }
