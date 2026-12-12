@@ -272,10 +272,16 @@ void ASofraDirector::BeginPlay()
 	if (!BellSound) { BellSound = LoadPlaceholderSound(TEXT("S_Bell")); }
 	if (!SnuffSound) { SnuffSound = LoadPlaceholderSound(TEXT("S_Snuff")); }
 	if (!FootstepSound) { FootstepSound = LoadPlaceholderSound(TEXT("S_Footstep")); }
+	// Serhat'in gercek sesleri once; yoksa gecici.
+	if (!HeartbeatSound) { HeartbeatSound = LoadRealSound(TEXT("S_Heartbeat_Loop")); }
+	const bool bRealHeart = HeartbeatSound != nullptr;
 	if (!HeartbeatSound) { HeartbeatSound = LoadPlaceholderSound(TEXT("S_Heartbeat_Loop")); }
 	if (!WrongSound) { WrongSound = LoadPlaceholderSound(TEXT("S_Wrong")); }
 	if (!RightSound) { RightSound = LoadPlaceholderSound(TEXT("S_Right")); }
+	if (!BreathSound) { BreathSound = LoadRealSound(TEXT("S_Breath")); }
+	const bool bRealBreath = BreathSound != nullptr;
 	if (!BreathSound) { BreathSound = LoadPlaceholderSound(TEXT("S_Breath")); }
+	UE_LOG(LogSofra, Log, TEXT("Sesler: kalp=%s, nefes=%s"), bRealHeart ? TEXT("gercek") : TEXT("gecici"), bRealBreath ? TEXT("gercek") : TEXT("gecici"));
 	if (!DoorSound) { DoorSound = LoadRealSound(TEXT("S_Door_Open")); }
 	if (!DoorSound) { DoorSound = LoadPlaceholderSound(TEXT("S_Door")); }
 	if (!AmbienceLoop) { AmbienceLoop = LoadRealSound(TEXT("S_Room_Ambience_Loop")); }
