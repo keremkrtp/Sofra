@@ -411,7 +411,7 @@ public:
 
 	// --- El isi geri bildirim halkasi (ortak sistem; ekmek, corba, tuz, kadeh) ---
 	/** Hedef nesnenin ustunde daralan zaman halkasi: Duration sn sonra dis halka ic cembere deger. */
-	void ShowTimingRing(const FVector& WorldPos, float Duration);
+	void ShowTimingRing(const FVector& WorldPos, float Duration, const AActor* Follow = nullptr);
 	/** Halkayi sonuclandir: 1 basari (altin parlama), 2 hata (kirmizi titreyip kirilir), 3 uyari (kehribar titreme). At verilmezse acik halkanin yeri. */
 	void ResolveRing(int32 Result, const FVector* At = nullptr);
 	/** Kucuk halka 'pop'u: bWave = dalganin sirasi gelen misafirin ekmeginde sonuk; degilse gri (bos tik). */
@@ -420,6 +420,9 @@ public:
 	void ShowBalanceArc(bool bOn, const FVector& WorldPos = FVector::ZeroVector, float Tilt = 0.f, float Progress = 0.f, bool bBig = false);
 	bool GetTimingRing(FVector& OutAt, float& OutFrac) const;
 	bool GetBalanceArc(FVector& OutAt, float& OutTilt, float& OutProgress, bool& bOutBig) const;
+	bool IsBalanceArcOn() const { return bBalanceArc; }
+	/** Zaman halkasi ya da denge yayi gorunuyor: nisangah gizlenir (ust uste binmesin). */
+	bool IsRingTaskOn() const { return bBalanceArc || bTimingRing; }
 	const TArray<FSofraRingFx>& GetRingFx() const { return RingFx; }
 	float GetRingNow() const;
 	static FVector RingPoint(const AActor* Item);
@@ -1025,6 +1028,8 @@ private:
 	FVector TimingAt = FVector::ZeroVector;
 	float TimingT0 = 0.f;
 	float TimingDur = 1.f;
+	/** Halka bu nesneyi izler (uzatilan tuzluk elde hareket ederken). */
+	TWeakObjectPtr<const AActor> TimingFollow;
 	TArray<FSofraRingFx> RingFx;
 	bool bBalanceArc = false;
 	FVector BalanceAt = FVector::ZeroVector;
@@ -1039,6 +1044,7 @@ private:
 	double FpsTime = 0.0, FpsBucketT = 0.0;
 	int32 FpsFrames = 0, FpsBucketN = 0;
 	float FpsMin = 0.f;
+	int32 AppliedQualityLevel = -1;
 	bool bWaveDemo = true;
 	int32 WaveBreakerState = 0;
 	float WaveBreakerAt = 0.f;
