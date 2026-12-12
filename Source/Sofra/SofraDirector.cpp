@@ -318,11 +318,12 @@ void ASofraDirector::BeginPlay()
 	const bool bSpoonShotTest = FParse::Param(FCommandLine::Get(), TEXT("SofraSpoonShot"));
 	const bool bIntroShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraIntroShot"));
 	const bool bIntroSkipCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraIntroSkip"));
+	const bool bEndMirrorShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraEndMirrorShot"));
 	bInputLog = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
 	const bool bNoAutoPause = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd;
+		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd;
 	if (!bNoAutoPause && FSlateApplication::IsInitialized())
 	{
 		AppActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ASofraDirector::OnAppActivationChanged);
@@ -335,7 +336,7 @@ void ASofraDirector::BeginPlay()
 		if (bSpoonShotTest) { SoupBellTime = SoupDemoTime = ElderTime = 600.f; }
 	}
 	// Rastgele gecikmeler: test kosularinda sabit tohum (deterministik).
-	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
+	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
 	if (bFlowTest && !FParse::Param(FCommandLine::Get(), TEXT("SofraFull")))
 	{
 		// Akis testi servis surelerini kisaltir (kurallar ayni yoldan isler). -SofraFull: gercek sureler.
@@ -353,7 +354,7 @@ void ASofraDirector::BeginPlay()
 	bIsAutoRun = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd
+		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd
 		|| FParse::Param(FCommandLine::Get(), TEXT("SofraFull"))
 		|| (bInputLog && !FParse::Param(FCommandLine::Get(), TEXT("SofraTitle"))) || ServiceIndex > 0;
 
@@ -373,6 +374,16 @@ void ASofraDirector::BeginPlay()
 		bIntroShotTest = true;
 		bIntroSkipTest = bIntroSkipCmd;
 		IntroTestWait = 1.6f;
+		bIntro = true;
+		StartService(true);
+		Fade = 1.f;
+		FadeTarget = 1.f;
+		return;
+	}
+	if (bEndMirrorShotCmd)
+	{
+		bEndMirrorShotTest = true;
+		EndMirrorTestWait = 1.6f;
 		bIntro = true;
 		StartService(true);
 		Fade = 1.f;
@@ -458,6 +469,10 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	if (bIntroShotTest)
 	{
 		TickIntroShotTest(DeltaSeconds);
+	}
+	if (bEndMirrorShotTest)
+	{
+		TickEndMirrorShotTest(DeltaSeconds);
 	}
 	if (bIntroScene)
 	{
@@ -642,6 +657,8 @@ void ASofraDirector::StartService(bool bRelight)
 	bDarkDone = false;
 	bDarkRaid = false;
 	// Final durumu: maske gizli, muzik eski sesinde.
+	CleanupEndingMirror();
+	bEndMirrorDone = false;
 	FinalPhase = 0;
 	MaskOn = 0.f;
 	bCredits = false;
@@ -829,6 +846,7 @@ void ASofraDirector::EndCredits()
 		return;
 	}
 	bCredits = false;
+	CleanupEndingMirror();
 	FinalPhase = 0;
 	MaskOn = 0.f;
 	CardUntil = -1.f;
@@ -1056,6 +1074,7 @@ void ASofraDirector::EnterTitleScreen()
 		Timers.ClearTimer(*Handle);
 	}
 	CleanupIntroScene();
+	CleanupEndingMirror();
 	FinishTake();
 	RestoreTaken();
 	Marked.Reset();
@@ -2121,6 +2140,12 @@ void ASofraDirector::TickFinalEnd(float DeltaSeconds)
 	case 7:
 		if (FinalTime > 4.9f)
 		{
+			if (!bIsAutoRun && !bEndMirrorDone)
+			{
+				StartEndingMirror();
+				FinalSet(9);
+				break;
+			}
 			// Final kartlarindan sonra jenerik karti: normal oyunda ~8 sn (sonra acilis ekrani), otomatik kosuda 1 sn (basa sarar).
 			const float CreditsDur = bIsAutoRun ? 1.f : 8.f;
 			const FString CreditsSub = TEXT("Kerem \u00B7 kod      H\u00FCseyin \u00B7 sahne ve \u0131\u015F\u0131k      Enes \u00B7 animasyon\nEfe \u00B7 modelleme      Serhat \u00B7 ses      Alp \u00B7 aray\u00FCz");
@@ -2131,6 +2156,9 @@ void ASofraDirector::TickFinalEnd(float DeltaSeconds)
 			if (!bIsAutoRun) { SyncMenuCursor(); }
 			FinalSet(8);
 		}
+		break;
+	case 9:
+		TickEndingMirror(DeltaSeconds);
 		break;
 	case 8:
 		// Oyun sonu ekrani: normal oyunda 'Ana menu' dugmesi (ya da herhangi bir tus) bekler.
@@ -6776,5 +6804,257 @@ void ASofraDirector::TickIntroShotTest(float DeltaSeconds)
 		UE_LOG(LogSofra, Log, TEXT("IntroShot %s (t=%.2f sn)"), Shots[IntroShotNext].Name, IntroSceneTime);
 		TestShot(Shots[IntroShotNext].Name);
 		++IntroShotNext;
+	}
+}
+
+void ASofraDirector::StartEndingMirror()
+{
+	CleanupEndingMirror();
+	bEndMirrorActive = true;
+	bEndMirrorDoorPlayed = false;
+	EndMirrorTime = 0.f;
+	CardUntil = -1.f;
+	CardAlpha = 0.f;
+	bCardHeld = false;
+	MaskOn = 1.f;
+	Fade = 1.f;
+	FadeTarget = 0.f;
+
+	// Kalan misafirler acilistaki gibi basini eger.
+	for (ASofraGuest* Guest : Guests)
+	{
+		if (Guest)
+		{
+			Guest->SetStaring(false);
+			Guest->SetEating(false);
+			Guest->SetBowing(true);
+			Guest->ReleaseHands();
+		}
+	}
+
+	// Kapi aktorunu bul (681, 330 civarinda).
+	const FVector DoorRef(681.f, 330.f, 0.f);
+	AStaticMeshActor* BestDoor = nullptr;
+	float BestDoorDist = 80.f;
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		const UStaticMesh* SM = It->GetStaticMeshComponent() ? It->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
+		if (!SM || !SM->GetName().Contains(TEXT("Kapi"))) { continue; }
+		const float Gap = FVector::Dist2D(It->GetActorLocation(), DoorRef);
+		if (Gap < BestDoorDist)
+		{
+			BestDoorDist = Gap;
+			BestDoor = *It;
+		}
+	}
+	if (BestDoor)
+	{
+		EndMirrorDoor = BestDoor;
+		EndMirrorDoorHome = BestDoor->GetActorTransform();
+		if (UStaticMeshComponent* Comp = BestDoor->GetStaticMeshComponent())
+		{
+			Comp->SetMobility(EComponentMobility::Movable);
+		}
+	}
+
+	// Acilan kapinin ardindaki los koridor esigi (golgesiz isik + hafif isiyan dikdortgen).
+	if (UWorld* World = GetWorld())
+	{
+		if (AActor* Back = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity))
+		{
+			USceneComponent* RootComp = NewObject<USceneComponent>(Back, TEXT("Root"));
+			Back->SetRootComponent(RootComp);
+			RootComp->RegisterComponent();
+			Back->SetActorLocationAndRotation(FVector(687.f, 330.f, 112.f), FRotator::ZeroRotator);
+
+			UStaticMeshComponent* Panel = NewObject<UStaticMeshComponent>(Back, TEXT("DoorGlowPanel"));
+			Panel->SetupAttachment(RootComp);
+			Panel->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Panel->SetRelativeScale3D(FVector(0.03f, 0.94f, 2.04f));
+			Panel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Panel->SetCastShadow(false);
+			Panel->RegisterComponent();
+			SofraGraybox::Paint(Panel, FLinearColor(0.22f, 0.17f, 0.12f), 0.55f, 0.95f);
+
+			UPointLightComponent* HallLight = NewObject<UPointLightComponent>(Back, TEXT("DoorHallLight"));
+			HallLight->SetupAttachment(RootComp);
+			HallLight->SetRelativeLocation(FVector(-18.f, 0.f, 45.f));
+			HallLight->SetIntensityUnits(ELightUnits::Candelas);
+			HallLight->SetIntensity(8.f);
+			HallLight->SetAttenuationRadius(240.f);
+			HallLight->SetLightColor(FLinearColor(0.90f, 0.76f, 0.56f));
+			HallLight->SetCastShadows(false);
+			HallLight->RegisterComponent();
+			Back->SetActorHiddenInGame(true);
+			EndMirrorBackdrop = Back;
+		}
+
+		// Kapida duran yeni, maskesiz gorunumlu ayakta misafir silueti.
+		if (AActor* Sil = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity))
+		{
+			USceneComponent* RootComp = NewObject<USceneComponent>(Sil, TEXT("Root"));
+			Sil->SetRootComponent(RootComp);
+			RootComp->RegisterComponent();
+			Sil->SetActorLocationAndRotation(FVector(658.f, 330.f, 0.f), FRotator(0.f, 180.f, 0.f));
+
+			UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+			UStaticMesh* Sph = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+
+			auto AddSilPart = [&](const TCHAR* Name, UStaticMesh* Mesh, const FVector& Loc, const FVector& Scale, const FLinearColor& Col)
+			{
+				UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(Sil, Name);
+				Part->SetupAttachment(RootComp);
+				Part->SetStaticMesh(Mesh);
+				Part->SetRelativeLocation(Loc);
+				Part->SetRelativeScale3D(Scale);
+				Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Part->SetCastShadow(false);
+				Part->RegisterComponent();
+				SofraGraybox::Paint(Part, Col, 0.f, 0.96f);
+				return Part;
+			};
+
+			const FLinearColor DarkCoat(0.010f, 0.008f, 0.009f);
+			const FLinearColor BareHead(0.025f, 0.016f, 0.013f);
+			// Uzun ayakta paltolu govde, omuzlar, iki yanda inik kollar ve maskesiz kafa silueti.
+			AddSilPart(TEXT("CoatLower"), Cyl, FVector(0.f, 0.f, 52.f), FVector(0.32f, 0.42f, 1.04f), DarkCoat);
+			AddSilPart(TEXT("Torso"), Cyl, FVector(0.f, 0.f, 118.f), FVector(0.28f, 0.44f, 0.56f), DarkCoat);
+			AddSilPart(TEXT("Shoulders"), Sph, FVector(0.f, 0.f, 140.f), FVector(0.26f, 0.50f, 0.22f), DarkCoat);
+			AddSilPart(TEXT("ArmL"), Cyl, FVector(0.f, -24.f, 108.f), FVector(0.11f, 0.11f, 0.64f), DarkCoat);
+			AddSilPart(TEXT("ArmR"), Cyl, FVector(0.f, 24.f, 108.f), FVector(0.11f, 0.11f, 0.64f), DarkCoat);
+			AddSilPart(TEXT("Neck"), Cyl, FVector(0.f, 0.f, 152.f), FVector(0.11f, 0.11f, 0.14f), BareHead);
+			AddSilPart(TEXT("Head"), Sph, FVector(0.f, 0.f, 166.f), FVector(0.21f, 0.18f, 0.24f), BareHead);
+			Sil->SetActorHiddenInGame(true);
+			EndMirrorGuest = Sil;
+		}
+	}
+
+	// Bakisi sag goz deligi acilan kapiyi temiz ortalayacak aciya yumusakca cevir.
+	if (ASofraPlayerPawn* Pawn = GetPawn())
+	{
+		Pawn->FocusOn(FVector(681.f, 75.f, 148.f), 5.2f, 0.70f, true, true);
+	}
+
+	UE_LOG(LogSofra, Log, TEXT("Final ayna sahnesi: basladi"));
+}
+
+void ASofraDirector::TickEndingMirror(float DeltaSeconds)
+{
+	const float StepDt = FMath::Min(DeltaSeconds, 0.05f);
+	EndMirrorTime += StepDt;
+	MaskOn = 1.f;
+	CardAlpha = 0.f;
+
+	// 0.0 - 0.5 sn: goz delikleri acilir; 4.65 sn: kesme (siyah).
+	if (EndMirrorTime < 4.65f)
+	{
+		FadeTarget = 0.f;
+		Fade = FMath::FInterpConstantTo(Fade, 0.f, StepDt, 2.4f);
+	}
+	else
+	{
+		Fade = 1.f;
+		FadeTarget = 1.f;
+	}
+
+	// 0.55 - 2.10 sn: kapi ice dogru acilir.
+	if (EndMirrorTime >= 0.55f && !bEndMirrorDoorPlayed)
+	{
+		bEndMirrorDoorPlayed = true;
+		if (AActor* Back = EndMirrorBackdrop.Get()) { Back->SetActorHiddenInGame(false); }
+		if (DoorSound) { UGameplayStatics::PlaySound2D(this, DoorSound, 0.7f); }
+	}
+	if (AActor* Door = EndMirrorDoor.Get())
+	{
+		const float OpenAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((EndMirrorTime - 0.55f) / 1.55f, 0.f, 1.f));
+		const float OpenAngle = -72.f * OpenAlpha;
+		const FVector Hinge = EndMirrorDoorHome.GetLocation() + FVector(0.f, 52.f, 0.f);
+		const FVector Rel = EndMirrorDoorHome.GetLocation() - Hinge;
+		const FRotator DeltaRot(0.f, OpenAngle, 0.f);
+		const FVector NewLoc = Hinge + DeltaRot.RotateVector(Rel);
+		const FRotator NewRot(EndMirrorDoorHome.Rotator().Pitch, EndMirrorDoorHome.Rotator().Yaw + OpenAngle, EndMirrorDoorHome.Rotator().Roll);
+		Door->SetActorLocationAndRotation(NewLoc, NewRot);
+	}
+
+	// 1.10 - 3.00 sn: yeni misafir silueti acilan kapi esiginde belirip bir adim iceri girer.
+	if (AActor* Sil = EndMirrorGuest.Get())
+	{
+		const bool bShow = EndMirrorTime >= 1.10f;
+		Sil->SetActorHiddenInGame(!bShow);
+		if (bShow)
+		{
+			const float StepAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((EndMirrorTime - 1.25f) / 1.75f, 0.f, 1.f));
+			const FVector Pos = FMath::Lerp(FVector(662.f, 330.f, 0.f), FVector(585.f, 308.f, 0.f), StepAlpha);
+			const float Bob = FMath::Sin(StepAlpha * 3.f * PI) * 1.4f * FMath::Sin(PI * StepAlpha);
+			Sil->SetActorLocationAndRotation(Pos + FVector(0.f, 0.f, Bob), FRotator(0.f, 198.f, 0.f));
+		}
+	}
+
+	if (EndMirrorTime >= 5.0f)
+	{
+		CleanupEndingMirror();
+		bEndMirrorDone = true;
+		UE_LOG(LogSofra, Log, TEXT("Final ayna sahnesi: bitti"));
+		if (bEndMirrorShotTest)
+		{
+			bEndMirrorShotTest = false;
+			UE_LOG(LogSofra, Log, TEXT("TEST FINAL AYNA BITTI"));
+			FPlatformMisc::RequestExit(false);
+			return;
+		}
+		FinalSet(7);
+		FinalTime = 5.0f;
+	}
+}
+
+void ASofraDirector::CleanupEndingMirror()
+{
+	bEndMirrorActive = false;
+	if (AActor* Door = EndMirrorDoor.Get())
+	{
+		Door->SetActorTransform(EndMirrorDoorHome);
+	}
+	EndMirrorDoor.Reset();
+	if (AActor* Back = EndMirrorBackdrop.Get())
+	{
+		Back->Destroy();
+	}
+	EndMirrorBackdrop.Reset();
+	if (AActor* Sil = EndMirrorGuest.Get())
+	{
+		Sil->Destroy();
+	}
+	EndMirrorGuest.Reset();
+}
+
+void ASofraDirector::TickEndMirrorShotTest(float DeltaSeconds)
+{
+	if (EndMirrorTestWait > 0.f)
+	{
+		EndMirrorTestWait -= FMath::Min(DeltaSeconds, 0.05f);
+		if (EndMirrorTestWait <= 0.f)
+		{
+			bIntro = false;
+			Service = ESofraService::Done;
+			StartEndingMirror();
+			FinalSet(9);
+		}
+		return;
+	}
+	if (!bEndMirrorActive)
+	{
+		return;
+	}
+	if (EndMirrorShotNext == 0 && EndMirrorTime >= 1.45f)
+	{
+		UE_LOG(LogSofra, Log, TEXT("EndMirrorShot e1_final_kapi.png (t=%.2f sn)"), EndMirrorTime);
+		TestShot(TEXT("e1_final_kapi.png"));
+		EndMirrorShotNext = 1;
+	}
+	else if (EndMirrorShotNext == 1 && EndMirrorTime >= 3.60f)
+	{
+		UE_LOG(LogSofra, Log, TEXT("EndMirrorShot e2_final_siluet.png (t=%.2f sn)"), EndMirrorTime);
+		TestShot(TEXT("e2_final_siluet.png"));
+		EndMirrorShotNext = 2;
 	}
 }

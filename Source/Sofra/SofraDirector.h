@@ -1020,4 +1020,24 @@ private:
 	float IntroTestWait = 0.f;
 	float IntroTestExitClock = -1.f;
 	int32 IntroShotNext = 0;
+
+	// Final ayna sahnesi (son 5 sn, yalnizca normal oyunda): maske goz deliklerinden acilan kapi ve yeni misafir silueti.
+	void StartEndingMirror();
+	void TickEndingMirror(float DeltaSeconds);
+	void CleanupEndingMirror();
+	void TickEndMirrorShotTest(float DeltaSeconds);
+
+	bool bEndMirrorActive = false;
+	bool bEndMirrorDone = false;
+	bool bEndMirrorDoorPlayed = false;
+	float EndMirrorTime = 0.f;
+	TWeakObjectPtr<AActor> EndMirrorDoor;
+	FTransform EndMirrorDoorHome = FTransform::Identity;
+	TWeakObjectPtr<AActor> EndMirrorBackdrop;
+	TWeakObjectPtr<AActor> EndMirrorGuest;
+
+	// -SofraEndMirrorShot: final ayna sahnesi goruntu testi (e1..e2).
+	bool bEndMirrorShotTest = false;
+	float EndMirrorTestWait = 0.f;
+	int32 EndMirrorShotNext = 0;
 };
