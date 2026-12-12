@@ -1274,4 +1274,12 @@ private:
 	int32 PunishShotStage = 0;
 	float PunishShotClock = 0.f;
 	int32 PunishShotMask = 0;
+
+	// -SofraGestureShot: Dua ve Ritim jest/vurus goruntu testi (g1..g9, r1..r4).
+	void TickGestureShotTest(float DeltaSeconds);
+	bool bGestureShotTest = false;
+	int32 GestureShotStage = 0;
+	float GestureShotClock = 0.f;
+	int32 GestureShotMask = 0;
+	bool bGestureShotFired = false;
 };

@@ -331,16 +331,17 @@ void ASofraDirector::BeginPlay()
 	const bool bBreakerShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraBreakerShot"));
 	const bool bEyeShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraEyeShot"));
 	const bool bPunishShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraPunishShot"));
+	const bool bGestureShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraGestureShot"));
 	bInputLog = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
 	const bool bNoAutoPause = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd;
+		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd || bGestureShotCmd;
 	if (!bNoAutoPause && FSlateApplication::IsInitialized())
 	{
 		AppActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ASofraDirector::OnAppActivationChanged);
 	}
-	if (bShotTest || bAnimShotTest || bSpoonShotTest || bPunishShotCmd || FParse::Param(FCommandLine::Get(), TEXT("SofraBench")))
+	if (bShotTest || bAnimShotTest || bSpoonShotTest || bPunishShotCmd || bGestureShotCmd || FParse::Param(FCommandLine::Get(), TEXT("SofraBench")))
 	{
 		// Test boyunca can calmasin ki ihlal ve yanma denenebilsin.
 		BellTime = 600.f;
@@ -348,7 +349,7 @@ void ASofraDirector::BeginPlay()
 		if (bSpoonShotTest) { SoupBellTime = SoupDemoTime = ElderTime = 600.f; }
 	}
 	// Rastgele gecikmeler: test kosularinda sabit tohum (deterministik).
-	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
+	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd || bGestureShotCmd) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
 	if (bFlowTest && !FParse::Param(FCommandLine::Get(), TEXT("SofraFull")))
 	{
 		// Akis testi servis surelerini kisaltir (kurallar ayni yoldan isler). -SofraFull: gercek sureler.
@@ -366,7 +367,7 @@ void ASofraDirector::BeginPlay()
 	bIsAutoRun = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd
+		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd || bGestureShotCmd
 		|| FParse::Param(FCommandLine::Get(), TEXT("SofraFull"))
 		|| (bInputLog && !FParse::Param(FCommandLine::Get(), TEXT("SofraTitle"))) || ServiceIndex > 0;
 
@@ -434,6 +435,20 @@ void ASofraDirector::BeginPlay()
 		PunishShotStage = 0;
 		PunishShotClock = 0.f;
 		PunishShotMask = 0;
+		bIntro = true;
+		Service = ESofraService::Bread;
+		StartService(true);
+		Fade = 0.f;
+		FadeTarget = 0.f;
+		return;
+	}
+	if (bGestureShotCmd)
+	{
+		bGestureShotTest = true;
+		GestureShotStage = 0;
+		GestureShotClock = 0.f;
+		GestureShotMask = 0;
+		bGestureShotFired = false;
 		bIntro = true;
 		Service = ESofraService::Bread;
 		StartService(true);
@@ -553,6 +568,11 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	if (bPunishShotTest)
 	{
 		TickPunishShotTest(DeltaSeconds);
+	}
+	if (bGestureShotTest)
+	{
+		TickGestureShotTest(DeltaSeconds);
+		return;
 	}
 	if (bIntroScene)
 	{
@@ -9489,5 +9509,296 @@ void ASofraDirector::TickPunishShotTest(float DeltaSeconds)
 			UE_LOG(LogSofra, Log, TEXT("TEST CEZA BITTI (mask=0x%X, kalan can=%d)"), PunishShotMask, GetCandlesLeft());
 			FPlatformMisc::RequestExit(false);
 		}
+	}
+}
+
+void ASofraDirector::TickGestureShotTest(float DeltaSeconds)
+{
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	GestureShotClock += Dt;
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	ASofraPlayerPawn* Pawn = GetPawn();
+	ASofraGuest* Elder = FindElder();
+
+	auto NextStage = [this](int32 Stage)
+	{
+		GestureShotStage = Stage;
+		GestureShotClock = 0.f;
+		bGestureShotFired = false;
+	};
+
+	if (GestureShotStage == 0)
+	{
+		if (GestureShotClock >= 0.8f)
+		{
+			bIntro = false;
+			Fade = 0.f;
+			FadeTarget = 0.f;
+			CardUntil = -1.f;
+			CardAlpha = 0.f;
+			bCardHeld = false;
+			bControlsHintShown = true;
+			bControlsHintActive = false;
+			ControlsHintAlpha = 0.f;
+			GetWorldTimerManager().ClearTimer(BellTimer);
+			const FTransform Seat = GetSeat();
+			if (Pawn) { Pawn->SitAt(Seat); }
+			if (PC) { PC->SetControlRotation(FRotator(-8.f, Seat.Rotator().Yaw, 0.f)); }
+			for (ASofraGuest* Guest : Guests)
+			{
+				if (!Guest) { continue; }
+				Guest->SetEating(false);
+				Guest->SetBowing(false);
+				Guest->SetStaring(false);
+				Guest->SetFrozen(false);
+				Guest->ReleaseHands();
+				Guest->SetWatchTarget(nullptr);
+			}
+			NextStage(1);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 1)
+	{
+		if (!bGestureShotFired)
+		{
+			bGestureShotFired = true;
+			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->PlayGesture(ESofraGesture::RaiseLeft, 1.0f); } }
+		}
+		if (GestureShotClock >= 0.50f)
+		{
+			GestureShotMask |= (1 << 0);
+			TestShot(TEXT("g1_sol.png"));
+			NextStage(2);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 2)
+	{
+		if (!bGestureShotFired)
+		{
+			bGestureShotFired = true;
+			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->PlayGesture(ESofraGesture::RaiseRight, 1.0f); } }
+		}
+		if (GestureShotClock >= 0.55f)
+		{
+			GestureShotMask |= (1 << 1);
+			TestShot(TEXT("g2_sag.png"));
+			NextStage(3);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 3)
+	{
+		if (!bGestureShotFired)
+		{
+			bGestureShotFired = true;
+			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->PlayGesture(ESofraGesture::BothOnTable, 1.0f); } }
+		}
+		if (GestureShotClock >= 0.55f)
+		{
+			GestureShotMask |= (1 << 2);
+			TestShot(TEXT("g3_iki_el.png"));
+			NextStage(4);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 4)
+	{
+		if (!bGestureShotFired)
+		{
+			bGestureShotFired = true;
+			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->PlayGesture(ESofraGesture::Bow, 1.0f); } }
+		}
+		if (GestureShotClock >= 0.60f)
+		{
+			GestureShotMask |= (1 << 3);
+			TestShot(TEXT("g4_bas.png"));
+			NextStage(5);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 5)
+	{
+		if (!bGestureShotFired)
+		{
+			bGestureShotFired = true;
+			for (ASofraGuest* Guest : Guests)
+			{
+				if (!Guest) { continue; }
+				Guest->PlayGesture(ESofraGesture::None, 0.f);
+				if (Guest->bElder)
+				{
+					Guest->SetFrozen(false);
+					Guest->SetBowing(true);
+				}
+				else
+				{
+					Guest->SetFrozen(true);
+				}
+			}
+			if (Masked) { Masked->SetBehindElder(true, Elder); }
+		}
+		if (GestureShotClock >= 0.85f)
+		{
+			GestureShotMask |= (1 << 4);
+			TestShot(TEXT("g5_maskeli_arkada.png"));
+			NextStage(6);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 6)
+	{
+		if (!bGestureShotFired)
+		{
+			bGestureShotFired = true;
+			if (Masked) { Masked->PlayGesture(ESofraGesture::RaiseLeft, 1.0f); }
+		}
+		if (GestureShotClock >= 0.45f)
+		{
+			GestureShotMask |= (1 << 5);
+			TestShot(TEXT("g6_maskeli_sol.png"));
+			NextStage(7);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 7)
+	{
+		if (!bGestureShotFired)
+		{
+			bGestureShotFired = true;
+			if (Masked) { Masked->PlayGesture(ESofraGesture::BothOnTable, 1.0f); }
+		}
+		if (GestureShotClock >= 0.50f)
+		{
+			GestureShotMask |= (1 << 6);
+			TestShot(TEXT("g7_maskeli_iki_el.png"));
+			NextStage(8);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 8)
+	{
+		if (!bGestureShotFired)
+		{
+			bGestureShotFired = true;
+			if (Masked) { Masked->SetBehindElder(false); }
+			for (ASofraGuest* Guest : Guests)
+			{
+				if (!Guest) { continue; }
+				Guest->SetFrozen(false);
+				Guest->SetBowing(false);
+			}
+			if (PC) { PC->SetControlRotation(FRotator(-8.f, GetSeat().Rotator().Yaw, 0.f)); }
+			if (Pawn) { Pawn->PlayHandGesture(ESofraGesture::RaiseLeft, 1.2f); }
+		}
+		if (GestureShotClock >= 0.75f)
+		{
+			GestureShotMask |= (1 << 7);
+			TestShot(TEXT("g8_oyuncu_sol.png"));
+			NextStage(9);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 9)
+	{
+		if (!bGestureShotFired)
+		{
+			bGestureShotFired = true;
+			if (Pawn) { Pawn->PlayHandGesture(ESofraGesture::BothOnTable, 1.0f); }
+		}
+		if (GestureShotClock >= 0.50f)
+		{
+			GestureShotMask |= (1 << 8);
+			TestShot(TEXT("g9_oyuncu_iki_el.png"));
+			NextStage(10);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 10)
+	{
+		if (!bGestureShotFired && GestureShotClock >= 0.35f)
+		{
+			bGestureShotFired = true;
+			if (Pawn) { Pawn->PlayHandGesture(ESofraGesture::None, 0.f); }
+			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->PlayTableTap(true, false); } }
+			GestureShotClock = 0.f;
+		}
+		if (bGestureShotFired && GestureShotClock >= 0.100f)
+		{
+			GestureShotMask |= (1 << 9);
+			TestShot(TEXT("r1_zayif.png"));
+			NextStage(11);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 11)
+	{
+		if (!bGestureShotFired && GestureShotClock >= 0.35f)
+		{
+			bGestureShotFired = true;
+			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->PlayTableTap(false, true); } }
+			GestureShotClock = 0.f;
+		}
+		if (bGestureShotFired && GestureShotClock >= 0.150f)
+		{
+			GestureShotMask |= (1 << 10);
+			TestShot(TEXT("r2_guclu.png"));
+			NextStage(12);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 12)
+	{
+		if (!bGestureShotFired && GestureShotClock >= 0.45f)
+		{
+			bGestureShotFired = true;
+			if (Elder) { Elder->SetSilenceHand(true); }
+			GestureShotClock = 0.f;
+		}
+		if (bGestureShotFired && GestureShotClock >= 0.45f)
+		{
+			GestureShotMask |= (1 << 11);
+			TestShot(TEXT("r3_sus.png"));
+			if (Elder) { Elder->SetSilenceHand(false); }
+			NextStage(13);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 13)
+	{
+		if (!bGestureShotFired && GestureShotClock >= 0.45f)
+		{
+			bGestureShotFired = true;
+			if (Pawn) { Pawn->PlayHandTap(false, true); }
+			GestureShotClock = 0.f;
+		}
+		if (bGestureShotFired && GestureShotClock >= 0.140f)
+		{
+			GestureShotMask |= (1 << 12);
+			TestShot(TEXT("r4_oyuncu_vurus.png"));
+			NextStage(14);
+		}
+		return;
+	}
+
+	if (GestureShotStage == 14 && GestureShotClock >= 0.35f)
+	{
+		bGestureShotTest = false;
+		UE_LOG(LogSofra, Log, TEXT("TEST JEST BITTI (mask=0x%X)"), GestureShotMask);
+		FPlatformMisc::RequestExit(false);
 	}
 }
