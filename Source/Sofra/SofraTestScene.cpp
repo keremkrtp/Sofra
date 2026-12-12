@@ -129,6 +129,80 @@ namespace
 		return World->SpawnActorDeferred<T>(T::StaticClass(), FTransform(FRotator(0.f, Yaw, 0.f), Location));
 	}
 
+	/** Yemek tabagi/kasesi icin temel sekil alt parcasi: ebeveynin olcegiyle (lokma yendikce) birlikte kuculur. */
+	void AddDishPart(AActor* Owner, USceneComponent* Parent, const TCHAR* MeshPath, const FVector& CmOffset, const FVector& CmSize, const FLinearColor& Color, float Roughness, ASofraInteractable* HighlightOwner = nullptr)
+	{
+		if (!Owner || !Parent)
+		{
+			return;
+		}
+		const FVector ParentScale = Parent->GetComponentScale().ComponentMax(FVector(KINDA_SMALL_NUMBER));
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(Owner);
+		Part->SetMobility(EComponentMobility::Movable);
+		Part->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, MeshPath));
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->SetupAttachment(Parent);
+		Part->SetRelativeLocation(CmOffset / ParentScale);
+		Part->SetRelativeScale3D((CmSize / 100.f) / ParentScale);
+		Part->RegisterComponent();
+		Owner->AddInstanceComponent(Part);
+		UMaterialInstanceDynamic* MID = SofraGraybox::Paint(Part, Color, 0.f, Roughness);
+		if (HighlightOwner)
+		{
+			HighlightOwner->AddHighlightMaterial(MID);
+		}
+	}
+
+	/** Ucuncu servis yemegi: tereyagli pilav tepecigi, ustunde kavurma parcalari ve kozlenmis sebze/ot garnituru. */
+	void BuildMeatDish(AActor* Owner, USceneComponent* Parent, ASofraInteractable* HighlightOwner = nullptr)
+	{
+		const TCHAR* Sphere = TEXT("/Engine/BasicShapes/Sphere.Sphere");
+		const TCHAR* Cube = TEXT("/Engine/BasicShapes/Cube.Cube");
+		// Pilav tepecigi (tabak yuzeyi merkezden 3 cm asagida).
+		AddDishPart(Owner, Parent, Sphere, FVector(0.f, 0.f, -1.2f), FVector(14.5f, 13.5f, 4.4f), FLinearColor(0.56f, 0.48f, 0.32f), 0.88f, HighlightOwner);
+		AddDishPart(Owner, Parent, Sphere, FVector(2.2f, 1.8f, -1.5f), FVector(9.2f, 8.4f, 3.6f), FLinearColor(0.51f, 0.43f, 0.28f), 0.88f, HighlightOwner);
+		// Kavurma / kizarmis et parcalari.
+		AddDishPart(Owner, Parent, Sphere, FVector(1.5f, -1.2f, 0.55f), FVector(5.8f, 4.4f, 3.1f), FLinearColor(0.14f, 0.042f, 0.018f), 0.46f, HighlightOwner);
+		AddDishPart(Owner, Parent, Sphere, FVector(-1.8f, 1.3f, 0.65f), FVector(5.4f, 4.7f, 3.0f), FLinearColor(0.11f, 0.032f, 0.014f), 0.44f, HighlightOwner);
+		AddDishPart(Owner, Parent, Sphere, FVector(-2.2f, -1.7f, 0.05f), FVector(4.6f, 3.8f, 2.6f), FLinearColor(0.18f, 0.056f, 0.024f), 0.48f, HighlightOwner);
+		// Kozlenmis biber, domates ve maydanoz garnituru.
+		AddDishPart(Owner, Parent, Cube, FVector(0.1f, 0.2f, 1.65f), FVector(2.8f, 1.4f, 0.8f), FLinearColor(0.05f, 0.11f, 0.025f), 0.72f, HighlightOwner);
+		AddDishPart(Owner, Parent, Cube, FVector(3.4f, 1.5f, -0.35f), FVector(2.6f, 2.0f, 1.4f), FLinearColor(0.28f, 0.045f, 0.018f), 0.58f, HighlightOwner);
+		AddDishPart(Owner, Parent, Cube, FVector(-0.7f, -3.3f, -0.45f), FVector(3.0f, 1.6f, 1.3f), FLinearColor(0.065f, 0.13f, 0.028f), 0.65f, HighlightOwner);
+	}
+
+	/** Ikinci servis (corba): kasenin icinde sicak mercimek corbasi yuzeyi. */
+	void BuildSoupFill(AActor* Owner, USceneComponent* Parent, float SurfaceCmZ, ASofraInteractable* HighlightOwner = nullptr)
+	{
+		const TCHAR* Cyl = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
+		AddDishPart(Owner, Parent, Cyl, FVector(0.f, 0.f, SurfaceCmZ), FVector(14.2f, 14.2f, 0.8f), FLinearColor(0.32f, 0.14f, 0.03f), 0.26f, HighlightOwner);
+		AddDishPart(Owner, Parent, Cyl, FVector(0.6f, -0.4f, SurfaceCmZ + 0.35f), FVector(4.2f, 3.6f, 0.3f), FLinearColor(0.44f, 0.16f, 0.025f), 0.22f, HighlightOwner);
+	}
+
+	/** Dorduncu servis (yahni): kasenin icinde koyu et suyu, et ve sebze parcalari. */
+	void BuildStewFill(AActor* Owner, USceneComponent* Parent, float SurfaceCmZ, ASofraInteractable* HighlightOwner = nullptr)
+	{
+		const TCHAR* Cyl = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
+		const TCHAR* Cube = TEXT("/Engine/BasicShapes/Cube.Cube");
+		AddDishPart(Owner, Parent, Cyl, FVector(0.f, 0.f, SurfaceCmZ), FVector(14.2f, 14.2f, 0.9f), FLinearColor(0.16f, 0.055f, 0.022f), 0.28f, HighlightOwner);
+		AddDishPart(Owner, Parent, Cube, FVector(1.8f, 1.2f, SurfaceCmZ + 0.65f), FVector(3.2f, 2.6f, 1.7f), FLinearColor(0.11f, 0.032f, 0.015f), 0.50f, HighlightOwner);
+		AddDishPart(Owner, Parent, Cube, FVector(-2.0f, -0.8f, SurfaceCmZ + 0.7f), FVector(2.9f, 2.8f, 1.6f), FLinearColor(0.13f, 0.04f, 0.018f), 0.50f, HighlightOwner);
+		AddDishPart(Owner, Parent, Cube, FVector(0.2f, -2.4f, SurfaceCmZ + 0.55f), FVector(2.4f, 2.2f, 1.4f), FLinearColor(0.36f, 0.20f, 0.045f), 0.55f, HighlightOwner);
+		AddDishPart(Owner, Parent, Cube, FVector(-1.2f, 2.5f, SurfaceCmZ + 0.5f), FVector(2.0f, 1.8f, 1.2f), FLinearColor(0.06f, 0.12f, 0.03f), 0.68f, HighlightOwner);
+	}
+
+	AStaticMeshActor* EmptyDishActor(UWorld* World, const FVector& Location, FName ServiceTag)
+	{
+		AStaticMeshActor* Actor = World->SpawnActor<AStaticMeshActor>(Location, FRotator::ZeroRotator);
+		UStaticMeshComponent* RootComp = Actor->GetStaticMeshComponent();
+		RootComp->SetMobility(EComponentMobility::Movable);
+		RootComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		RootComp->SetVisibility(false, false);
+		Actor->Tags.Add(ServiceTag);
+		return Actor;
+	}
+
 	/** Facing: tabagin sahibinin baktigi yon (birim vektor). Kasik sahibinin soluna, sapi ona dogru konur. */
 	void PlaceSetting(UWorld* World, const FVector2D& At, bool bWithBread, const FVector2D& Facing)
 	{
@@ -152,15 +226,19 @@ namespace
 			AStaticMeshActor* Bread = Model(World, TEXT("Ekmek"), FVector(At.X, At.Y, TableTop + PlateTop), EFit::Width, BreadSize, FRotator(0.f, At.X * 7.f, 0.f));
 			if (!Bread) { Bread = Box(World, FVector(At.X, At.Y, TableTop + 5.f), FVector(0.17f, 0.12f, 0.07f), FLinearColor(0.45f, 0.27f, 0.1f)); }
 			Bread->Tags.Add(TEXT("Service.Bread"));
-			// Son servis (kadeh) de ekmekle kapanir; ucuncu serviste tabakta et olur (graybox).
+			// Son servis (kadeh) de ekmekle kapanir; ucuncu serviste tabakta pilav ustu kavurma olur.
 			Bread->Tags.Add(TEXT("Service.Goblet"));
-			AStaticMeshActor* Meat = Shape(World, TEXT("/Engine/BasicShapes/Sphere.Sphere"), FVector(At.X, At.Y, TableTop + PlateTop + 3.f), FVector(0.15f, 0.11f, 0.06f), FLinearColor(0.32f, 0.09f, 0.05f), 0.6f);
-			Meat->Tags.Add(TEXT("Service.Masked"));
-			// Corba kasesi tuz servisinde de masada kalir: tuzluk corbanin ustunde sallanir.
+			AStaticMeshActor* Meat = EmptyDishActor(World, FVector(At.X, At.Y, TableTop + PlateTop + 3.f), TEXT("Service.Masked"));
+			BuildMeatDish(Meat, Meat->GetStaticMeshComponent());
+			// Corba kasesi tuz servisinde de masada kalir: corba ve yahni ic dolgulari ayri etiketlenir.
 			AStaticMeshActor* Bowl = Model(World, TEXT("Kase"), FVector(At.X, At.Y, TableTop + PlateTop), EFit::Width, BowlSize);
 			if (!Bowl) { Bowl = Shape(World, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FVector(At.X, At.Y, TableTop + 4.5f), FVector(0.18f, 0.18f, 0.06f), FLinearColor(0.55f, 0.22f, 0.05f), 0.4f); }
 			Bowl->Tags.Add(TEXT("Service.Soup"));
 			Bowl->Tags.Add(TEXT("Service.Salt"));
+			AStaticMeshActor* SoupFill = EmptyDishActor(World, FVector(At.X, At.Y, TableTop + PlateTop), TEXT("Service.Soup"));
+			BuildSoupFill(SoupFill, SoupFill->GetStaticMeshComponent(), 6.0f);
+			AStaticMeshActor* StewFill = EmptyDishActor(World, FVector(At.X, At.Y, TableTop + PlateTop), TEXT("Service.Salt"));
+			BuildStewFill(StewFill, StewFill->GetStaticMeshComponent(), 6.0f);
 		}
 	}
 
@@ -400,19 +478,22 @@ void SofraTestScene::Build(UWorld* World)
 		Soup->FinishSpawning(FTransform(Location));
 		Soup->SetActorScale3D(FVector(0.2f, 0.2f, 0.06f));
 		Soup->UseModel(TEXT("Kase"), EFit::Width, BowlSize, TableTop + PlateTop - Location.Z);
+		BuildSoupFill(Soup, Soup->Mesh, TableTop + PlateTop + 6.0f - Location.Z, Soup);
 	}
 
-	// Sonraki servislerin yemekleri (oyuncunun tabagi): 3 et (graybox), 4 yine kase, 5 son lokmalar (ekmek).
+	// Sonraki servislerin yemekleri (oyuncunun tabagi): 3 pilav+kavurma, 4 yahni kasesi, 5 son lokmalar (ekmek).
 	{
 		const FVector Location(-152.f, 0.f, TableTop + PlateTop + 3.f);
 		ASofraInteractable* Meat = SpawnDeferred<ASofraInteractable>(World, Location);
 		Meat->ItemId = TEXT("Meat");
 		Meat->Action = ESofraAction::Eat;
 		Meat->Service = ESofraService::Masked;
-		Meat->GrayboxColor = FLinearColor(0.32f, 0.09f, 0.05f);
+		Meat->GrayboxColor = FLinearColor(0.22f, 0.07f, 0.03f);
 		Meat->Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
 		Meat->FinishSpawning(FTransform(Location));
 		Meat->SetActorScale3D(FVector(0.18f, 0.13f, 0.07f));
+		Meat->Mesh->SetVisibility(false, false);
+		BuildMeatDish(Meat, Meat->Mesh, Meat);
 	}
 	{
 		const FVector Location(-152.f, 0.f, TableTop + 4.5f);
@@ -420,11 +501,12 @@ void SofraTestScene::Build(UWorld* World)
 		Stew->ItemId = TEXT("Stew");
 		Stew->Action = ESofraAction::Eat;
 		Stew->Service = ESofraService::Salt;
-		Stew->GrayboxColor = FLinearColor(0.5f, 0.3f, 0.08f);
+		Stew->GrayboxColor = FLinearColor(0.32f, 0.14f, 0.04f);
 		Stew->Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
 		Stew->FinishSpawning(FTransform(Location));
 		Stew->SetActorScale3D(FVector(0.2f, 0.2f, 0.06f));
 		Stew->UseModel(TEXT("Kase"), EFit::Width, BowlSize, TableTop + PlateTop - Location.Z);
+		BuildStewFill(Stew, Stew->Mesh, TableTop + PlateTop + 6.0f - Location.Z, Stew);
 	}
 	{
 		const FVector Location(-152.f, 0.f, TableTop + 5.f);

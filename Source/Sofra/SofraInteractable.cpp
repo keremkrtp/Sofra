@@ -42,6 +42,16 @@ bool ASofraInteractable::UseModel(FName Name, SofraModels::EFit Mode, float Targ
 	return true;
 }
 
+void ASofraInteractable::AddHighlightMaterial(UMaterialInstanceDynamic* Extra)
+{
+	if (!Extra)
+	{
+		return;
+	}
+	Extra->SetScalarParameterValue(TEXT("Emissive"), IdleGlow);
+	ExtraMaterials.Add(Extra);
+}
+
 void ASofraInteractable::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
@@ -72,18 +82,27 @@ void ASofraInteractable::SetHighlighted(bool bInHighlighted)
 	}
 	bHighlighted = bInHighlighted;
 	SetActorTickEnabled(bHighlighted);
-	if (!bHighlighted && Material)
+	if (!bHighlighted)
 	{
-		Material->SetScalarParameterValue(TEXT("Emissive"), IdleGlow);
+		if (Material) { Material->SetScalarParameterValue(TEXT("Emissive"), IdleGlow); }
+		for (UMaterialInstanceDynamic* Extra : ExtraMaterials)
+		{
+			if (Extra) { Extra->SetScalarParameterValue(TEXT("Emissive"), IdleGlow); }
+		}
 	}
 }
 
 void ASofraInteractable::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (bHighlighted && Material)
+	if (bHighlighted)
 	{
 		const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * 7.f);
-		Material->SetScalarParameterValue(TEXT("Emissive"), FMath::Lerp(FocusGlowMin, FocusGlowMax, Pulse));
+		const float Glow = FMath::Lerp(FocusGlowMin, FocusGlowMax, Pulse);
+		if (Material) { Material->SetScalarParameterValue(TEXT("Emissive"), Glow); }
+		for (UMaterialInstanceDynamic* Extra : ExtraMaterials)
+		{
+			if (Extra) { Extra->SetScalarParameterValue(TEXT("Emissive"), Glow); }
+		}
 	}
 }

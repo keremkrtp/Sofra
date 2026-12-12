@@ -30,6 +30,9 @@ public:
 	 */
 	bool UseModel(FName Name, SofraModels::EFit Mode, float TargetCm, float BaseZ, const FRotator& Rotation = FRotator::ZeroRotator);
 
+	/** Bilesik yemek parcalari icin ek materyal: odak parlamasina katilir. */
+	void AddHighlightMaterial(UMaterialInstanceDynamic* Extra);
+
 	/** Kurallarin hedef olarak kullandigi isim: Bread, Soup, Glass, Salt... */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sofra")
 	FName ItemId = TEXT("Bread");
@@ -84,6 +87,9 @@ public:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Material;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ExtraMaterials;
 
 	bool bHighlighted = false;
 };
