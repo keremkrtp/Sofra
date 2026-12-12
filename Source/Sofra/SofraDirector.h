@@ -613,6 +613,10 @@ private:
 	int32 TestRaidShot = -1;
 	/** -SofraInputLog: gercek girdi testi icin lokma/girdi olaylari loga yazilir. */
 	bool bInputLog = false;
+	/** -SofraService=3 kosusu: tuz servisinde bilerek yanar; ayni servisin bastan basladigi ve goturulenin geri gelmedigi olculur. */
+	bool bTestFail = false;
+	int32 TestFailPhase = 0;
+	int32 TestFailTaken = 0;
 	float HandDemoCaughtAt = 0.f;
 	float TestStepTime = 0.f;
 };

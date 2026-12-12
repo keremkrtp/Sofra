@@ -279,6 +279,7 @@ void ASofraDirector::BeginPlay()
 		bTestWrong = Service >= ESofraService::Salt;
 		TestStep = Service == ESofraService::Goblet ? 23 : (Service == ESofraService::Salt ? 15 : (Service == ESofraService::Masked ? 10 : (Service == ESofraService::Soup ? 3 : 0)));
 		bTestAlt = Service == ESofraService::Soup;
+		bTestFail = ServiceIndex == 3;
 		TestStepTime = GetWorld()->GetTimeSeconds();
 		// -SofraService ile baslatilan test, 1-5 tuslarinin cagirdigi atlama yolunu kullanir (baslik karti cikar).
 		if (ServiceIndex > 0) { JumpToService(Service); }
@@ -1787,7 +1788,8 @@ void ASofraDirector::Fail()
 	{
 		if (Candle) { Candle->Extinguish(); }
 	}
-	UE_LOG(LogSofra, Log, TEXT("YANDIN: %s servisi bastan baslayacak."), ServiceName(Service));
+	// Yaninca oyun basa sarmaz: ayni servis bastan, uc can mumu yeniden yanar; goturulen misafirler goturulmus kalir.
+	UE_LOG(LogSofra, Log, TEXT("YANDIN: %s bastan"), ServiceName(Service));
 	// Once sonen isiklar ve bakan misafirler gorunur, sonra ekran kararir ve kart cikar.
 	ShowCard(TEXT("yanma"), TEXT("Sofradan kald\u0131r\u0131ld\u0131n."), FString(), 2.2f, 1.2f);
 	Timers.SetTimer(FailTimer, this, &ASofraDirector::RestartAfterFail, 3.5f, false);
@@ -2812,6 +2814,31 @@ void ASofraDirector::TickFlowTest()
 			TestRaidShot = ServiceNo;
 		}
 		return;
+	}
+
+	// Bilerek yanma (-SofraService=3 kosusu, tuz servisi): sol elle uzanip mumlar bitene kadar ihlal yapilir.
+	// Beklenen: ayni servis bastan baslar, uc can yanar, maskelide goturulen misafir goturulmus kalir.
+	if (bTestFail && TestFailPhase < 3 && Service == ESofraService::Salt && !bIntro)
+	{
+		if (TestFailPhase == 0) { TestFailTaken = Taken.Num(); TestFailPhase = 1; }
+		if (TestFailPhase == 1)
+		{
+			if (bFailed) { SetHoldInput(false, true); TestFailPhase = 2; TestStepTime = Now; return; }
+			AimAtFood();
+			SetHoldInput(!bInViolation && Fade < 0.3f, true);
+			return;
+		}
+		if (TestFailPhase == 2)
+		{
+			if (bFailed && TestSub != 77 && CardAlpha > 0.95f) { TestShot(TEXT("f13_yanma_kart.png")); TestSub = 77; }
+			if (!bFailed && Fade < 0.3f)
+			{
+				UE_LOG(LogSofra, Log, TEXT("TEST yanma sonrasi: servis=%s can=%d (3 olmali) goturulen=%d (onceki %d, ayni olmali) sofrada %d misafir"), ServiceName(Service), GetCandlesLeft(), Taken.Num(), TestFailTaken, Guests.Num());
+				TestShot(TEXT("f13b_yanma_sonrasi_ayni_servis.png"));
+				TestFailPhase = 3; TestSub = 0; TestStepTime = Now;
+			}
+			return;
+		}
 	}
 
 	switch (TestStep)
