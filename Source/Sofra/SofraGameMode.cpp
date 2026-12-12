@@ -130,6 +130,34 @@ void ASofraHUD::DrawHUD()
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.9f), CenterX - DotOut * 0.5f, CenterY - DotOut * 0.5f, DotOut, DotOut);
 	DrawRect(FLinearColor(1.f, 0.96f, 0.82f, 1.f), CenterX - Dot * 0.5f, CenterY - Dot * 0.5f, Dot, Dot);
 
+	// Final: maske yuze gelir. Ekran kararir, iki goz deligi kalir (kareli izgara: delik disi siyah).
+	const float MaskOn = D ? D->GetMaskOn() : 0.f;
+	if (MaskOn > 0.01f)
+	{
+		// Satir satir: her satirda iki delik araligi acik kalir, gerisi siyah serit (kenarlar puruzsuz).
+		const int32 Rows = 240;
+		const float RowH = Height / Rows;
+		// Delikler maske yaklastikca kuculur.
+		const float EyeX = Width * 0.17f;
+		const float RadX = Width * FMath::Lerp(0.34f, 0.115f, MaskOn);
+		const float RadY = Height * FMath::Lerp(0.6f, 0.15f, MaskOn);
+		const FLinearColor Black(0.f, 0.f, 0.f, FMath::Min(MaskOn * 1.6f, 1.f));
+		for (int32 Row = 0; Row < Rows; ++Row)
+		{
+			const float Y = ((Row + 0.5f) * RowH - CenterY * 0.96f) / RadY;
+			const float Top = Row * RowH;
+			if (FMath::Abs(Y) >= 1.f) { DrawRect(Black, 0.f, Top, Width, RowH + 0.5f); continue; }
+			const float Half = RadX * FMath::Sqrt(1.f - Y * Y);
+			const float L1 = CenterX - EyeX - Half;
+			const float R1 = CenterX - EyeX + Half;
+			const float L2 = CenterX + EyeX - Half;
+			const float R2 = CenterX + EyeX + Half;
+			if (L1 > 0.f) { DrawRect(Black, 0.f, Top, L1, RowH + 0.5f); }
+			if (L2 > R1) { DrawRect(Black, R1, Top, L2 - R1, RowH + 0.5f); }
+			if (R2 < Width) { DrawRect(Black, R2, Top, Width - R2, RowH + 0.5f); }
+		}
+	}
+
 	// Servis arasi: ekran kararir, yeni servisle acilir.
 	const float Fade = D ? D->GetFade() : 0.f;
 	if (Fade > 0.004f)

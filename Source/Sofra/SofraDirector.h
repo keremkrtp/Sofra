@@ -326,6 +326,8 @@ public:
 	float GetHurt() const { return Hurt; }
 	float GetDread() const { return Dread; }
 	float GetFade() const { return Fade; }
+	/** Final: maske yuze gelirken 0 -> 1; HUD ekrani karartip iki goz deligi birakir. */
+	float GetMaskOn() const { return MaskOn; }
 
 	// Yazili kartlar (HUD cizer): acilis, servis basligi, yanma, kapanis. Opaklik 0-1.
 	const FString& GetCardTitle() const { return CardTitle; }
@@ -491,6 +493,39 @@ private:
 	void LiarBreaks();
 	void LiarCaught();
 	void LiarEnd();
+	/** false: yakalanan misafir goturulmek uzere isaretlenmez (el degisimini kaciran misafir yalniz azarlanir). */
+	bool bLiarMark = true;
+	/** Cift can (servis 4-5): yeme eli degisir. true = sol elle yenir (sag fare tusu); kadeh de obur ele gecer. */
+	bool bEatLeftNow = false;
+	/** Bu serviste kalan cift can sayisi (servis 4: 1, servis 5: 2). */
+	int32 SwapsLeft = 0;
+	/** Siradaki cift canin servis saati (MealClock); cok buyukse henuz kurulmadi. */
+	float NextSwapClock = 0.f;
+	/** Son cift canin ani; SwapGrace sn boyunca eski el ihlal sayilmaz. */
+	float SwapAt = -100.f;
+	float SwapGrace = 2.5f;
+	float BiteStartedAt = 0.f;
+	bool bSwapTaught = false;
+	bool CanSwapNow() const;
+	void DoubleBell();
+	/**
+	 * Final (servis 5'ten sonra). 1: herkes oyuncuya doner, yasli maskeyi iter. 2: maske tabakta, oyuncu bekleniyor.
+	 * 3: maske takildi. 4: reddedildi, Maskeli geliyor. 5: kaldirildi karti. 6-7: son iki kart.
+	 */
+	int32 FinalPhase = 0;
+	float FinalTime = 0.f;
+	float FinalHold = 0.f;
+	float MaskOn = 0.f;
+	bool bFinalLooking = false;
+	float FinalWait = 12.f;
+	float FinalHoldNeed = 2.f;
+	FVector FinalFrom = FVector::ZeroVector;
+	FVector FinalTo = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> FinalMask;
+	void StartFinal();
+	void TickFinal(float DeltaSeconds);
+	void TickFinalEnd(float DeltaSeconds);
+	void FinalSet(int32 Phase);
 	void ToastBell();
 	void EndRaid();
 	void DutyDone();
@@ -638,6 +673,15 @@ private:
 	int32 TestLiarShot = 0;
 	int32 TestLiarCopy = 0;
 	float TestLiarTime = 0.f;
+	/** Cift can testi: goruntu asamasi, gorulen degisim sayisi, bilerek eski elle uzanma (-SofraService=4). */
+	int32 TestSwap = 0;
+	int32 TestSwapSeen = 0;
+	int32 TestSwapWrong = 0;
+	bool bTestSwapWrong = false;
+	float TestSwapTime = 0.f;
+	/** Final testi: -SofraService=5 kosusunda maske once bilerek alinmaz (reddetme yolu), sonra alinir. */
+	bool bTestRefuse = false;
+	int32 TestFinalSeen = 0;
 	float HandDemoCaughtAt = 0.f;
 	float TestStepTime = 0.f;
 };
