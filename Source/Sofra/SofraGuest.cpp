@@ -1,4 +1,5 @@
 #include "SofraGuest.h"
+#include "SofraCandle.h"
 #include "SofraPerf.h"
 #include "SofraBodyAnimInstance.h"
 #include "SofraDirector.h"
@@ -18,6 +19,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
@@ -29,6 +32,10 @@ namespace
 	const FVector ShoulderRight(4.f, 17.f, 99.f);
 	const float ArmReach = 96.f;
 	const float NodDuration = 1.3f;
+	const float GestureInSeconds = 0.25f;
+	const float GestureOutSeconds = 0.30f;
+	const float WeakTapDuration = 0.26f;
+	const float StrongTapDuration = 0.36f;
 
 	// Kaftan kolu modeli (Kol_Kirmizi) tek parca: iki segment icin M_Sofra_Body ile yerel Z'den kirpilir.
 	// Ust kol mansetsiz ust bolumu (genis ucu omuzda, dar ucu dirsekte), on kol mansetli alt bolumu cizer.
@@ -650,16 +657,99 @@ FVector ASofraGuest::GetHandLocation(bool bRight) const
 	return GetActorTransform().TransformPosition(Hands[bRight ? 1 : 0].Local);
 }
 
+DEFINE_LOG_CATEGORY_STATIC(LogSofraEat, Log, All);
+bool ASofraGuest::bEatSoundsMuted = false;
+int32 ASofraGuest::EatSoundCount = 0;
+// Masa geneli: son calan yeme seslerinin zamanlari (ayni anda en cok 2).
+static TArray<float> GEatSoundTimes;
+static bool bGEatLogged = false;
+
+void ASofraGuest::LoadEatSounds()
+{
+	if (!bEatSoundsLoaded)
+	{
+		bEatSoundsLoaded = true;
+		auto LoadInto = [](TArray<TObjectPtr<USoundBase>>& Pool, const TCHAR* Prefix)
+		{
+			if (Pool.Num() > 0)
+			{
+				return;
+			}
+			for (int32 Index = 1; Index <= 3; ++Index)
+			{
+				const FString Name = FString::Printf(TEXT("%s%d"), Prefix, Index);
+				const FString Package = FString::Printf(TEXT("/Game/Sofra/Audio/%s"), *Name);
+				if (FPackageName::DoesPackageExist(Package))
+				{
+					if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("%s.%s"), *Package, *Name)))
+					{
+						Pool.Add(Sound);
+					}
+				}
+			}
+		};
+		LoadInto(BiteEatSounds, TEXT("S_Guest_Bite_"));
+		LoadInto(SpoonEatSounds, TEXT("S_Guest_Spoon_"));
+
+		// Yalnizca yakindan duyulur: yanindaki misafirin agzi, masanin karsisi daha kisik.
+		EatAttenuation = NewObject<USoundAttenuation>(this);
+		EatAttenuation->Attenuation.bAttenuate = true;
+		EatAttenuation->Attenuation.bSpatialize = true;
+		EatAttenuation->Attenuation.AttenuationShape = EAttenuationShape::Sphere;
+		EatAttenuation->Attenuation.AttenuationShapeExtents = FVector(120.f);
+		EatAttenuation->Attenuation.FalloffDistance = 900.f;
+		if (!bGEatLogged)
+		{
+			bGEatLogged = true;
+			UE_LOG(LogSofraEat, Log, TEXT("Yeme sesleri: isirma %d/3, kasik %d/3 yuklendi."), BiteEatSounds.Num(), SpoonEatSounds.Num());
+		}
+	}
+}
+
+void ASofraGuest::PlayEatSound()
+{
+	LoadEatSounds();
+	const float Now = GetWorld()->GetTimeSeconds();
+	// Sessizlik anlari; misafir basina en az 0.9 sn; masada ayni anda en cok 2 ses (~0.8 sn suruyor).
+	if (bEatSoundsMuted || Now - LastEatSoundAt < 0.9f) { return; }
+	GEatSoundTimes.RemoveAll([Now](float T) { return Now - T > 0.8f || T > Now; });
+	if (GEatSoundTimes.Num() >= 2) { return; }
+
+	// Kasikla yerken corba sesi, digerlerinde (ekmek, et) isirma ve cigneme.
+	const TArray<TObjectPtr<USoundBase>>& Pool = EatStyle == ESofraEatStyle::Spoon ? SpoonEatSounds : BiteEatSounds;
+	if (Pool.Num() == 0)
+	{
+		return;
+	}
+	USoundBase* Sound = Pool[FMath::RandRange(0, Pool.Num() - 1)];
+	if (Sound)
+	{
+		LastEatSoundAt = Now;
+		GEatSoundTimes.Add(Now);
+		++EatSoundCount;
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetHeadLocation(), FRotator::ZeroRotator, EatVolume, FMath::FRandRange(0.92f, 1.08f), 0.f, EatAttenuation);
+	}
+}
+
 void ASofraGuest::TickHands(float DeltaSeconds)
 {
 	const float Time = GetWorld()->GetTimeSeconds();
 	// Oyuncuya bakarken ya da yakalaninca eller oldugu yerde kalir.
-	const bool bHold = bStaring || bFrozen;
+	const bool bHold = bStaring || (bFrozen && !bFrozenStatue);
 	// -SofraOldArms: eski kol hareketi (karsilastirma icin).
 	static const bool bOldArms = FParse::Param(FCommandLine::Get(), TEXT("SofraOldArms"));
-	if (bEating && !bBowing && !bHold)
+	if (bEating && !bBowing && !bHold && !bFrozenStatue)
 	{
+		const float PrevPhase = EatPhase;
 		EatPhase = FMath::Frac(EatPhase + DeltaSeconds / EatPeriod);
+		// El 0.45'te agza yola cikar, ~0.6'da varir: her lokmada bir kez yeme sesi.
+		constexpr float BitePhase = 0.6f;
+		const bool bWrapped = EatPhase < PrevPhase;
+		const bool bReachedMouth = PrevPhase < BitePhase && (EatPhase >= BitePhase || bWrapped);
+		if (bReachedMouth && !Hands[bEatLeft ? 0 : 1].bScripted)
+		{
+			PlayEatSound();
+		}
 	}
 
 	// Kol boyunu asan hedefte govde one ve yana egilir (TickBodyAnimation uygular); en cok egilmeyi isteyen el belirler.
@@ -683,9 +773,25 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 		FHandState& Hand = Hands[Index];
 		FVector Want = Hand.Local;
 		float Speed = Hand.Speed;
+		float PoseOrientAlpha = 0.f;
+		FVector PoseForward = FVector::ForwardVector;
+		FVector PoseUp = FVector::UpVector;
+		bool bSuppressIdleSway = false;
+		float ElderRaisedAlpha = 0.f;
+
 		if (Hand.bScripted)
 		{
 			Want = Hand.bWorld ? GetActorTransform().InverseTransformPosition(Hand.Target) : Hand.Target;
+		}
+		else if (bFrozenStatue)
+		{
+			// Heykel donusu: iki el masada duz ve tamamen hareketsiz.
+			Want = FVector(46.f, 15.f * Side, 77.2f);
+			Speed = 14.f;
+			bSuppressIdleSway = true;
+			PoseOrientAlpha = 1.f;
+			PoseForward = FVector(0.98f, -0.04f * Side, -0.10f).GetSafeNormal();
+			PoseUp = FVector(0.10f, 0.f, 0.995f).GetSafeNormal();
 		}
 		else if (!bHold)
 		{
@@ -718,6 +824,132 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			{
 				Want = PoseLocation(bRight, ESofraHandPose::Table);
 			}
+
+			// Yasli sus eli: sag kol yukari, acik avuc masaya donuk.
+			if (bRight && SilenceAlpha > 0.001f)
+			{
+				const FVector SilencePos = bElder ? FVector(34.f, 24.f, 148.f) : FVector(36.f, 20.f, 132.f);
+				Want = FMath::Lerp(Want, SilencePos, SilenceAlpha);
+				Speed = 26.f;
+				bSuppressIdleSway = true;
+				PoseOrientAlpha = SilenceAlpha;
+				PoseForward = FVector(0.08f, 0.04f, 0.996f).GetSafeNormal();
+				PoseUp = FVector(-0.996f, 0.f, 0.08f).GetSafeNormal();
+				ElderRaisedAlpha = FMath::Max(ElderRaisedAlpha, SilenceAlpha);
+			}
+			else if (GestureAlpha > 0.001f && ActiveGesture != ESofraGesture::None)
+			{
+				const bool bRaiseThis = (ActiveGesture == ESofraGesture::RaiseLeft && !bRight)
+					|| (ActiveGesture == ESofraGesture::RaiseRight && bRight);
+				if (bRaiseThis)
+				{
+					// Yasli uzakta oldugu icin kolu daha yuksek ve acik kaldirir; yan misafirlerde dirsek dogal acida bukulur.
+					const FVector RaisePos = bElder
+						? FVector(24.f, 38.f * Side, 154.f)
+						: FVector(22.f, 30.f * Side, 142.f);
+					Want = FMath::Lerp(Want, RaisePos, GestureAlpha);
+					Speed = 28.f;
+					bSuppressIdleSway = true;
+					PoseOrientAlpha = GestureAlpha;
+					PoseForward = FVector(0.10f, 0.14f * Side, 0.985f).GetSafeNormal();
+					PoseUp = FVector(-0.98f, -0.10f * Side, 0.12f);
+					PoseUp = (PoseUp - PoseForward * FVector::DotProduct(PoseUp, PoseForward)).GetSafeNormal();
+					ElderRaisedAlpha = FMath::Max(ElderRaisedAlpha, GestureAlpha);
+				}
+				else if (ActiveGesture == ESofraGesture::BothOnTable)
+				{
+					// Iki avuc tabagin iki yaninda/onunde masaya duz basar; tabak ve kadehten acik kalir.
+					const FVector FlatPos(bElder ? 55.f : 49.f, (bElder ? 27.f : 22.f) * Side, bElder ? 77.5f : 76.8f);
+					Want = FMath::Lerp(Want, FlatPos, GestureAlpha);
+					Speed = 28.f;
+					bSuppressIdleSway = true;
+					PoseOrientAlpha = GestureAlpha;
+					PoseForward = FVector(0.98f, 0.08f * Side, -0.05f).GetSafeNormal();
+					PoseUp = FVector(0.05f, 0.f, 0.998f).GetSafeNormal();
+				}
+				else if (ActiveGesture == ESofraGesture::Bow)
+				{
+					// Derin egilmede eller masa kenarina cekilir (govdeye girmesin).
+					const FVector BowHand(42.f, 14.f * Side, 77.5f);
+					Want = FMath::Lerp(Want, BowHand, GestureAlpha);
+					Speed = 22.f;
+					bSuppressIdleSway = true;
+					PoseOrientAlpha = GestureAlpha;
+					PoseForward = FVector(0.96f, -0.06f * Side, -0.18f).GetSafeNormal();
+					PoseUp = FVector(0.18f, 0.f, 0.98f).GetSafeNormal();
+				}
+			}
+			else if (TableTap[Index].bActive)
+			{
+				const FTableTapState& Tap = TableTap[Index];
+				const float T = Tap.Elapsed;
+				bSuppressIdleSway = true;
+				Speed = 52.f;
+				if (Tap.bStrong)
+				{
+					// Guclu vurus: yuksek kalkis (0..0.15), hizli duz inis (0.15..0.22), kisa baski ve toparlanma.
+					float Lift = 0.f;
+					float ForwardPitch = -0.04f;
+					float XPos = 53.f;
+					if (T < 0.15f)
+					{
+						Lift = FMath::SmoothStep(0.f, 1.f, T / 0.15f);
+						ForwardPitch = FMath::Lerp(-0.08f, 0.42f, Lift);
+						XPos = FMath::Lerp(49.f, 46.f, Lift);
+					}
+					else if (T < 0.22f)
+					{
+						const float U = (T - 0.15f) / 0.07f;
+						Lift = 1.f - U * U;
+						ForwardPitch = FMath::Lerp(0.42f, -0.04f, U);
+						XPos = FMath::Lerp(46.f, 52.f, U);
+					}
+					else if (T < 0.29f)
+					{
+						Lift = 0.f;
+						ForwardPitch = -0.04f;
+						XPos = 52.f;
+					}
+					else
+					{
+						const float U = FMath::Clamp((T - 0.29f) / 0.07f, 0.f, 1.f);
+						Lift = 0.08f * FMath::Sin(PI * U);
+						ForwardPitch = FMath::Lerp(-0.04f, -0.14f, U);
+						XPos = FMath::Lerp(52.f, 50.f, U);
+					}
+					Want = FVector(XPos, (bElder ? 25.f : 19.5f) * Side, 76.2f + 26.f * Lift);
+					PoseOrientAlpha = 1.f;
+					PoseForward = FVector(0.92f, 0.06f * Side, ForwardPitch).GetSafeNormal();
+					PoseUp = (FVector::UpVector - PoseForward * FVector::DotProduct(FVector::UpVector, PoseForward)).GetSafeNormal();
+				}
+				else
+				{
+					// Zayif vurus: kisa parmak ucu kalkisi (0..0.10), hizli dokunus (0.10..0.17), hafif sekme.
+					float Lift = 0.f;
+					float ForwardPitch = -0.30f;
+					if (T < 0.10f)
+					{
+						Lift = FMath::SmoothStep(0.f, 1.f, T / 0.10f);
+						ForwardPitch = FMath::Lerp(-0.22f, -0.36f, Lift);
+					}
+					else if (T < 0.17f)
+					{
+						const float U = (T - 0.10f) / 0.07f;
+						Lift = 1.f - U * U;
+						ForwardPitch = -0.36f;
+					}
+					else
+					{
+						const float U = FMath::Clamp((T - 0.17f) / 0.09f, 0.f, 1.f);
+						Lift = 0.22f * FMath::Sin(PI * U);
+						ForwardPitch = FMath::Lerp(-0.32f, -0.20f, U);
+					}
+					Want = FVector(48.f, (bElder ? 20.f : 17.5f) * Side, 76.8f + 9.5f * Lift);
+					PoseOrientAlpha = 1.f;
+					PoseForward = FVector(0.92f, -0.04f * Side, ForwardPitch).GetSafeNormal();
+					PoseUp = (FVector::UpVector - PoseForward * FVector::DotProduct(FVector::UpVector, PoseForward)).GetSafeNormal();
+				}
+			}
 		}
 
 		const FVector Shoulder(ShoulderRight.X, ShoulderRight.Y * Side, ShoulderRight.Z);
@@ -747,9 +979,12 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			Want.Y += Hand.Wobble * WobbleGain * 0.6f * FMath::Sin(Time * 17.f + 1.f);
 		}
 
-		if (bOldArms)
+		if (bOldArms || bSuppressIdleSway)
 		{
+			// Jest, masaya vurus, sus eli ve heykel pozlari kendi zamanlamasiyla gelir (0.25 sn'de poz, 0.26/0.36 sn
+			// vurus): yay modeli bunlari geciktirmesin, eski dogrudan izleme kullanilir.
 			Hand.Local = FMath::VInterpTo(Hand.Local, Want, DeltaSeconds, Speed);
+			Hand.Vel = FVector::ZeroVector;
 		}
 		else if (bHold)
 		{
@@ -760,13 +995,20 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			// Kritik sonumlu yay: el yavas kalkar, hizlanir, hedefe yumusakca oturur (insan uzanmasinin
 			// can egrisi hizi). Hizli izleyen eller (tuz, kadeh, bilek) daha sert yayla geride kalmaz.
 			const float W = Speed * (Speed >= 12.f ? 2.f : 1.45f);
-			const int32 Steps = FMath::Clamp(FMath::CeilToInt(DeltaSeconds * W / 0.2f), 1, 10);
-			const float Dt = DeltaSeconds / Steps;
+			// Kararlilik: uzun karede (yukleme takilmasi) adim basina W*Dt <= 0.25 kalsin, yoksa yay patlar.
+			const float StepTime = FMath::Min(DeltaSeconds, 0.1f);
+			const int32 Steps = FMath::Clamp(FMath::CeilToInt(StepTime * W / 0.25f), 1, 64);
+			const float Dt = StepTime / Steps;
 			for (int32 Step = 0; Step < Steps; ++Step)
 			{
 				const FVector Accel = (Want - Hand.Local) * (W * W) - Hand.Vel * (2.f * W);
 				Hand.Vel += Accel * Dt;
 				Hand.Local += Hand.Vel * Dt;
+			}
+			if (Hand.Local.ContainsNaN() || Hand.Vel.ContainsNaN())
+			{
+				Hand.Local = Want;
+				Hand.Vel = FVector::ZeroVector;
 			}
 		}
 		// Masada bir yerden bir yere giderken el dumduz kaymaz, kavis cizerek kalkar (yalniz kendi hareketinde;
@@ -780,7 +1022,7 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 		if (bHandModels)
 		{
 			// Gercek el: avuc ortasi Hand.Local'de. Masada bekleyen el nefesle hafifce oynar.
-			const bool bIdle = !Hand.bScripted && !bHold && !(bEatSide && !bBowing);
+			const bool bIdle = !Hand.bScripted && !bHold && !bSuppressIdleSway && !(bEatSide && !bBowing);
 			FVector Show = Hand.Local + FVector(0.f, 0.f, Hand.Lift);
 			if (bIdle)
 			{
@@ -794,8 +1036,28 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			Forward = (Forward + (bMouth ? FVector(0.f, bRight ? -0.35f : 0.35f, 0.5f) : FVector(0.f, 0.f, -0.25f))).GetSafeNormal();
 			const float WantRoll = bMouth ? 78.f : (Hand.bScripted ? 55.f : (bBowing ? 10.f : (bEatSide ? 32.f : 18.f)));
 			Hand.Roll = FMath::FInterpTo(Hand.Roll, WantRoll, DeltaSeconds, 5.f);
-			const FTransform HandXf = SofraLimbs::HandTransform(bRight, Show, Forward, SofraLimbs::HandUp(bRight, Forward, Hand.Roll), 18.f);
+			FVector HandUpVec = SofraLimbs::HandUp(bRight, Forward, Hand.Roll);
+			if (PoseOrientAlpha > 0.001f)
+			{
+				Forward = FMath::Lerp(Forward, PoseForward, PoseOrientAlpha).GetSafeNormal();
+				HandUpVec = FMath::Lerp(HandUpVec, PoseUp, PoseOrientAlpha);
+				HandUpVec = (HandUpVec - Forward * FVector::DotProduct(HandUpVec, Forward)).GetSafeNormal();
+			}
+			const float HandLen = (bElder && ElderRaisedAlpha > 0.01f) ? FMath::Lerp(18.f, 20.5f, ElderRaisedAlpha) : 18.f;
+			const FTransform HandXf = SofraLimbs::HandTransform(bRight, Show, Forward, HandUpVec, HandLen);
 			HandComps[Index]->SetRelativeTransform(HandXf);
+			if (bElder)
+			{
+				const float WantGlow = FMath::Lerp(0.05f, 0.16f, ElderRaisedAlpha);
+				if (FMath::Abs(WantGlow - LastElderHandGlow[Index]) > 0.004f)
+				{
+					LastElderHandGlow[Index] = WantGlow;
+					if (UMaterialInstanceDynamic* HandMat = Cast<UMaterialInstanceDynamic>(HandComps[Index]->GetMaterial(0)))
+					{
+						HandMat->SetScalarParameterValue(TEXT("Emissive"), WantGlow);
+					}
+				}
+			}
 			// Lokma ve kasik bu cerceveye baglidir: avuc ortasi, parmak yonu (yuvarlanma yok, kasik duz kalir).
 			const FRotator GripRot = Forward.Rotation();
 			GripComps[Index]->SetRelativeLocationAndRotation(Show, FRotator(FMath::Clamp(GripRot.Pitch * 0.45f, -25.f, 25.f), GripRot.Yaw, 0.f));
@@ -989,6 +1251,7 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 void ASofraGuest::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickGestureTimers(DeltaSeconds);
 	TickBodyAnimation(DeltaSeconds);
 	TickHands(DeltaSeconds);
 
@@ -1012,7 +1275,7 @@ void ASofraGuest::Tick(float DeltaSeconds)
 	{
 		NodLeft -= DeltaSeconds;
 	}
-	if (bFrozen && !bStaring)
+	if (bFrozen && !bStaring && !bFrozenStatue)
 	{
 		return;
 	}
@@ -1026,6 +1289,21 @@ void ASofraGuest::Tick(float DeltaSeconds)
 	{
 		Target = Camera->GetCameraLocation();
 		Speed = StareSpeed;
+	}
+	else if (bFrozenStatue)
+	{
+		// Heykel donusu: bas one egik ve tamamen hareketsiz (yaka ustunde dogal aci).
+		Target = PivotLocation + GetActorForwardVector() * 44.f + FVector(0.f, 0.f, -76.f);
+		Speed = 12.f;
+	}
+	else if (ActiveGesture == ESofraGesture::Bow && GestureAlpha > 0.01f)
+	{
+		// Dua bas egmesi: normal egik durustan ve heykel donusundan belirgin sekilde daha derin.
+		const FVector DeepTarget = bElder
+			? (PivotLocation + GetActorForwardVector() * 20.f + FVector(0.f, 0.f, -106.f))
+			: (PivotLocation + GetActorForwardVector() * 32.f + FVector(0.f, 0.f, -96.f));
+		Target = FMath::Lerp(Target, DeepTarget, GestureAlpha);
+		Speed = 14.f;
 	}
 	else if (NodLeft > 0.f && Camera)
 	{
@@ -1059,9 +1337,14 @@ void ASofraGuest::Tick(float DeltaSeconds)
 		Target = PivotLocation + GetActorForwardVector() * 100.f + FVector(0.f, 0.f, -30.f - 55.f * Dip);
 		Speed = 4.f;
 	}
+	else if (ActiveGesture == ESofraGesture::BothOnTable && GestureAlpha > 0.01f)
+	{
+		Target.Z -= 24.f * GestureAlpha;
+		Speed = FMath::Max(Speed, 10.f);
+	}
 
 	FRotator Desired = (Target - PivotLocation).Rotation();
-	if (GlanceLeft > 0.f && !bStaring && !bBowing) { ApplyGlanceToHead(Desired, Speed); }
+	if (GlanceLeft > 0.f && !bStaring && !bBowing && !bFrozen) { ApplyGlanceToHead(Desired, Speed); }
 	const FRotator NewRotation = FMath::RInterpTo(HeadPivot->GetComponentRotation(), Desired, DeltaSeconds, Speed);
 	HeadPivot->SetWorldRotation(NewRotation);
 }
@@ -1187,6 +1470,10 @@ void ASofraGuest::PlayNudge()
 
 void ASofraGuest::PlayGlance(bool bRightSide)
 {
+	if (bFrozen)
+	{
+		return;
+	}
 	GlanceLeft = 0.5f;
 	GlanceSide = bRightSide ? 1.f : -1.f;
 }
@@ -1232,11 +1519,37 @@ void ASofraGuest::TickBodyAnimation(float DeltaSeconds)
 
 	SofraPerf::TickShadowCache(this, SkeletalBody);
 	const float Rate = bFrozen ? 0.f : 1.f;
+	float GestureSpineLean = 0.f;
+	if (bFrozenStatue)
+	{
+		GestureSpineLean = 6.f;
+	}
+	else if (ActiveGesture == ESofraGesture::Bow && GestureAlpha > 0.001f)
+	{
+		GestureSpineLean = (bElder ? 26.f : 20.f) * GestureAlpha;
+	}
+	else if (ActiveGesture == ESofraGesture::BothOnTable && GestureAlpha > 0.001f)
+	{
+		GestureSpineLean = (bElder ? 16.f : 13.f) * GestureAlpha;
+	}
+	else if (TapBodyDip > 0.001f)
+	{
+		GestureSpineLean = 6.f * TapBodyDip;
+	}
+	const float WantBowAlpha = (bBowing || bDeepBow || bFrozenStatue) ? 1.f : ((ActiveGesture == ESofraGesture::Bow) ? GestureAlpha : 0.f);
 	if (USofraBodyAnimInstance* AnimInst = Cast<USofraBodyAnimInstance>(SkeletalBody->GetAnimInstance()))
 	{
-		AnimInst->SetBlendState((bBowing || bDeepBow) ? 1.f : 0.f, Rate, Rate);
-		AnimInst->SetSpineYaw(GlanceSide * 20.f * GlanceAlpha, 16.f);
-		AnimInst->SetSpineLean(ReachLeanForward, ReachLeanSide, 4.f);
+		AnimInst->SetBlendState(WantBowAlpha, Rate, Rate);
+		// Jest egilmesi (Gemini) hizli izlenir; uzak hedefe uzanma egilmesi (Enes) yavas. Ikisinden buyugu.
+		if (GestureSpineLean > ReachLeanForward)
+		{
+			AnimInst->SetSpineLean(GestureSpineLean, 0.f, 14.f);
+		}
+		else
+		{
+			AnimInst->SetSpineLean(ReachLeanForward, ReachLeanSide, 4.f);
+		}
+		AnimInst->SetSpineYaw(bFrozen ? 0.f : (GlanceSide * 20.f * GlanceAlpha), 16.f);
 	}
 
 	const FTransform SkelRel = SkeletalBody->GetRelativeTransform();
@@ -1370,4 +1683,184 @@ void ASofraGuest::SetBreakerDarken(bool bInDarken)
 	DarkenComp(HandLeft, DarkFactor);
 	DarkenComp(HandRight, DarkFactor);
 	for (UStaticMeshComponent* Part : SleeveParts) { DarkenComp(Part, DarkFactor); }
+}
+
+void ASofraGuest::SetFrozen(bool bInFrozen)
+{
+	bFrozen = bInFrozen;
+	if (bInFrozen)
+	{
+		GlanceLeft = 0.f;
+		// Yemek yerken yakalanan misafir mevcut davranisi korur (kasik havada donar);
+		// yemiyorsa heykel pozu (bas egik, eller masada duz ve hareketsiz).
+		bFrozenStatue = !bEating;
+		FrozenSettleTime = 0.f;
+		if (bFrozenStatue)
+		{
+			ActiveGesture = ESofraGesture::None;
+			GestureElapsed = 0.f;
+			GestureHold = 0.f;
+			GestureAlpha = 0.f;
+			bSilenceHand = false;
+			SilenceAlpha = 0.f;
+			TableTap[0].bActive = false;
+			TableTap[1].bActive = false;
+			TapBodyDip = 0.f;
+		}
+	}
+	else
+	{
+		bFrozenStatue = false;
+		FrozenSettleTime = 0.f;
+	}
+}
+
+void ASofraGuest::PlayGesture(ESofraGesture G, float HoldSeconds)
+{
+	if (G == ESofraGesture::None)
+	{
+		ActiveGesture = ESofraGesture::None;
+		GestureElapsed = 0.f;
+		GestureHold = 0.f;
+		GestureAlpha = 0.f;
+		return;
+	}
+	if (bFrozen)
+	{
+		return;
+	}
+	ActiveGesture = G;
+	GestureHold = FMath::Max(HoldSeconds, 0.f);
+	GestureElapsed = 0.f;
+	TableTap[0].bActive = false;
+	TableTap[1].bActive = false;
+}
+
+void ASofraGuest::PlayTableTap(bool bLeftHand, bool bStrong)
+{
+	if (bFrozen)
+	{
+		return;
+	}
+	const int32 Idx = bLeftHand ? 0 : 1;
+	TableTap[Idx].bActive = true;
+	TableTap[Idx].bStrong = bStrong;
+	TableTap[Idx].bHitTriggered = false;
+	TableTap[Idx].Elapsed = 0.f;
+	TableTap[Idx].Duration = bStrong ? StrongTapDuration : WeakTapDuration;
+}
+
+void ASofraGuest::SetSilenceHand(bool bRaised)
+{
+	bSilenceHand = bRaised;
+	if (bRaised)
+	{
+		TableTap[1].bActive = false;
+	}
+}
+
+void ASofraGuest::TriggerTapCandleFlicker()
+{
+	if (!GetWorld())
+	{
+		return;
+	}
+	// Guclu masa vurusunda en yakin yanik masa mumunun alevini kisa sure titret (mevcut SetDim).
+	const FVector HandWorld = GetActorTransform().TransformPosition(FVector(55.f, 18.f, 76.f));
+	ASofraCandle* Nearest = nullptr;
+	float BestDistSq = FMath::Square(190.f);
+	for (TActorIterator<ASofraCandle> It(GetWorld()); It; ++It)
+	{
+		ASofraCandle* Candle = *It;
+		if (!Candle || Candle->bLifeCandle || !Candle->IsLit()) { continue; }
+		const float DistSq = FVector::DistSquared2D(Candle->GetActorLocation(), HandWorld);
+		if (DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			Nearest = Candle;
+		}
+	}
+	if (Nearest)
+	{
+		if (ASofraCandle* Prev = TapFlickerCandle.Get(); Prev && Prev != Nearest)
+		{
+			Prev->SetDim(1.f);
+		}
+		Nearest->SetDim(0.62f);
+		TapFlickerCandle = Nearest;
+		TapFlickerLeft = 0.24f;
+	}
+}
+
+void ASofraGuest::TickGestureTimers(float DeltaSeconds)
+{
+	if (bFrozenStatue)
+	{
+		FrozenSettleTime += DeltaSeconds;
+	}
+
+	if (ActiveGesture != ESofraGesture::None)
+	{
+		GestureElapsed += DeltaSeconds;
+		const float HoldEnd = GestureInSeconds + GestureHold;
+		const float Total = HoldEnd + GestureOutSeconds;
+		if (GestureElapsed < GestureInSeconds)
+		{
+			GestureAlpha = FMath::SmoothStep(0.f, 1.f, GestureElapsed / GestureInSeconds);
+		}
+		else if (GestureElapsed < HoldEnd)
+		{
+			GestureAlpha = 1.f;
+		}
+		else if (GestureElapsed < Total)
+		{
+			GestureAlpha = 1.f - FMath::SmoothStep(0.f, 1.f, (GestureElapsed - HoldEnd) / GestureOutSeconds);
+		}
+		else
+		{
+			ActiveGesture = ESofraGesture::None;
+			GestureAlpha = 0.f;
+			GestureElapsed = 0.f;
+		}
+	}
+	else
+	{
+		GestureAlpha = 0.f;
+	}
+
+	const float SilenceRate = bSilenceHand ? (1.f / GestureInSeconds) : (1.f / GestureOutSeconds);
+	SilenceAlpha = FMath::FInterpConstantTo(SilenceAlpha, bSilenceHand ? 1.f : 0.f, DeltaSeconds, SilenceRate);
+
+	for (int32 Idx = 0; Idx < 2; ++Idx)
+	{
+		FTableTapState& Tap = TableTap[Idx];
+		if (!Tap.bActive) { continue; }
+		Tap.Elapsed += DeltaSeconds;
+		if (Tap.bStrong && !Tap.bHitTriggered && Tap.Elapsed >= 0.19f)
+		{
+			Tap.bHitTriggered = true;
+			TapBodyDip = 1.f;
+			TriggerTapCandleFlicker();
+		}
+		if (Tap.Elapsed >= Tap.Duration)
+		{
+			Tap.bActive = false;
+			Tap.Elapsed = 0.f;
+		}
+	}
+
+	TapBodyDip = FMath::FInterpConstantTo(TapBodyDip, 0.f, DeltaSeconds, 5.5f);
+
+	if (TapFlickerLeft > 0.f)
+	{
+		TapFlickerLeft -= DeltaSeconds;
+		if (TapFlickerLeft <= 0.f)
+		{
+			if (ASofraCandle* Candle = TapFlickerCandle.Get())
+			{
+				Candle->SetDim(1.f);
+			}
+			TapFlickerCandle.Reset();
+		}
+	}
 }

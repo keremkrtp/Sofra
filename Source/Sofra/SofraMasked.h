@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "SofraGuest.h"
 #include "SofraMasked.generated.h"
 
 class UAnimSequence;
@@ -185,6 +186,14 @@ public:
 	void SetTakenOverlay(bool bShow, const FVector& CameraLoc, const FRotator& CameraRot, float HandsAlpha, float MaskAlpha);
 	void EndTakenOverlay();
 
+	/** Dua ritueli: Maskeli yaslinin sandalyesinin arkasinda karanliktan belirir/kaybolur (0.6 sn). Elder bos ise sahnedeki yasli bulunur. */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void SetBehindElder(bool bShow, const AActor* Elder = nullptr);
+
+	/** Dua ritueli jesti: uzun kollari yaslinin ustunde acilir (~0.25 sn poz, HoldSeconds tutus, ~0.30 sn donus). */
+	UFUNCTION(BlueprintCallable, Category = "Sofra")
+	void PlayGesture(ESofraGesture G, float HoldSeconds);
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -342,4 +351,46 @@ private:
 	FTransform SavedAboveHandR = FTransform::Identity;
 	FTransform SavedAboveSleeveL = FTransform::Identity;
 	FTransform SavedAboveSleeveR = FTransform::Identity;
+
+	// Yasli arkasinda belirme ve Dua jestleri (uzun sol/sag kol + golgesiz dolgu isigi).
+	void TickBehindElder(float DeltaSeconds);
+	void HideBehindGestureLimbs();
+	void CancelBehindElderImmediate();
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> BehindLight;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GestureHandL;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GestureHandR;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GestureArmL;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GestureArmR;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GestureForearmL;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GestureForearmR;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GestureElbowL;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> GestureElbowR;
+
+	bool bBehindElderActive = false;
+	bool bBehindElderTarget = false;
+	float BehindFadeAlpha = 0.f;
+	FVector BehindElderAnchor = FVector(228.f, 0.f, 0.f);
+	float BehindElderYaw = 180.f;
+
+	ESofraGesture BehindGesture = ESofraGesture::None;
+	float BehindGestureElapsed = 0.f;
+	float BehindGestureHold = 0.f;
+	float BehindGestureAlpha = 0.f;
+	float BehindMaskBowPitch = 0.f;
+	float BehindHideArmL = 0.f;
+	float BehindHideArmR = 0.f;
+
+	bool bSavedBehindMaskMat = false;
+	FLinearColor SavedBehindMaskTint = FLinearColor(0.76f, 0.75f, 0.72f);
+	float SavedBehindMaskEmissive = 0.045f;
 };

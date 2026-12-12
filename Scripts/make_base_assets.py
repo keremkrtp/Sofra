@@ -88,7 +88,8 @@ def import_extra_audio():
     # Koda henuz baglanmamis gercek sesler: Content/Sofra/Audio -> /Game/Sofra/Audio.
     real = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()) + "Sofra/Audio/"
     dest = "/Game/Sofra/Audio"
-    names = ["S_Room_Ambience_Loop", "S_Cough", "S_Cutlery_Eat", "S_Glass_Set", "S_Wine_Pour_Floor", "S_Door_Open", "S_Burn", "S_Music_Final"]
+    names = ["S_Room_Ambience_Loop", "S_Cough", "S_Cutlery_Eat", "S_Glass_Set", "S_Wine_Pour_Floor", "S_Door_Open", "S_Burn", "S_Music_Final",
+             "S_Guest_Bite_1", "S_Guest_Bite_2", "S_Guest_Bite_3", "S_Guest_Spoon_1", "S_Guest_Spoon_2", "S_Guest_Spoon_3"]
     tasks = []
     for name in names:
         wav = real + name + ".wav"
