@@ -591,11 +591,20 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 	const AActor* Grab = GrabTarget.Get();
 	if (Grab)
 	{
-		HandTarget = Grab->GetActorLocation() + FVector(0.f, 0.f, 112.f) - Grab->GetActorForwardVector() * 8.f
-			+ (GetActorLocation() - Grab->GetActorLocation()).GetSafeNormal2D() * 6.f;
+		if (bIntroControl)
+		{
+			// Acilis sahnesi: el misafirin kendi eksenindeki sag omzuna kilitlenir (yigilinca da omzu izler).
+			HandTarget = Grab->GetActorTransform().TransformPosition(FVector(6.f, 15.f, 102.f));
+		}
+		else
+		{
+			HandTarget = Grab->GetActorLocation() + FVector(0.f, 0.f, 112.f) - Grab->GetActorForwardVector() * 8.f
+				+ (GetActorLocation() - Grab->GetActorLocation()).GetSafeNormal2D() * 6.f;
+		}
 	}
 	const bool bWant = State == EState::Walking && ((!bSuppressReachHand && bAtReach && PauseLeft > 1.3f && PauseElapsed > 1.f) || Grab);
-	ReachAlpha = FMath::FInterpConstantTo(ReachAlpha, bWant ? 1.f : 0.f, DeltaSeconds, Grab ? 1.8f : (bWant ? 0.8f : 1.1f));
+	const float GrabRate = (bIntroControl && Grab) ? 2.6f : (Grab ? 1.8f : (bWant ? 0.8f : 1.1f));
+	ReachAlpha = FMath::FInterpConstantTo(ReachAlpha, bWant ? 1.f : 0.f, DeltaSeconds, GrabRate);
 	const bool bShow = ReachAlpha > 0.01f && State == EState::Walking;
 	Hand->SetVisibility(bShow, true);
 	Arm->SetVisibility(bShow);
@@ -605,7 +614,12 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 	{
 		return;
 	}
-	const FVector Shoulder = GetActorLocation() + FVector(0.f, 0.f, 152.f);
+	FVector Shoulder = GetActorLocation() + FVector(0.f, 0.f, 152.f);
+	if (bIntroControl)
+	{
+		Shoulder = GetActorLocation() + FVector(0.f, 0.f, 144.f) + GetActorRightVector() * 14.f
+			+ GetActorForwardVector() * (BodyLeanForward > 10.f ? 10.f : 0.f);
+	}
 	const FVector Rest = Shoulder + FVector(0.f, 0.f, -35.f);
 	const FVector At = FMath::Lerp(Rest, HandTarget, FMath::SmoothStep(0.f, 1.f, ReachAlpha));
 	FVector Flat = At - Shoulder;
@@ -616,8 +630,10 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 		// Uzun, kemikli el: avuc asagi, parmaklar masaya dogru hafif egik; yavasca titrer.
 		const float Time = GetWorld()->GetTimeSeconds();
 		const FVector Shake(0.f, 0.f, 0.25f * FMath::Sin(Time * 9.f) * ReachAlpha);
-		const FVector Forward = (Flat.GetSafeNormal() + FVector(0.f, 0.f, -0.45f)).GetSafeNormal();
-		const FTransform HandXf = SofraLimbs::HandTransform(true, At + Shake, Forward, SofraLimbs::HandUp(true, Forward, 8.f), 22.f);
+		const FVector Forward = (Flat.GetSafeNormal() + FVector(0.f, 0.f, bIntroControl ? -0.52f : -0.45f)).GetSafeNormal();
+		const float HandRoll = bIntroControl ? 18.f : 8.f;
+		const float HandScale = bIntroControl ? 24.f : 22.f;
+		const FTransform HandXf = SofraLimbs::HandTransform(true, At + Shake, Forward, SofraLimbs::HandUp(true, Forward, HandRoll), HandScale);
 		Hand->SetWorldTransform(HandXf);
 		ArmEnd = SofraLimbs::Wrist(true, HandXf) + Forward * 1.5f;
 	}
@@ -1141,6 +1157,15 @@ bool ASofraMasked::ConsumeFootPlant()
 void ASofraMasked::SetIntroPose(const FVector& Feet, float Yaw, bool bMoving, float LeanFwd, float LeanSide)
 {
 	EnsurePath();
+	if (!bIntroControl && Hand)
+	{
+		// Acilis sahnesinde omuz tutusu koyu kaftanda okunsun diye yalniz bu sahnede soluk eldiven tonu verilir.
+		if (UMaterialInstanceDynamic* HandMat = Cast<UMaterialInstanceDynamic>(Hand->GetMaterial(0)))
+		{
+			HandMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.92f, 0.86f, 0.76f));
+			HandMat->SetScalarParameterValue(TEXT("Emissive"), 0.10f);
+		}
+	}
 	bIntroControl = true;
 	bIntroMoving = bMoving;
 	State = EState::Walking;
@@ -1161,6 +1186,14 @@ void ASofraMasked::EndIntroPose()
 	if (!bIntroControl)
 	{
 		return;
+	}
+	if (Hand)
+	{
+		if (UMaterialInstanceDynamic* HandMat = Cast<UMaterialInstanceDynamic>(Hand->GetMaterial(0)))
+		{
+			HandMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.05f, 0.05f, 0.06f));
+			HandMat->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+		}
 	}
 	bIntroControl = false;
 	bIntroMoving = false;

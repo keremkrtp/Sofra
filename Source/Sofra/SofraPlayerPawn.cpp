@@ -1571,7 +1571,7 @@ void ASofraPlayerPawn::SetIntroCamera(const FVector& WorldPos, const FRotator& B
 	}
 	IntroCamPos = WorldPos;
 	IntroCamBaseRot = BaseRot;
-	IntroCamFov = FMath::Clamp(FovDeg, 55.f, 95.f);
+	IntroCamFov = FMath::Clamp(FovDeg, 40.f, 95.f);
 	IntroHandsAlpha = FMath::Clamp(HandsAlpha, 0.f, 1.f);
 	IntroOffsetDecay = FMath::Max(OffsetDecay, 0.f);
 	SetIntroHandsHidden(IntroHandsAlpha <= 0.01f);

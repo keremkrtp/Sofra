@@ -7230,8 +7230,11 @@ void ASofraDirector::StartIntroScene()
 	bIntroScene = true;
 	bIntro = true;
 	bIntroSkipping = false;
+	bIntroReached = false;
+	bIntroLifted = false;
 	bIntroGrabbed = false;
 	bIntroFlinched = false;
+	bIntroSnuffed = false;
 	bIntroPulled = false;
 	bIntroTakenLogged = false;
 	bIntroRelit = false;
@@ -7253,13 +7256,15 @@ void ASofraDirector::StartIntroScene()
 	DreadTarget = 0.f;
 	if (MusicComponent) { MusicComponent->SetVolumeMultiplier(0.35f); }
 
-	// Yedi gercek misafir sahne boyunca basini egik tutar, hic kaldirmaz.
+	// Yedi gercek misafir sahne boyunca basini egik tutar, hic kaldirmaz ve tepki vermez.
 	for (ASofraGuest* Guest : Guests)
 	{
 		if (Guest)
 		{
 			Guest->SetStaring(false);
 			Guest->SetEating(false);
+			Guest->SetDeepBow(false);
+			Guest->SetShowHandBread(false);
 			Guest->SetBowing(true);
 			Guest->SetWatchTarget(nullptr);
 			Guest->SetFrozen(false);
@@ -7309,7 +7314,7 @@ void ASofraDirector::StartIntroScene()
 	}
 	IntroSeatCandle = NearestCandle;
 
-	// Gecici sekizinci misafir oyuncunun sandalyesinde: odada basi kalkik tek kisi.
+	// Gecici sekizinci misafir oyuncunun sandalyesinde: maskesiz ve odada basi kalkik tek kisi.
 	if (UWorld* World = GetWorld())
 	{
 		const FTransform GuestXf(FRotator(0.f, Seat.Rotator().Yaw, 0.f), SeatFloor);
@@ -7317,11 +7322,14 @@ void ASofraDirector::StartIntroScene()
 		{
 			Temp->bElder = false;
 			Temp->FinishSpawning(GuestXf);
+			if (Temp->Mask) { Temp->Mask->SetVisibility(false); }
 			Temp->SetBowing(false);
+			Temp->SetDeepBow(false);
 			Temp->SetEating(false);
 			Temp->SetStaring(false);
 			Temp->SetFrozen(false);
-			Temp->SetEatStyle(ESofraEatStyle::None);
+			Temp->SetShowHandBread(false);
+			Temp->SetEatStyle(ESofraEatStyle::Bread);
 			Temp->SetHandPose(false, ESofraHandPose::Table, 12.f);
 			Temp->SetHandPose(true, ESofraHandPose::Table, 12.f);
 			IntroTempGuest = Temp;
@@ -7331,16 +7339,16 @@ void ASofraDirector::StartIntroScene()
 	// Maskeli oyuncunun sandalyesinin hemen arkasinda hazir bekler.
 	if (Masked)
 	{
-		Masked->SetIntroPose(FVector(-278.f, 26.f, 0.f), -16.f, false, 0.f, 0.f);
+		Masked->SetIntroPose(FVector(-276.f, 26.f, 0.f), -16.f, false, 0.f, 0.f);
 	}
 
-	// Kamera kapidan iceri girmis, ayakta goz hizasinda masa boyunca bakar.
+	// Kamera kapidan iceri girmis, masa boyunca yavasca yaklasacak konumda baslar.
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
 		Pawn->SetActorHiddenInGame(false);
-		const FVector StartCam(335.f, 85.f, 166.f);
-		const FVector StartLook(-228.f, 0.f, 126.f);
-		Pawn->SetIntroCamera(StartCam, (StartLook - StartCam).Rotation(), 74.f, 0.f, 0.f);
+		const FVector StartCam(285.f, 78.f, 162.f);
+		const FVector StartLook(-228.f, 0.f, 124.f);
+		Pawn->SetIntroCamera(StartCam, (StartLook - StartCam).Rotation(), 64.f, 0.f, 0.f);
 		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 		{
 			PC->SetViewTarget(Pawn);
@@ -7378,25 +7386,37 @@ void ASofraDirector::TickIntroScene(float DeltaSeconds)
 	ASofraCandle* SeatCandle = IntroSeatCandle.Get();
 	AActor* Chair = IntroChair.Get();
 
-	const FVector DoorCamPos(335.f, 85.f, 166.f);
-	const FVector ChairLookTarget(-228.f, 0.f, 126.f);
-	FVector CamPos = DoorCamPos;
-	FVector CamLook = ChairLookTarget;
-	float CamFov = 74.f;
+	const FVector CamStart(285.f, 78.f, 162.f);
+	const FVector CamClose(45.f, 42.f, 142.f);
+	const FVector CamMid(255.f, 192.f, 152.f);
+	const FVector CamReveal(145.f, 58.f, 156.f);
+	const FVector StartLook(-228.f, 0.f, 124.f);
+	const FVector CloseLook(-232.f, 6.f, 118.f);
+	const FVector ChairFocus(-228.f, 0.f, 98.f);
+
+	FVector CamPos = CamStart;
+	FVector CamLook = StartLook;
+	float CamFov = 64.f;
 	float HandsAlpha = 0.f;
 	float OffsetDecay = 0.f;
 	bool bDirectSitRot = false;
 	FRotator DirectSitRot = FRotator(-8.f, Seat.Rotator().Yaw, 0.f);
 
-	// 0.0 - 3.3 sn: gecici misafir basi kalkik etrafa bakar; Maskeli omzunun ustunden egilir ve elini koyar.
+	// 0.0 - 3.30 sn: kamera yavasca yaklasir; kurban basi kalkik saga sola bakar ve ekmegine uzanir,
+	// Maskeli omzunun ustunden egilip soluk eldivenli elini indirir, kurban irkilip basini duser, mum soner.
 	if (T < 3.30f)
 	{
-		// Oyuncu koltugundaki 3 can mumu koltugu ve egilen Maskeli'yi kendi isiklariyla temiz aydinlatsin.
+		const float PushA = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(T / 2.85f, 0.f, 1.f));
+		CamPos = FMath::Lerp(CamStart, CamClose, PushA);
+		CamLook = FMath::Lerp(StartLook, CloseLook, PushA);
+		CamFov = FMath::Lerp(64.f, 46.f, PushA);
+
+		// Kurbanin yanindaki can mumlari omuzu, ekmegi ve Maskeli'nin elini sicak isikla okunur kilsin.
 		for (ASofraCandle* Candle : Candles)
 		{
 			if (Candle && Candle->bLifeCandle && Candle != SeatCandle)
 			{
-				Candle->SetDim(1.30f);
+				Candle->SetDim(1.25f);
 			}
 		}
 
@@ -7404,28 +7424,44 @@ void ASofraDirector::TickIntroScene(float DeltaSeconds)
 		{
 			if (AActor* Mark = GetEyeMark())
 			{
-				FVector GazeAt(-135.f, 125.f, 138.f);
-				if (T < 1.15f) { GazeAt = FVector(-135.f, 125.f, 138.f); }
-				else if (T < 1.95f) { GazeAt = FVector(-135.f, -125.f, 138.f); }
-				else if (T < 2.50f) { GazeAt = FVector(-80.f, 18.f, 150.f); }
-				else { GazeAt = FVector(-245.f, 45.f, 154.f); }
+				FVector GazeAt(-155.f, -165.f, 142.f);
+				if (T < 0.70f) { GazeAt = FVector(-155.f, -165.f, 142.f); }
+				else if (T < 1.55f) { GazeAt = FVector(-155.f, 165.f, 142.f); }
+				else if (T < 2.05f) { GazeAt = FVector(-115.f, -110.f, 144.f); }
+				else { GazeAt = FVector(-252.f, 42.f, 164.f); }
 				Mark->SetActorLocation(GazeAt);
-				Temp->SetWatchTarget(Mark, 7.f, 0.f);
+				Temp->SetWatchTarget(Mark, 12.f, 0.f);
+			}
+			// Kural ihlali ("neden"): herkesin elleri asagida iken kurban ekmegine uzanip bir parca kaldirir.
+			if (T >= 0.65f && !bIntroReached)
+			{
+				bIntroReached = true;
+				Temp->SetHandWorld(true, FVector(-152.f, -2.f, 86.f), 11.f);
+			}
+			if (T >= 1.15f && !bIntroLifted)
+			{
+				bIntroLifted = true;
+				Temp->SetShowHandBread(true);
+				Temp->SetHandWorld(true, FVector(-166.f, 3.f, 102.f), 9.f);
 			}
 		}
 
-		// 1.45 sn: Maskeli gercek govdesiyle (SetBodyLean) misafirin omzunun ustune egilir.
-		const bool bLean = T >= 1.45f;
+		// 1.45 sn: Maskeli gercek govdesiyle (SetBodyLean) yumusakca kurbanin sag omzunun ustune egilir.
+		const float LeanA = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 1.45f) / 0.65f, 0.f, 1.f));
 		if (Masked)
 		{
-			const FVector MSpot = bLean ? FVector(-274.f, 25.f, 0.f) : FVector(-278.f, 26.f, 0.f);
-			Masked->SetIntroPose(MSpot, bLean ? -20.f : -16.f, false, bLean ? 36.f : 0.f, bLean ? -18.f : 0.f);
+			const FVector MSpot = FMath::Lerp(FVector(-276.f, 26.f, 0.f), FVector(-266.f, 24.f, 0.f), LeanA);
+			const float MYaw = FMath::Lerp(-16.f, -18.f, LeanA);
+			Masked->SetIntroPose(MSpot, MYaw, false, 38.f * LeanA, -18.f * LeanA);
 		}
-		if (SeatCandle)
+
+		// Kurbanin mumu yakalama yaklastikca sertce cirpinir, el omuza indiginde soner.
+		if (SeatCandle && !bIntroSnuffed)
 		{
-			if (T >= 1.50f)
+			if (T >= 2.15f)
 			{
-				const float Pulse = 0.20f + 0.45f * FMath::Abs(FMath::Sin(T * 19.f) * FMath::Cos(T * 11.3f));
+				const float GutterFrac = FMath::Clamp((T - 2.15f) / 0.75f, 0.f, 1.f);
+				const float Pulse = (0.08f + 0.58f * FMath::Abs(FMath::Sin(T * 26.f) * FMath::Cos(T * 13.7f))) * (1.f - 0.65f * GutterFrac);
 				SeatCandle->SetDim(Pulse);
 			}
 			else
@@ -7434,35 +7470,68 @@ void ASofraDirector::TickIntroScene(float DeltaSeconds)
 			}
 		}
 
-		// 2.35 sn: Maskeli elini misafirin omzuna uzatir.
-		if (T >= 2.35f && !bIntroGrabbed && Masked && Temp)
+		// 2.30 sn: Maskeli soluk eldivenli elini kurbanin omzuna uzatir.
+		if (T >= 2.30f && !bIntroGrabbed && Masked && Temp)
 		{
 			bIntroGrabbed = true;
 			Masked->GrabShoulder(Temp);
 		}
 
-		// 2.85 sn: el omza iner, misafir irkilip donar.
-		if (T >= 2.85f && !bIntroFlinched && Temp)
+		// 2.88 sn: el omuza iner; kurban irkilip one yigilir, ekmegi birakir, basi sertce asagi duser.
+		if (T >= 2.88f && !bIntroFlinched && Temp)
 		{
 			bIntroFlinched = true;
-			Temp->SetWatchTarget(Masked, 24.f, 152.f);
-			Temp->SetHandPose(false, ESofraHandPose::Lap, 10.f);
-			Temp->SetHandPose(true, ESofraHandPose::Lap, 10.f);
+			Temp->SetShowHandBread(false);
+			Temp->SetHandPose(false, ESofraHandPose::Lap, 24.f);
+			Temp->SetHandPose(true, ESofraHandPose::Lap, 24.f);
+			if (AActor* Mark = GetEyeMark())
+			{
+				Mark->SetActorLocation(FVector(-196.f, 0.f, 40.f));
+				Temp->SetWatchTarget(Mark, 28.f, 0.f);
+			}
 			if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.55f, 0.82f); }
 		}
-		if (T >= 3.08f && Temp)
+		if (T >= 2.90f && !bIntroSnuffed)
 		{
-			Temp->SetFrozen(true);
+			bIntroSnuffed = true;
+			if (SeatCandle)
+			{
+				SeatCandle->Extinguish();
+				if (SnuffSound) { UGameplayStatics::PlaySound2D(this, SnuffSound, 0.65f, 0.9f); }
+			}
+		}
+		if (bIntroFlinched && Temp)
+		{
+			const float JoltT = T - 2.88f;
+			const float Spike = FMath::Sin(PI * FMath::Clamp(JoltT / 0.16f, 0.f, 1.f));
+			const float Slump = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(JoltT / 0.24f, 0.f, 1.f));
+			const FVector JoltPos = SeatFloor + FVector(-5.f * Slump - 4.f * Spike, -2.f * Slump, -5.f * Slump - 3.f * Spike);
+			const FRotator JoltRot(-14.f * Slump - 8.f * Spike, Seat.Rotator().Yaw - 6.f * Slump, -7.f * Slump);
+			Temp->SetActorLocationAndRotation(JoltPos, JoltRot);
+			if (T >= 3.12f)
+			{
+				Temp->SetWatchTarget(nullptr);
+				Temp->SetDeepBow(true);
+				Temp->SetBowing(true);
+			}
 		}
 	}
-	// 3.30 - 5.85 sn: sandalye geri cekilir, mum soner, misafir Maskeli ile kameranin hemen yanindan kapiya goturulur.
-	else if (T < 5.85f)
+	// 3.30 - 5.95 sn: sandalye geri kayar; Maskeli yigik kurbani +Y koridorundan kameranin onunde yavasca gecirerek goturur.
+	else if (T < 5.95f)
 	{
 		if (!bIntroPulled)
 		{
 			bIntroPulled = true;
-			if (SeatCandle)
+			if (Temp)
 			{
+				Temp->SetWatchTarget(nullptr);
+				Temp->SetDeepBow(true);
+				Temp->SetBowing(true);
+				Temp->SetFrozen(true);
+			}
+			if (!bIntroSnuffed && SeatCandle)
+			{
+				bIntroSnuffed = true;
 				SeatCandle->Extinguish();
 				if (SnuffSound) { UGameplayStatics::PlaySound2D(this, SnuffSound, 0.65f, 0.9f); }
 			}
@@ -7471,22 +7540,23 @@ void ASofraDirector::TickIntroScene(float DeltaSeconds)
 		// Sandalye geriye kayar.
 		if (Chair)
 		{
-			const float ChairAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 3.30f) / 0.75f, 0.f, 1.f));
+			const float ChairAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 3.30f) / 0.70f, 0.f, 1.f));
 			const FVector PulledLoc = IntroChairHome.GetLocation() + FVector(-90.f, 0.f, 0.f);
 			Chair->SetActorLocationAndRotation(FMath::Lerp(IntroChairHome.GetLocation(), PulledLoc, ChairAlpha), IntroChairHome.Rotator());
 		}
 
-		// Maskeli + gecici misafir +Y koridorundan kameranin (335,85) hemen solundan gecerek kapiya gider.
+		// Maskeli + yigik kurban +Y koridorundan kameraya dogru yaklasip gecer; gecis ortasinda yavaslar ki net okunsun.
 		static const TArray<FVector> MaskedPath = {
-			FVector(-274.f, 25.f, 0.f),
-			FVector(-265.f, 175.f, 0.f),
-			FVector(-100.f, 196.f, 0.f),
-			FVector(95.f, 175.f, 0.f),
-			FVector(248.f, 128.f, 0.f),
-			FVector(385.f, 145.f, 0.f),
+			FVector(-266.f, 24.f, 0.f),
+			FVector(-240.f, 178.f, 0.f),
+			FVector(-125.f, 205.f, 0.f),
+			FVector(-15.f, 212.f, 0.f),
+			FVector(105.f, 232.f, 0.f),
+			FVector(320.f, 285.f, 0.f),
 			FVector(640.f, 330.f, 0.f)
 		};
-		const float MoveAlpha = FMath::Clamp((T - 3.30f) / 2.55f, 0.f, 1.f);
+		const float DragU = FMath::Clamp((T - 3.30f) / 2.65f, 0.f, 1.f);
+		const float MoveAlpha = FMath::Clamp(DragU + 0.10f * FMath::Sin(2.f * PI * DragU), 0.f, 1.f);
 		const FVector MPos = IntroCatmull(MaskedPath, MoveAlpha);
 		const FVector MNext = IntroCatmull(MaskedPath, FMath::Min(MoveAlpha + 0.02f, 1.f));
 		const FVector MoveDir = (MNext - MPos).GetSafeNormal2D();
@@ -7495,30 +7565,54 @@ void ASofraDirector::TickIntroScene(float DeltaSeconds)
 
 		if (Masked)
 		{
-			Masked->WalkSpeed = 230.f;
+			Masked->WalkSpeed = 145.f;
 			Masked->SetIntroPose(MPos, MoveYaw, true, 12.f, 0.f);
 			if (FootstepSound && Masked->ConsumeFootPlant())
 			{
 				UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, MPos, FRotator::ZeroRotator, 0.85f, 1.f, 0.f, StepAttenuation);
 			}
 		}
+		// Kurban Maskeli'nin on-yaninda, mum isigi tarafinda (-MoveRight), yigik ve basi egik suruklenir.
+		const FVector GPos = MPos + MoveDir * 14.f - MoveRight * 30.f;
 		if (Temp)
 		{
-			// Misafir Maskeli'nin hemen arkasinda/yaninda suruklenir: gecerken hem pelerin hem misafir kadrajda okunur.
-			const FVector GPos = MPos - MoveDir * 36.f + MoveRight * 28.f;
-			Temp->SetActorLocationAndRotation(GPos, FRotator(0.f, MoveYaw, 0.f));
+			Temp->SetActorLocationAndRotation(GPos, FRotator(-14.f, MoveYaw - 32.f, -8.f));
 		}
 
-		// Pelerin kameraya yaklasirken kenar karartmasi ve kameranin hafif sola donusu.
-		const float DistToCam = FVector::Dist2D(MPos, DoorCamPos);
-		DreadTarget = FMath::Clamp(1.f - (DistToCam - 45.f) / 230.f, 0.f, 0.65f);
-		const float TrackBlend = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 4.35f) / 0.55f, 0.f, 1.f))
-			* (1.f - FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 5.20f) / 0.60f, 0.f, 1.f)));
-		const FVector PassLook(210.f, 138.f, 142.f);
-		CamLook = FMath::Lerp(ChairLookTarget, PassLook, TrackBlend * 0.68f);
+		// Kamera +Y koridorunun ucuna yumusakca cekilir: misafirler arayi kesmeden ikili tam boy net gorunur.
+		static const TArray<FVector> DragCamPath = {
+			FVector(45.f, 42.f, 142.f),
+			FVector(168.f, 118.f, 152.f),
+			FVector(255.f, 192.f, 152.f)
+		};
+		const float PullA = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 3.30f) / 0.90f, 0.f, 1.f));
+		CamPos = IntroCatmull(DragCamPath, PullA);
+		CamFov = FMath::Lerp(46.f, 64.f, PullA);
+
+		const float DistToCam = FVector::Dist2D(MPos, CamPos);
+		DreadTarget = FMath::Clamp(1.f - (DistToCam - 110.f) / 240.f, 0.f, 0.40f);
+		const float TrackIn = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 3.40f) / 0.45f, 0.f, 1.f));
+		const float TrackOut = 1.f - FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 5.15f) / 0.70f, 0.f, 1.f));
+		const FVector TrackPt = FMath::Lerp(MPos + FVector(0.f, 0.f, 128.f), GPos + FVector(0.f, 0.f, 96.f), 0.52f);
+		const FVector BaseLook = FMath::Lerp(CloseLook, ChairFocus, DragU);
+		CamLook = FMath::Lerp(BaseLook, TrackPt, TrackIn * TrackOut * 0.92f);
+
+		// Gecis bittikten sonra (5.35 sn) diger mumlar kisilir ki kapi kapaninca yeni yanan mum odadaki en parlak olay olsun.
+		if (T >= 5.35f)
+		{
+			const float DimA = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 5.35f) / 0.60f, 0.f, 1.f));
+			const float OtherDim = FMath::Lerp(1.f, 0.18f, DimA);
+			for (ASofraCandle* Candle : Candles)
+			{
+				if (Candle && Candle != SeatCandle)
+				{
+					Candle->SetDim(OtherDim);
+				}
+			}
+		}
 	}
-	// 5.85 - 6.60 sn: kapi kapanir, sessizlik ani, bos sandalye gorunur ve yerine donmeye baslar.
-	else if (T < 6.60f)
+	// 5.95 - 7.15 sn: kapi kapanir, sessizlik; bos sandalye yerine kayar ve ortadaki mum parlakca yeniden yanar.
+	else if (T < 7.15f)
 	{
 		DreadTarget = 0.f;
 		if (!bIntroTakenLogged)
@@ -7529,49 +7623,85 @@ void ASofraDirector::TickIntroScene(float DeltaSeconds)
 			if (DoorSound) { UGameplayStatics::PlaySound2D(this, DoorSound, 0.65f); }
 			UE_LOG(LogSofra, Log, TEXT("Acilis sahnesi: goturuldu"));
 		}
-		if (Chair && T >= 6.20f)
+		for (ASofraCandle* Candle : Candles)
 		{
-			const float ReturnAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 6.20f) / 1.20f, 0.f, 1.f));
+			if (Candle && Candle != SeatCandle)
+			{
+				Candle->SetDim(0.18f);
+			}
+		}
+		if (T >= 6.35f && !bIntroRelit)
+		{
+			bIntroRelit = true;
+			if (SeatCandle)
+			{
+				SeatCandle->Relight();
+				SeatCandle->SetDim(3.60f);
+			}
+		}
+		if (bIntroRelit && SeatCandle)
+		{
+			// Yeniden yanan mum odadaki en parlak olay olsun: bos yer hemen okunsun.
+			const float FlareA = FMath::Clamp((T - 6.35f) / 0.80f, 0.f, 1.f);
+			SeatCandle->SetDim(FMath::Lerp(3.60f, 2.80f, FlareA));
+		}
+		if (Chair && T >= 6.05f)
+		{
+			const float ReturnAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 6.05f) / 0.85f, 0.f, 1.f));
 			const FVector PulledLoc = IntroChairHome.GetLocation() + FVector(-90.f, 0.f, 0.f);
 			Chair->SetActorLocationAndRotation(FMath::Lerp(PulledLoc, IntroChairHome.GetLocation(), ReturnAlpha), IntroChairHome.Rotator());
 		}
-		CamLook = FVector(-228.f, 0.f, 92.f);
+
+		const float RevealA = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 5.95f) / 1.00f, 0.f, 1.f));
+		CamPos = FMath::Lerp(CamMid, CamReveal, RevealA);
+		CamFov = FMath::Lerp(64.f, 50.f, RevealA);
+		CamLook = ChairFocus;
 	}
-	// 6.60 - 9.30 sn: bos sandalyeye masanin ucundan yumusak yuruyus (hafif adim salinimi).
-	else if (T < 9.30f)
+	// 7.15 - 9.55 sn: bos sandalyeye +Y koridorundan yumusak yuruyus (mumlar normale doner).
+	else if (T < 9.55f)
 	{
 		DreadTarget = 0.f;
 		if (!bIntroRelit)
 		{
 			bIntroRelit = true;
 			if (SeatCandle) { SeatCandle->Relight(); }
-			ResetCandleDim();
+		}
+		const float LightRecover = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 7.15f) / 1.40f, 0.f, 1.f));
+		for (ASofraCandle* Candle : Candles)
+		{
+			if (!Candle) { continue; }
+			if (Candle == SeatCandle)
+			{
+				Candle->SetDim(FMath::Lerp(2.80f, 1.0f, LightRecover));
+			}
+			else
+			{
+				Candle->SetDim(FMath::Lerp(0.18f, 1.0f, LightRecover));
+			}
 		}
 		if (Chair)
 		{
-			const float ReturnAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 6.20f) / 1.20f, 0.f, 1.f));
-			const FVector PulledLoc = IntroChairHome.GetLocation() + FVector(-90.f, 0.f, 0.f);
-			Chair->SetActorLocationAndRotation(FMath::Lerp(PulledLoc, IntroChairHome.GetLocation(), ReturnAlpha), IntroChairHome.Rotator());
+			Chair->SetActorTransform(IntroChairHome);
 		}
 
 		static const TArray<FVector> WalkPath = {
-			FVector(335.f, 85.f, 166.f),
-			FVector(205.f, 200.f, 166.f),
-			FVector(-10.f, 218.f, 166.f),
-			FVector(-215.f, 182.f, 164.f),
-			FVector(-272.f, 65.f, 152.f)
+			FVector(145.f, 58.f, 156.f),
+			FVector(148.f, 188.f, 160.f),
+			FVector(-25.f, 212.f, 160.f),
+			FVector(-195.f, 178.f, 154.f),
+			FVector(-268.f, 58.f, 148.f)
 		};
-		const float WalkAlpha = FMath::Clamp((T - 6.60f) / 2.70f, 0.f, 1.f);
+		const float WalkAlpha = FMath::Clamp((T - 7.15f) / 2.40f, 0.f, 1.f);
 		const float SmoothAlpha = FMath::SmoothStep(0.f, 1.f, WalkAlpha);
 		CamPos = IntroCatmull(WalkPath, SmoothAlpha);
 		// Hafif yuruyus salinimi (bitiste soner).
 		const float BobEnv = FMath::Sin(PI * WalkAlpha);
-		CamPos.Z += FMath::Sin(WalkAlpha * 7.f * PI) * 2.2f * BobEnv;
-		CamFov = FMath::Lerp(74.f, 85.f, SmoothAlpha);
+		CamPos.Z += FMath::Sin(WalkAlpha * 6.f * PI) * 1.8f * BobEnv;
+		CamFov = FMath::Lerp(50.f, 85.f, SmoothAlpha);
 
-		// Yururken once bos sandalyeye, sona dogru masaya doner.
+		// Yururken once bos sandalyeye ve yanan muma, sona dogru masaya doner.
 		const float TurnToTable = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((WalkAlpha - 0.68f) / 0.32f, 0.f, 1.f));
-		CamLook = FMath::Lerp(FVector(-228.f, 0.f, 88.f), FVector(120.f, 0.f, 96.f), TurnToTable);
+		CamLook = FMath::Lerp(ChairFocus, FVector(120.f, 0.f, 96.f), TurnToTable);
 
 		IntroWalkStepClock += StepDt;
 		if (FootstepSound && IntroWalkStepClock >= 0.52f && WalkAlpha < 0.92f)
@@ -7580,19 +7710,20 @@ void ASofraDirector::TickIntroScene(float DeltaSeconds)
 			UGameplayStatics::PlaySound2D(this, FootstepSound, 0.28f, 0.96f);
 		}
 	}
-	// 9.30 - 10.25 sn: sandalyeye oturma, ellerin masaya yerlesmesi, normal oturus gorunumune varis.
+	// 9.55 - 10.45 sn: sandalyeye oturma, ellerin masaya yerlesmesi, normal oturus gorunumune varis.
 	else
 	{
 		DreadTarget = 0.f;
+		ResetCandleDim();
 		if (Chair)
 		{
 			Chair->SetActorTransform(IntroChairHome);
 		}
-		const float SitAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 9.30f) / 0.65f, 0.f, 1.f));
-		const FVector SitStart(-272.f, 65.f, 152.f);
+		const float SitAlpha = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((T - 9.55f) / 0.62f, 0.f, 1.f));
+		const FVector SitStart(-268.f, 58.f, 148.f);
 		CamPos = FMath::Lerp(SitStart, SeatEye, SitAlpha);
 		CamFov = 85.f;
-		HandsAlpha = FMath::Clamp((T - 9.35f) / 0.50f, 0.f, 1.f);
+		HandsAlpha = FMath::Clamp((T - 9.60f) / 0.50f, 0.f, 1.f);
 		OffsetDecay = 8.f;
 
 		const FRotator StartSitRot = (FVector(120.f, 0.f, 96.f) - SitStart).Rotation();
@@ -7601,12 +7732,12 @@ void ASofraDirector::TickIntroScene(float DeltaSeconds)
 		DirectSitRot.Pitch -= FMath::Sin(PI * SitAlpha) * 9.f;
 		bDirectSitRot = true;
 
-		if (T >= 9.95f && !bIntroSeatedLogged)
+		if (T >= 10.15f && !bIntroSeatedLogged)
 		{
 			bIntroSeatedLogged = true;
 			UE_LOG(LogSofra, Log, TEXT("Acilis sahnesi: oturuldu"));
 		}
-		if (T >= 10.25f)
+		if (T >= 10.45f)
 		{
 			FinishIntroScene(false);
 			return;
@@ -7722,17 +7853,19 @@ void ASofraDirector::TickIntroShotTest(float DeltaSeconds)
 	}
 
 	struct FIntroShotDef { float At; const TCHAR* Name; };
-	static const FIntroShotDef Shots[8] = {
-		{ 0.90f, TEXT("i1_kapi.png") },
-		{ 2.15f, TEXT("i2_egilme.png") },
-		{ 3.15f, TEXT("i3_el_omuzda.png") },
+	static const FIntroShotDef Shots[10] = {
+		{ 0.55f, TEXT("i1_kapi.png") },
+		{ 1.45f, TEXT("i2b_neden.png") },
+		{ 2.20f, TEXT("i2_egilme.png") },
+		{ 2.86f, TEXT("i3_el_omuzda.png") },
+		{ 3.15f, TEXT("i3b_yakalandi.png") },
 		{ 3.90f, TEXT("i4_sandalyeden.png") },
-		{ 4.95f, TEXT("i5_gecis.png") },
-		{ 6.20f, TEXT("i6_kapi_kapandi.png") },
-		{ 7.95f, TEXT("i7_yuruyus.png") },
-		{ 10.05f, TEXT("i8_oturuldu.png") },
+		{ 4.85f, TEXT("i5_gecis.png") },
+		{ 6.65f, TEXT("i6_kapi_kapandi.png") },
+		{ 8.65f, TEXT("i7_yuruyus.png") },
+		{ 10.25f, TEXT("i8_oturuldu.png") },
 	};
-	if (IntroShotNext < 8 && IntroSceneTime >= Shots[IntroShotNext].At)
+	if (IntroShotNext < 10 && IntroSceneTime >= Shots[IntroShotNext].At)
 	{
 		UE_LOG(LogSofra, Log, TEXT("IntroShot %s (t=%.2f sn)"), Shots[IntroShotNext].Name, IntroSceneTime);
 		TestShot(Shots[IntroShotNext].Name);
