@@ -6,7 +6,10 @@ param(
     [string]$Exe = "",
     [int]$TimeoutSec = 300,
     # -Title: oyun acilis ekraniyla acilir; once gercek fareyle BASLA'ya tiklanir.
-    [switch]$Title
+    [switch]$Title,
+    # -IntroWatch: BASLA sonrasi acilis sahnesine hic dokunulmaz (yalniz ortada ESC ile duraklat/devam);
+    #  sahne kendiliginden bitmeli. Yoksa sahne 2. saniyede gercek tikla atlanir.
+    [switch]$IntroWatch
 )
 
 $ErrorActionPreference = "Stop"
@@ -261,12 +264,40 @@ try {
                 Note "acilis ekrani: imlec gorunur (menude)" ($open -and $shown) ("log imlec satiri=" + (Count-Log 'imlec=1'))
                 [void][SofraInput]::Mouse($LDOWN, 0, 0); Start-Sleep -Milliseconds 80; [void][SofraInput]::Mouse($LUP, 0, 0)
                 Note "acilis ekrani: gercek fareyle BASLA tiklandi" (Wait-Log 'Acilis ekrani: basla' 4) ("BASLA ekran " + $bp.X + "," + $bp.Y)
-                $go = Wait-Log 'Kart: acilis' 30
-                # Acilis karti (4 sn) acikken gercek sol tik karti gecmeli.
-                $skip0 = Count-Log 'Acilis karti tusla gecildi'
-                Start-Sleep -Milliseconds 900
-                [void][SofraInput]::Mouse($LDOWN, 0, 0); Start-Sleep -Milliseconds 80; [void][SofraInput]::Mouse($LUP, 0, 0)
-                Note "BASLA sonrasi ilk tik acilis kartini gecti" (Wait-Log 'Acilis karti tusla gecildi' 3 ($skip0 + 1)) ""
+                # BASLA sonrasi yazisiz acilis sahnesi (~10 sn) oynar.
+                $go = Wait-Log 'Acilis sahnesi: basladi' 15
+                Note "BASLA sonrasi acilis sahnesi basladi" $go ""
+                if ($IntroWatch) {
+                    # Dokunmadan izle; ortada ESC ile duraklat, sonra devam: sahne yarim kalmamali.
+                    Start-Sleep -Milliseconds 3000
+                    $pz0 = Count-Log 'Duraklat: acildi'
+                    Tap 0x1B
+                    Note "sahne sirasinda ESC duraklatti" (Wait-Log 'Duraklat: acildi' 3 ($pz0 + 1)) ""
+                    Start-Sleep -Milliseconds 1500
+                    $pk0 = Count-Log 'Duraklat: kapandi'
+                    Tap 0x1B
+                    Note "sahne sirasinda ikinci ESC devam ettirdi" (Wait-Log 'Duraklat: kapandi' 3 ($pk0 + 1)) ""
+                    $done = Wait-Log 'Acilis sahnesi: bitti \(' 25
+                    $line = Read-Log | Where-Object { $_ -match 'Acilis sahnesi: bitti' } | Select-Object -Last 1
+                    Note "dokunmadan acilis sahnesi kendiliginden bitti" ($done -and ((Count-Log 'Acilis sahnesi: atlandi') -eq 0)) ("" + $line)
+                    Note "sahne bitince ekmek servisi basladi" (Wait-Log 'Servis basladi: ekmek' 5) ""
+                } else {
+                    # 2. saniyede GERCEK sol tik ile atla; tus sahne bitip servis baslayana kadar BASILI kalir
+                    # (gecikmis/basili tik): oyuna gecmemeli, ilk dalgada el uzatmamali.
+                    Start-Sleep -Milliseconds 2000
+                    $pr0 = Count-Log 'GIRDI sol tus basildi'
+                    $erk0 = Count-Log 'Ekmek dalgasi: erken'
+                    [void][SofraInput]::Mouse($LDOWN, 0, 0)
+                    $skipped = Wait-Log 'Acilis sahnesi: atlandi' 3
+                    $srv = Wait-Log 'Servis basladi: ekmek' 8
+                    Start-Sleep -Milliseconds 600
+                    [void][SofraInput]::Mouse($LUP, 0, 0)
+                    Note "acilis sahnesi gercek tikla atlandi" $skipped ""
+                    Note "atlamadan sonra ekmek servisi basladi" $srv ""
+                    Start-Sleep -Milliseconds 800
+                    $leak = (Count-Log 'GIRDI sol tus basildi') - $pr0
+                    Note "atlama tiki (sahne sonuna kadar basili) oyuna gecmedi" ($leak -eq 0 -and ((Count-Log 'Ekmek dalgasi: erken') -eq $erk0)) ("yeni 'sol tus basildi'=" + $leak)
+                }
                 Start-Sleep -Milliseconds 1500
                 $look0 = Count-Log 'GIRDI bakis:'
                 for ($k = 0; $k -lt 10; $k++) { MouseMove 25 0; Start-Sleep -Milliseconds 40 }
@@ -504,11 +535,13 @@ try {
     Tap 0x1B; Start-Sleep -Milliseconds 400; Menu-Home
     for ($i = 0; $i -lt 2; $i++) { Tap 0x57; Start-Sleep -Milliseconds 150 }
     Tap 0x0D
+    $sc0 = Count-Log 'Acilis sahnesi: basladi'
     Note "BASTAN BASLA acilis kartina dondu" (Wait-Log 'Duraklat: bastan baslandi' 3)
     Start-Sleep -Milliseconds 1200
     Tap 0x20
     Note "acilis karti klavyeyle (Bosluk) gecildi" (Wait-Log 'Acilis karti tusla gecildi' 3 ($skipBefore + 1))
     Start-Sleep -Milliseconds 1500
+    Note "BASTAN BASLA sonrasi acilis sahnesi YENIDEN OYNAMADI" ((Count-Log 'Acilis sahnesi: basladi') -eq $sc0) ""
 
     # 9) GERCEK FAREYLE AYARLAR: ESC; fareyle AYARLAR; fare kaydiricisina tik + SURUKLEME; Grafik secenegine tik;
     #    GERI; fareyle ANA MENU -> acilis ekrani; BASLA; sonra acilis ekranindan CIK.
@@ -564,8 +597,10 @@ try {
     $bs0 = Count-Log 'Acilis ekrani: basla'; $kc0 = Count-Log 'Kart: acilis'
     [void](Click-Pt (Menu-Pt 'acilis' 'basla'))
     Note "ana menuden fareyle BASLA" (Wait-Log 'Acilis ekrani: basla' 4 ($bs0 + 1)) ""
+    $sc1 = Count-Log 'Acilis sahnesi: basladi'
     [void](Wait-Log 'Kart: acilis' 30 ($kc0 + 1))
     Start-Sleep -Milliseconds 1500
+    Note "ANA MENU -> BASLA sonrasi acilis sahnesi YENIDEN OYNAMADI" ((Count-Log 'Acilis sahnesi: basladi') -eq $sc1) ""
     # Yeniden acilis ekranina don ve oradan CIK (duraklatmada CIK yok).
     Tap 0x1B; Start-Sleep -Milliseconds 500
     $t0 = Count-Log 'Acilis ekrani: acildi'

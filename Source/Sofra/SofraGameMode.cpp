@@ -121,8 +121,11 @@ void ASofraHUD::DrawHUD()
 	const bool bRing = D ? D->WantsRing(Focus) : Focus != nullptr;
 	const float CenterX = Width * 0.5f;
 	const float CenterY = Height * 0.5f;
+	// Acilis sahnesi / final aynasi: nisangah, ipucu ve halkalar gizli.
+	const bool bCutscene = D && D->IsCutsceneActive();
+	if (!bPaused && !bTitle && !bCutscene) { DrawTaskRings(D, Scale); }
 	// Parlak mum isiginda kaybolmasin: once koyu kalin cizgi, ustune ince acik renk.
-	if (!bPaused && !bTitle && !DrawUiAim(D, bRing))
+	if (!bPaused && !bTitle && !bCutscene && !DrawUiAim(D, bRing))
 	{
 		if (bRing)
 		{
@@ -175,7 +178,7 @@ void ASofraHUD::DrawHUD()
 	}
 
 	// Ilk servis kontrol satiri: sahne ustunde, kararmanin altinda; duraklatma ve acilis ekraninda gizli.
-	const float HintAlpha = (!bPaused && !bTitle && D) ? D->GetControlsHintAlpha() : 0.f;
+	const float HintAlpha = (!bPaused && !bTitle && !bCutscene && D) ? D->GetControlsHintAlpha() : 0.f;
 	if (HintAlpha > 0.01f)
 	{
 		const float TextScale = Height / 720.f;

@@ -19,6 +19,14 @@ class USoundBase;
  * ihlalde misafirleri oyuncuya cevirir, mum sondurur.
  * Haritada bir tane olmali. Yoksa oyun modu kuplerden bir test sahnesi kurar.
  */
+/** El isi geri bildirim halkasi efekti (HUD DrawTaskRings cizer). Kind: 1 basari, 2 hata, 3 uyari, 4 gri pop, 5 dalga pop. */
+struct FSofraRingFx
+{
+	FVector At = FVector::ZeroVector;
+	float T0 = 0.f;
+	int32 Kind = 0;
+};
+
 UCLASS()
 class SOFRA_API ASofraDirector : public AActor
 {
@@ -398,6 +406,23 @@ public:
 
 	/** Acilis ya da jenerik karti ekranda mi (herhangi bir tus ya da tik gecer). */
 	bool IsIntro() const { return bIntro || bIntroScene || bCredits; }
+	/** Acilis sahnesi ya da final ayna sahnesi: nisangah, ipucu ve halkalar gizlenir. */
+	bool IsCutsceneActive() const { return bIntroScene || bEndMirrorActive; }
+
+	// --- El isi geri bildirim halkasi (ortak sistem; ekmek, corba, tuz, kadeh) ---
+	/** Hedef nesnenin ustunde daralan zaman halkasi: Duration sn sonra dis halka ic cembere deger. */
+	void ShowTimingRing(const FVector& WorldPos, float Duration);
+	/** Halkayi sonuclandir: 1 basari (altin parlama), 2 hata (kirmizi titreyip kirilir), 3 uyari (kehribar titreme). At verilmezse acik halkanin yeri. */
+	void ResolveRing(int32 Result, const FVector* At = nullptr);
+	/** Kucuk halka 'pop'u: bWave = dalganin sirasi gelen misafirin ekmeginde sonuk; degilse gri (bos tik). */
+	void PopRing(const FVector& WorldPos, bool bWave);
+	/** Corba denge yayi: kasik ustunde guvenli bolge + egim isareti + agza yolculuk cemberi. */
+	void ShowBalanceArc(bool bOn, const FVector& WorldPos = FVector::ZeroVector, float Tilt = 0.f, float Progress = 0.f, bool bBig = false);
+	bool GetTimingRing(FVector& OutAt, float& OutFrac) const;
+	bool GetBalanceArc(FVector& OutAt, float& OutTilt, float& OutProgress, bool& bOutBig) const;
+	const TArray<FSofraRingFx>& GetRingFx() const { return RingFx; }
+	float GetRingNow() const;
+	static FVector RingPoint(const AActor* Item);
 	void SkipIntro();
 
 	/** Su an tiklamak bir sey yapar mi (nisangah halka olur). */
@@ -745,6 +770,9 @@ private:
 	float HumanReactAt = -1.f;
 	float HumanNextTap = 0.f;
 	TArray<FVector2D> HumanTilts;
+	int32 HumanShots = 0;
+	float HumanShotAt = -1.f;
+	int32 HumanPrevBites = -1;
 	/** Akis testi: komsu jesti kareleri (baslangic, temas, bitis). */
 	FString NudgeShotKind;
 	float NudgeShotT0 = -1.f;
@@ -993,6 +1021,24 @@ private:
 	double HandSuccessTime = -100.0;
 	/** El isi saati (kare basina en cok 0.05 sn ilerler). */
 	float WorkClock = 0.f;
+	bool bTimingRing = false;
+	FVector TimingAt = FVector::ZeroVector;
+	float TimingT0 = 0.f;
+	float TimingDur = 1.f;
+	TArray<FSofraRingFx> RingFx;
+	bool bBalanceArc = false;
+	FVector BalanceAt = FVector::ZeroVector;
+	float BalanceTilt = 0.f;
+	float BalanceProgress = 0.f;
+	bool bBalanceBig = false;
+	float HolderPopAt = -1.f;
+	/** Basari vurusu: kamera FOV kisa sure yuzde 1.5 daralir. */
+	float RingKickAt = -10.f;
+	bool bRingKickOn = false;
+	/** Servis basina FPS olcumu (gercek zaman; en dusuk 0.5 sn kovalarindan). */
+	double FpsTime = 0.0, FpsBucketT = 0.0;
+	int32 FpsFrames = 0, FpsBucketN = 0;
+	float FpsMin = 0.f;
 	bool bWaveDemo = true;
 	int32 WaveBreakerState = 0;
 	float WaveBreakerAt = 0.f;
