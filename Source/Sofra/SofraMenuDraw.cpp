@@ -42,7 +42,7 @@ namespace SofraUi
 	constexpr float ButtonH = 64.f;
 	constexpr float ButtonX = 775.f;
 	constexpr int32 ButtonFont = 21;
-	constexpr int32 TitleFont = 40;
+	constexpr int32 TitleFont = 47; // Crimson Text (Georgia yerine): Roboto 40 ile ayni gorunur boy
 	constexpr int32 LabelFont = 19;
 	constexpr float SettingsTitleY = 334.f;
 	constexpr float SettingsRowY = 424.f;
@@ -244,7 +244,7 @@ void ASofraHUD::DrawTitleMenu(const ASofraDirector* D)
 	}
 	else
 	{
-		DrawMenuText(TEXT("SOFRA"), UiX(960.f), UiY(390.f), FMath::RoundToInt32(64.f * S), TextColor(1.f), 0, false, false);
+		DrawMenuText(TEXT("SOFRA"), UiX(960.f), UiY(390.f), FMath::RoundToInt32(74.f * S), TextColor(1.f), 0, false, false, FontSerifBold);
 	}
 	const int32 Sel = D->GetTitleSelection();
 	DrawUiButton(TEXT("Ba\u015Fla"), TEXT("basla"), ButtonX, 532.f, Sel == 0);
@@ -269,7 +269,7 @@ void ASofraHUD::DrawPauseMenu(const ASofraDirector* D)
 	}
 	const float S = UiS();
 	DrawUiPanel(PausePanel, 0.f);
-	DrawMenuText(TEXT("Duraklat\u0131ld\u0131"), UiX(960.f), UiY(370.f), FMath::RoundToInt32(TitleFont * S), TextColor(1.f), 0, false, false);
+	DrawMenuText(TEXT("Duraklat\u0131ld\u0131"), UiX(960.f), UiY(370.f), FMath::RoundToInt32(TitleFont * S), TextColor(1.f), 0, false, false, FontSerif);
 	const int32 Sel = D->GetPauseSelection();
 	DrawUiButton(TEXT("Devam et"), TEXT("devam"), ButtonX, 456.f, Sel == 0);
 	DrawUiButton(TEXT("Ayarlar"), TEXT("ayarlar"), ButtonX, 534.f, Sel == 1);
@@ -282,7 +282,7 @@ void ASofraHUD::DrawSettingsPanel(const ASofraDirector* D)
 {
 	const float S = UiS();
 	DrawUiPanel(SettingsPanel, 0.f);
-	DrawMenuText(TEXT("Ayarlar"), UiX(960.f), UiY(SettingsTitleY), FMath::RoundToInt32(TitleFont * S), TextColor(1.f), 0, false, false);
+	DrawMenuText(TEXT("Ayarlar"), UiX(960.f), UiY(SettingsTitleY), FMath::RoundToInt32(TitleFont * S), TextColor(1.f), 0, false, false, FontSerif);
 
 	const int32 Sel = D->GetSettingsSelection();
 	const int32 LabelSize = FMath::RoundToInt32(LabelFont * S);
@@ -365,8 +365,9 @@ void ASofraHUD::DrawSettingsPanel(const ASofraDirector* D)
 				const float OL = TrackL + Opt * (OptW + Gap);
 				const float OT = CY - OptH * 0.5f;
 				const bool bOn = Opt == Current;
-				DrawRect(bOn ? FLinearColor(FColor(57, 37, 29)) : PanelColor(1.f), OL, OT, OptW, OptH);
-				const FLinearColor Edge = bOn ? FocusColor(1.f) : LineColor(1.f);
+				// 03_Ayarlar: secili secenek dolgusuz, krem ince cerceve + baklava; digerleri bakir cerceve.
+				DrawRect(PanelColor(1.f), OL, OT, OptW, OptH);
+				const FLinearColor Edge = bOn ? TextColor(0.95f) : LineColor(1.f);
 				DrawRect(Edge, OL, OT, OptW, B);
 				DrawRect(Edge, OL, OT + OptH - B, OptW, B);
 				DrawRect(Edge, OL, OT, B, OptH);
@@ -409,7 +410,7 @@ void ASofraHUD::DrawEndScreen(const ASofraDirector* D)
 	}
 	else
 	{
-		DrawMenuText(TEXT("SOFRA"), UiX(960.f), UiY(640.f), FMath::RoundToInt32(64.f * S), TextColor(Alpha), 0, false, false);
+		DrawMenuText(TEXT("SOFRA"), UiX(960.f), UiY(640.f), FMath::RoundToInt32(74.f * S), TextColor(Alpha), 0, false, false, FontSerifBold);
 	}
 	if (Alpha < 0.6f)
 	{

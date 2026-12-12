@@ -14,6 +14,8 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "TextureResource.h"
 
 ASofraGameMode::ASofraGameMode()
@@ -153,9 +155,14 @@ void ASofraHUD::DrawHUD()
 
 	// Final: maske yuze gelir. Ekran kararir, iki goz deligi kalir (kareli izgara: delik disi siyah).
 	const float MaskOn = D ? D->GetMaskOn() : 0.f;
-	if (MaskOn > 0.01f)
+	if (MaskOn > 0.01f && !FParse::Param(FCommandLine::Get(), TEXT("SofraOldMaskEyes")))
 	{
-		// Satir satir: her satirda iki delik araligi acik kalir, gerisi siyah serit (kenarlar puruzsuz).
+		// Yatik badem iki delik, yumusak kenarli alfa dokusu (SofraFonts.cpp).
+		DrawMaskEyes(MaskOn);
+	}
+	else if (MaskOn > 0.01f)
+	{
+		// Eski cizim (karsilastirma icin): satir satir, her satirda iki delik araligi acik kalir.
 		const int32 Rows = 240;
 		const float RowH = Height / Rows;
 		// Delikler maske yaklastikca kuculur.
@@ -219,12 +226,20 @@ void ASofraHUD::DrawHUD()
 			Sub.ParseIntoArrayLines(SubLines, true);
 		}
 		const bool bMulti = SubLines.Num() > 1;
-		DrawCardLine(D->GetCardTitle(), bSub ? (bMulti ? 0.39f : 0.43f) : 0.48f, FMath::RoundToInt32(46.f * TextScale), FLinearColor(FColor(0xF3, 0xE6, 0xCF)) * FLinearColor(1.f, 1.f, 1.f, CardAlpha));
+		// Serif (Crimson Text): baslik kartlari SemiBold ~%15 buyuk; cumle kartlari (final, yanma) Regular, daha kucuk, acik harf araligi.
+		// Cok satirli alt yazi (jenerik adlari) sans (Lato), tek satirlik (acilis cumlesi) serif.
+		const FString& Title = D->GetCardTitle();
+		const bool bSentence = Title.EndsWith(TEXT("."));
+		const FLinearColor Cream(FColor(0xF3, 0xE6, 0xCF));
+		DrawMenuText(Title, Width * 0.5f, Height * (bSub ? (bMulti ? 0.39f : 0.43f) : 0.48f),
+			FMath::RoundToInt32((bSentence ? 36.f : 53.f) * TextScale), Cream * FLinearColor(1.f, 1.f, 1.f, CardAlpha), 0, false, false,
+			bSentence ? FontSerif : FontSerifBold, bSentence ? 1.4f * TextScale : 0.f);
 		for (int32 LineIdx = 0; LineIdx < SubLines.Num(); ++LineIdx)
 		{
 			const float LineY = bMulti ? (0.54f + LineIdx * 0.072f) : 0.59f;
-			const int32 SubSize = FMath::RoundToInt32((bMulti ? 18.f : 19.f) * TextScale);
-			DrawCardLine(SubLines[LineIdx], LineY, SubSize, FLinearColor(FColor(0xF3, 0xE6, 0xCF)) * FLinearColor(0.85f, 0.85f, 0.85f, CardAlpha));
+			const int32 SubSize = FMath::RoundToInt32((bMulti ? 17.f : 22.f) * TextScale);
+			DrawMenuText(SubLines[LineIdx], Width * 0.5f, Height * LineY, SubSize, Cream * FLinearColor(0.85f, 0.85f, 0.85f, CardAlpha), 0, false, false,
+				bMulti ? FontSans : FontSerif);
 		}
 	}
 
@@ -271,7 +286,7 @@ void ASofraHUD::DrawCardLine(const FString& Text, float CenterY, int32 PointSize
 	DrawMenuText(Text, Canvas->ClipX * 0.5f, Canvas->ClipY * CenterY, PointSize, Color, 0, true, false);
 }
 
-void ASofraHUD::DrawMenuText(const FString& Text, float X, float CenterY, int32 PointSize, const FLinearColor& Color, int32 Align, bool bBold, bool bShadow)
+void ASofraHUD::DrawMenuText(const FString& Text, float X, float CenterY, int32 PointSize, const FLinearColor& Color, int32 Align, bool bBold, bool bShadow, int32 FontRole, float LetterSpacing)
 {
 	if (!Canvas || Text.IsEmpty())
 	{
@@ -279,9 +294,12 @@ void ASofraHUD::DrawMenuText(const FString& Text, float X, float CenterY, int32 
 	}
 	if (FSlateApplication::IsInitialized())
 	{
-		// Slate fontu (Roboto): buyuk boyda net ve Turkce karakterleri cizer.
-		const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", FMath::Max(PointSize, 8));
-		const FVector2D Size(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font));
+		// Slate fontu: Lato / Crimson Text (SofraFonts.cpp), yuklenemezse Roboto. Turkce karakterleri cizer.
+		const FSlateFontInfo Font = MakeFont(FontRole >= 0 ? FontRole : (bBold ? FontSansBold : FontSans), PointSize);
+		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		FVector2D Size(Measure->Measure(Text, Font));
+		const float Spacing = LetterSpacing > 0.f && Text.Len() > 1 ? LetterSpacing : 0.f;
+		Size.X += Spacing * (Text.Len() - 1);
 		float DrawX = X - Size.X * 0.5f;
 		if (Align < 0) { DrawX = X; }
 		else if (Align > 0) { DrawX = X - Size.X; }
@@ -299,6 +317,19 @@ void ASofraHUD::DrawMenuText(const FString& Text, float X, float CenterY, int32 
 			ShadowItem.Font = CardFont;
 			ShadowItem.BlendMode = SE_BLEND_Translucent;
 			Canvas->DrawItem(ShadowItem);
+		}
+		if (Spacing > 0.f)
+		{
+			// Acik harf araligi: her harf, onceki harflerin olculen genisligi (kerning korunur) + aralik kadar saga.
+			for (int32 Index = 0; Index < Text.Len(); ++Index)
+			{
+				const float CharX = DrawX + (Index > 0 ? static_cast<float>(Measure->Measure(Text.Left(Index), Font).X) : 0.f) + Spacing * Index;
+				FCanvasTextItem CharItem(FVector2D(FMath::RoundToFloat(CharX), FMath::RoundToFloat(DrawY)), FText::FromString(Text.Mid(Index, 1)), Font, Color);
+				CharItem.Font = CardFont;
+				CharItem.BlendMode = SE_BLEND_Translucent;
+				Canvas->DrawItem(CharItem);
+			}
+			return;
 		}
 		FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(DrawX), FMath::RoundToFloat(DrawY)), FText::FromString(Text), Font, Color);
 		Item.Font = CardFont;
