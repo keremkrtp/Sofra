@@ -528,22 +528,27 @@ try {
             if ($l -match 'tuz (\d) tutuyor (\d) faz \d+ E \S+ H \S+ tuzluk \((-?[0-9.]+), (-?[0-9.]+)\) bakis \((-?[0-9.]+), (-?[0-9.]+)\)') {
                 $offer = $Matches[1] -eq '1'; $hold = $Matches[2] -eq '1'
                 $ty = [double]$Matches[3]; $tp = [double]$Matches[4]; $ly = [double]$Matches[5]; $lp = [double]$Matches[6]
+                # Tuzluk yemek eli OLMAYAN elle: 'el=sol' -> SAG tus (sol el), 'el=sag' -> SOL tus.
+                $tl = Read-Log | Where-Object { $_ -match 'Tuz turu \d/\d \(yon=sag, el=(sol|sag)\)' } | Select-Object -Last 1
+                $sLeft = -not ($tl -match 'el=sag')
+                $hD = $(if ($sLeft) { $RDOWN } else { $LDOWN }); $hU = $(if ($sLeft) { $RUP } else { $LUP })
+                $oD = $(if ($sLeft) { $LDOWN } else { $RDOWN }); $oU = $(if ($sLeft) { $LUP } else { $RUP })
                 if ($offer -and -not $hold) {
                     $stage = 0
                     $dy = $ty - $ly; $dp = $tp - $lp
-                    if ([math]::Abs($dy) -lt 4 -and [math]::Abs($dp) -lt 4) { Hold $RDOWN $RUP 90; $tries++; Start-Sleep -Milliseconds 250 }
+                    if ([math]::Abs($dy) -lt 4 -and [math]::Abs($dp) -lt 4) { Hold $hD $hU 90; $tries++; Start-Sleep -Milliseconds 250 }
                     else { MouseMove ([int]([math]::Max(-120, [math]::Min(120, $dy * $cpd)))) ([int]([math]::Max(-120, [math]::Min(120, -$dp * $cpd)))) }
                 } elseif ($hold -and $stage -eq 0) {
                     # Tabaga: bakis asagi (-35) ve orta.
                     MouseMove ([int](-$ly * $cpd)) ([int]((35 + $lp) * $cpd)); Start-Sleep -Milliseconds 200
                     $stage = 1
                 } elseif ($hold -and $stage -eq 1) {
-                    if ($lp -lt -18) { Hold $RDOWN $RUP 90; $stage = 2; Start-Sleep -Milliseconds 300 } else { MouseMove 0 ([int](10 * $cpd)) }
+                    if ($lp -lt -18) { Hold $hD $hU 90; $stage = 2; Start-Sleep -Milliseconds 300 } else { MouseMove 0 ([int](10 * $cpd)) }
                 } elseif ($hold -and $stage -eq 2) {
                     MouseMove ([int]((45 - $ly) * $cpd)) ([int](($lp + 8) * $cpd)); Start-Sleep -Milliseconds 200
                     $stage = 3
                 } elseif ($hold -and $stage -eq 3) {
-                    if ($ly -gt 26) { Hold $LDOWN $LUP 90; $stage = 4; Start-Sleep -Milliseconds 300 } else { MouseMove ([int](12 * $cpd)) 0 }
+                    if ($ly -gt 26) { Hold $oD $oU 90; $stage = 4; Start-Sleep -Milliseconds 300 } else { MouseMove ([int](12 * $cpd)) 0 }
                 }
             }
             Start-Sleep -Milliseconds 40
