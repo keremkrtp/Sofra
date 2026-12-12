@@ -590,6 +590,7 @@ void ASofraDirector::StartService(bool bRelight)
 	// Final durumu: maske gizli, muzik eski sesinde.
 	FinalPhase = 0;
 	MaskOn = 0.f;
+	bCredits = false;
 	bFinalLooking = false;
 	if (AActor* OldMask = FinalMask.Get()) { OldMask->SetActorHiddenInGame(true); }
 	if (MusicComponent) { MusicComponent->SetVolumeMultiplier(1.f); }
@@ -761,6 +762,29 @@ void ASofraDirector::EndIntro()
 	StartService(true);
 }
 
+void ASofraDirector::EndCredits()
+{
+	if (!bCredits)
+	{
+		return;
+	}
+	bCredits = false;
+	FinalPhase = 0;
+	MaskOn = 0.f;
+	CardUntil = -1.f;
+	CardAlpha = 0.f;
+	if (bIsAutoRun)
+	{
+		UE_LOG(LogSofra, Log, TEXT("Final: bitti, oyun basa sariyor."));
+		RestartMeal();
+	}
+	else
+	{
+		UE_LOG(LogSofra, Log, TEXT("Final: bitti, acilis ekranina donuluyor."));
+		EnterTitleScreen();
+	}
+}
+
 void ASofraDirector::SkipIntro()
 {
 	// Duraklatma acikken ya da yeni kapandiginda ayni tus karti gecirmesin.
@@ -773,6 +797,11 @@ void ASofraDirector::SkipIntro()
 	{
 		UE_LOG(LogSofra, Log, TEXT("Acilis karti tusla gecildi."));
 		EndIntro();
+	}
+	else if (bCredits && GetWorld()->GetTimeSeconds() - CreditsStart > 0.5f)
+	{
+		UE_LOG(LogSofra, Log, TEXT("Jenerik tusla gecildi."));
+		EndCredits();
 	}
 }
 
@@ -933,6 +962,7 @@ void ASofraDirector::EnterTitleScreen()
 	TitleSelection = 0;
 	TitleTime = 0.f;
 	bIntro = false;
+	bCredits = false;
 	bFailed = false;
 	bInViolation = false;
 	bServiceDone = false;
@@ -1911,10 +1941,20 @@ void ASofraDirector::TickFinalEnd(float DeltaSeconds)
 	case 7:
 		if (FinalTime > 4.9f)
 		{
-			UE_LOG(LogSofra, Log, TEXT("Final: bitti, oyun basa sariyor."));
-			FinalPhase = 0;
-			MaskOn = 0.f;
-			RestartMeal();
+			// Final kartlarindan sonra jenerik karti: normal oyunda ~8 sn (sonra acilis ekrani), otomatik kosuda 1 sn (basa sarar).
+			const float CreditsDur = bIsAutoRun ? 1.f : 8.f;
+			const FString CreditsSub = TEXT("Kerem \u00B7 kod      H\u00FCseyin \u00B7 sahne ve \u0131\u015F\u0131k      Enes \u00B7 animasyon\nEfe \u00B7 modelleme      Serhat \u00B7 ses      Alp \u00B7 aray\u00FCz");
+			ShowCard(TEXT("jenerik"), TEXT("SOFRA"), CreditsSub, CreditsDur, 0.3f);
+			UE_LOG(LogSofra, Log, TEXT("Jenerik: gosterildi"));
+			bCredits = true;
+			CreditsStart = GetWorld()->GetTimeSeconds();
+			FinalSet(8);
+		}
+		break;
+	case 8:
+		if (FinalTime > (bIsAutoRun ? 1.6f : 8.6f))
+		{
+			EndCredits();
 		}
 		break;
 	case 4: // reddedildi: Maskeli enseye gelir
@@ -5059,7 +5099,13 @@ void ASofraDirector::TickFlowTest()
 			TestShot(TEXT("f12f_final_kart2.png"));
 			TestSub = 6;
 		}
-		else if (TestSub == 6 && Service == ESofraService::Bread)
+		else if (TestSub == 6 && FinalPhase == 8 && CardAlpha > 0.95f)
+		{
+			UE_LOG(LogSofra, Log, TEXT("TEST jenerik karti: yazi=%.2f kararma=%.2f"), CardAlpha, Fade);
+			TestShot(TEXT("f12i_jenerik.png"));
+			TestSub = 7;
+		}
+		else if ((TestSub == 6 || TestSub == 7) && Service == ESofraService::Bread)
 		{
 			UE_LOG(LogSofra, Log, TEXT("TEST BITTI: kalan can %d"), GetCandlesLeft());
 			FPlatformMisc::RequestExit(false);

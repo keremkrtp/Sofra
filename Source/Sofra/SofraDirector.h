@@ -364,8 +364,8 @@ public:
 	const FString& GetCardSub() const { return CardSub; }
 	float GetCardAlpha() const { return CardAlpha; }
 
-	/** Acilis karti ekranda mi (herhangi bir tus ya da tik gecer). */
-	bool IsIntro() const { return bIntro; }
+	/** Acilis ya da jenerik karti ekranda mi (herhangi bir tus ya da tik gecer). */
+	bool IsIntro() const { return bIntro || bCredits; }
 	void SkipIntro();
 
 	/** Su an tiklamak bir sey yapar mi (nisangah halka olur). */
@@ -408,6 +408,7 @@ private:
 	/** Siyah zemin ustune yazi. Tag: log icin ASCII ad. Delay: kararma icin once beklenen sure. */
 	void ShowCard(const TCHAR* Tag, const FString& Title, const FString& Sub, float Seconds, float Delay = 0.f);
 	void EndIntro();
+	void EndCredits();
 	void CompleteService();
 	void AdvanceService();
 	void RingBell();
@@ -739,6 +740,8 @@ private:
 	bool bIntro = false;
 	float IntroStart = 0.f;
 	FTimerHandle IntroTimer;
+	bool bCredits = false;
+	float CreditsStart = 0.f;
 	int32 MaskedStrikes = 0;
 	bool bBreathPlayed = false;
 

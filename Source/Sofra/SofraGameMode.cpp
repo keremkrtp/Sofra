@@ -200,16 +200,25 @@ void ASofraHUD::DrawHUD()
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, FMath::Min(Fade, 1.f)), 0.f, 0.f, Width, Height);
 	}
 
-	// Yazili kartlar (acilis, servis basligi, yanma, kapanis): siyah zemin ustune acik renk, ortali.
+	// Yazili kartlar (acilis, servis basligi, yanma, kapanis, jenerik): siyah zemin ustune acik renk, ortali.
 	const float CardAlpha = D ? D->GetCardAlpha() : 0.f;
 	if (CardAlpha > 0.01f)
 	{
 		const float TextScale = Height / 720.f;
-		const bool bSub = !D->GetCardSub().IsEmpty();
-		DrawCardLine(D->GetCardTitle(), bSub ? 0.43f : 0.48f, FMath::RoundToInt32(46.f * TextScale), FLinearColor(0.96f, 0.88f, 0.7f, CardAlpha));
+		const FString& Sub = D->GetCardSub();
+		const bool bSub = !Sub.IsEmpty();
+		TArray<FString> SubLines;
 		if (bSub)
 		{
-			DrawCardLine(D->GetCardSub(), 0.59f, FMath::RoundToInt32(19.f * TextScale), FLinearColor(0.8f, 0.76f, 0.68f, CardAlpha));
+			Sub.ParseIntoArrayLines(SubLines, true);
+		}
+		const bool bMulti = SubLines.Num() > 1;
+		DrawCardLine(D->GetCardTitle(), bSub ? (bMulti ? 0.39f : 0.43f) : 0.48f, FMath::RoundToInt32(46.f * TextScale), FLinearColor(0.96f, 0.88f, 0.7f, CardAlpha));
+		for (int32 LineIdx = 0; LineIdx < SubLines.Num(); ++LineIdx)
+		{
+			const float LineY = bMulti ? (0.54f + LineIdx * 0.072f) : 0.59f;
+			const int32 SubSize = FMath::RoundToInt32((bMulti ? 18.f : 19.f) * TextScale);
+			DrawCardLine(SubLines[LineIdx], LineY, SubSize, FLinearColor(0.82f, 0.78f, 0.70f, CardAlpha));
 		}
 	}
 
