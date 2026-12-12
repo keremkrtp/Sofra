@@ -2852,12 +2852,13 @@ void ASofraDirector::BeginEyeSegment(EEyeDir Dir)
 
 	if (Masked)
 	{
-		// Yuz kadraj disindayken govde de yeni yone gecer: ust icin sandalye arkasi, alt icin masa alti.
+		// Yuz kadraj disindayken govde de yeni yone gecer: ust icin sandalye arkasi (isik masaya tasmaz), alt icin masa alti; yanlarda eski durus.
 		if (Dir == EEyeDir::Above)
 		{
-			FVector Feet = SeatLoc - SeatFwd * 56.f;
+			FVector Feet = SeatLoc - SeatFwd * 88.f;
 			Feet.Z = 0.f;
-			Masked->SetEyeBodyPose(true, Feet, SeatYaw, 55.f, 0.f, true);
+			Masked->SetEyeBodyPose(true, Feet, SeatYaw, 0.f, 0.f, true);
+			Masked->ShowCloseFace(true, true, true);
 		}
 		else if (Dir == EEyeDir::Below)
 		{
@@ -2865,12 +2866,13 @@ void ASofraDirector::BeginEyeSegment(EEyeDir Dir)
 			FVector Feet = SeatLoc - SeatFwd * 150.f;
 			Feet.Z = -180.f;
 			Masked->SetEyeBodyPose(true, Feet, SeatYaw, 0.f, 0.f, true);
+			Masked->ShowCloseFace(true, true, false);
 		}
 		else
 		{
-			FVector Feet = SeatLoc - SeatFwd * 80.f + SeatRight * (EyeSide * 28.f);
-			Feet.Z = 0.f;
-			Masked->SetEyeBodyPose(true, Feet, SeatYaw, 28.f, -EyeSide * 12.f, false);
+			// Yan gecislerde eski gorunum korunur: govde ensedeki yerinde kalir, yakin yuz yalniz maske olarak gorunur.
+			Masked->SetEyeBodyPose(false, FVector::ZeroVector, 0.f, 0.f, 0.f, false);
+			Masked->ShowCloseFace(true, false, false);
 		}
 	}
 
@@ -2982,7 +2984,6 @@ void ASofraDirector::StartEyeContact()
 	bEyeFirstEventDone = true;
 	Masked->ExtendPause(Duration + 3.f);
 	BeginEyeSegment(FirstDir);
-	Masked->ShowCloseFace(true, true);
 	PlaceFace(EyeFaceYaw, EyeFacePitch, 0.f);
 	UE_LOG(LogSofra, Log, TEXT("Goz temasi basladi (servis %d, gecis %d, sahte %d, %.0f derece/sn, %.0f sn, ilk yan %s)."),
 		static_cast<int32>(Service) + 1, Passes, FeintTotal, EyeSpeedNow, Duration, EyeDirName(EyeDir));
@@ -3403,7 +3404,8 @@ void ASofraDirector::EndEyeContact(bool bViolated)
 	{
 		bEyeHoldFace = bViolated; // Ihlalde yuz ihlal boyunca kalir, oyuncuya dik bakar.
 		Masked->SetEyeBodyPose(false, FVector::ZeroVector, 0.f, 0.f, 0.f, false);
-		Masked->ShowCloseFace(bViolated, bViolated);
+		const bool bKeepHood = bViolated && (EyeDir == EEyeDir::Above || EyeDir == EEyeDir::Below);
+		Masked->ShowCloseFace(bViolated, bKeepHood, bViolated && EyeDir == EEyeDir::Above);
 		Masked->HandTarget = SaltOfferSpot + GetSeat().GetRotation().GetForwardVector() * 4.f - FVector(0.f, 0.f, 1.5f);
 		// Ihlal yoksa kisa bir nefes sonra gider; ihlalde ihlal suresince kalir.
 		Masked->SetPauseLeft(bViolated ? StareDuration + 0.5f : 1.2f);
