@@ -2946,7 +2946,12 @@ void ASofraDirector::TickFlowTest()
 			}
 			else if (TestSub == 2 && InStep > 1.2f)
 			{
+				// Goruntu istenen karede kamera oynatilmaz (hareket bulanikligi goruntuyu bozar).
 				TestShot(TEXT("f6d_baskinda_lokma_ihlal.png"));
+				TestSub = 3; TestStepTime = Now;
+			}
+			else if (TestSub == 3 && InStep > 0.4f)
+			{
 				PC->SetControlRotation(FRotator(-32.f, SeatYaw, 0.f));
 				TestStep = 14; TestSub = 0; TestStepTime = Now;
 			}
