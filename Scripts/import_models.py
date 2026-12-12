@@ -1,6 +1,7 @@
 # Tripo modellerini (Content/Sofra/{Props,Characters}/<Ad>/<Ad>.fbx) static mesh olarak iceri alir.
 # Cikti: SM_<Ad>, T_<Ad>_D, T_<Ad>_N, MI_<Ad> (ayni klasorde) ve /Game/Sofra/Materials/M_Sofra_Prop.
 # Once Scripts/make_model_textures.py calismis olmali (Saved/ModelTex). Yeniden calistirilabilir.
+# Oda dokulari da (Art/Room) ayni calismada alinir: M_Sofra_Tile ve /Game/Sofra/Room (yalniz oda: set SOFRA_ONLY=Room).
 # Calistirma: Scripts\run_import_models.bat   (yalniz bazi modeller: set SOFRA_ONLY=Ekmek,Tabak)
 import os
 
@@ -39,6 +40,24 @@ MODELS = [
     ("Characters", "El_Sol", 3000, 0.0, 0.6),
     ("Characters", "Kol_Koyu", 1500, 0.0, 0.9),
     ("Characters", "Kol_Kirmizi", 1500, 0.0, 0.9),
+    # Oda susleri: duvar mumlugu (alti adet), ceyiz sandigi, asili bakir raf.
+    ("Props", "Mumluk", 3000, 0.7, 0.4),
+    ("Props", "Sandik", 6000, 0.0, 0.75),
+    ("Props", "Raf", 9000, 0.3, 0.6),
+]
+
+# Oda dokulari (Art/Room/*.jpg, 1024, dikissiz): /Game/Sofra/Room/T_<Ad>_D ve MI_<Ad>.
+# Duvar, zemin ve tavan dunya konumuna gore dosenir (M_Sofra_Tile; sahne kod AxisU, AxisV, TileCm verir).
+# Yer kilimi tek parca resim: M_Sofra_Prop ile.
+ROOM_DIR = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()) + "Art/Room/"
+ROOM_DEST = "/Game/Sofra/Room"
+TILE_MASTER = "/Game/Sofra/Materials/M_Sofra_Tile"
+# (ad, doseme mi, roughness)
+ROOM = [
+    ("Duvar", True, 0.92),
+    ("Zemin", True, 0.7),
+    ("Tavan", True, 0.85),
+    ("YerKilimi", False, 0.95),
 ]
 
 
@@ -143,6 +162,102 @@ def make_master(master=MASTER, clip=False):
     mel.recompile_material(mat)
     unreal.log(f"SOFRA_MODEL materyal: {master} kayit={eal.save_asset(master)}")
     return mat
+
+
+def make_tile_master():
+    """Dunya konumuna gore dosenen materyal: UV = (WorldPos . AxisU, WorldPos . AxisV) / TileCm."""
+    path, name = TILE_MASTER.rsplit("/", 1)
+    if eal.does_asset_exist(TILE_MASTER):
+        mat = eal.load_asset(TILE_MASTER)
+        mel.delete_all_material_expressions(mat)
+    else:
+        mat = tools.create_asset(name, path, unreal.Material, unreal.MaterialFactoryNew())
+
+    def node(cls, x, y):
+        return mel.create_material_expression(mat, cls, x, y)
+
+    world = node(unreal.MaterialExpressionWorldPosition, -1500, 0)
+
+    def axis(pname, default, y):
+        vec = node(unreal.MaterialExpressionVectorParameter, -1500, y)
+        vec.set_editor_property("parameter_name", pname)
+        vec.set_editor_property("default_value", default)
+        mask = node(unreal.MaterialExpressionComponentMask, -1300, y)
+        for prop, value in (("r", True), ("g", True), ("b", True), ("a", False)):
+            mask.set_editor_property(prop, value)
+        mel.connect_material_expressions(vec, "", mask, "")
+        dot = node(unreal.MaterialExpressionDotProduct, -1100, y)
+        mel.connect_material_expressions(world, "", dot, "A")
+        mel.connect_material_expressions(mask, "", dot, "B")
+        return dot
+
+    u = axis("AxisU", unreal.LinearColor(1.0, 0.0, 0.0, 0.0), 150)
+    v = axis("AxisV", unreal.LinearColor(0.0, 1.0, 0.0, 0.0), 350)
+    uv = node(unreal.MaterialExpressionAppendVector, -900, 250)
+    mel.connect_material_expressions(u, "", uv, "A")
+    mel.connect_material_expressions(v, "", uv, "B")
+    tile = node(unreal.MaterialExpressionScalarParameter, -900, 450)
+    tile.set_editor_property("parameter_name", "TileCm")
+    tile.set_editor_property("default_value", 200.0)
+    scaled = node(unreal.MaterialExpressionDivide, -700, 300)
+    mel.connect_material_expressions(uv, "", scaled, "A")
+    mel.connect_material_expressions(tile, "", scaled, "B")
+
+    base = node(unreal.MaterialExpressionTextureSampleParameter2D, -500, 0)
+    base.set_editor_property("parameter_name", "BaseTex")
+    mel.connect_material_expressions(scaled, "", base, "UVs")
+    tint = node(unreal.MaterialExpressionVectorParameter, -500, 250)
+    tint.set_editor_property("parameter_name", "Tint")
+    tint.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+    color = node(unreal.MaterialExpressionMultiply, -250, 100)
+    mel.connect_material_expressions(base, "RGB", color, "A")
+    mel.connect_material_expressions(tint, "", color, "B")
+    mel.connect_material_property(color, "", unreal.MaterialProperty.MP_BASE_COLOR)
+
+    emissive = node(unreal.MaterialExpressionScalarParameter, -500, 450)
+    emissive.set_editor_property("parameter_name", "Emissive")
+    emissive.set_editor_property("default_value", 0.0)
+    glow = node(unreal.MaterialExpressionMultiply, -250, 400)
+    mel.connect_material_expressions(color, "", glow, "A")
+    mel.connect_material_expressions(emissive, "", glow, "B")
+    mel.connect_material_property(glow, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+    rough = node(unreal.MaterialExpressionScalarParameter, -500, 600)
+    rough.set_editor_property("parameter_name", "Roughness")
+    rough.set_editor_property("default_value", 0.85)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    mel.recompile_material(mat)
+    unreal.log(f"SOFRA_ROOM materyal: {TILE_MASTER} kayit={eal.save_asset(TILE_MASTER)}")
+    return mat
+
+
+def import_room(prop_master, tile_master):
+    done = 0
+    for name, tiled, roughness in ROOM:
+        src = f"{ROOM_DIR}{name}.jpg"
+        if not os.path.exists(src):
+            unreal.log_warning(f"SOFRA_ROOM atlandi (doku yok): {src}")
+            continue
+        tex = import_file(src, ROOM_DEST, f"T_{name}_D")
+        if not tex:
+            unreal.log_error(f"SOFRA_ROOM doku gelmedi: {name}")
+            continue
+        if not tiled:
+            tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+            tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+        eal.save_asset(f"{ROOM_DEST}/T_{name}_D")
+        mi_path = f"{ROOM_DEST}/MI_{name}"
+        mi = eal.load_asset(mi_path) if eal.does_asset_exist(mi_path) else tools.create_asset(
+            f"MI_{name}", ROOM_DEST, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        mel.set_material_instance_parent(mi, tile_master if tiled else prop_master)
+        mel.set_material_instance_texture_parameter_value(mi, "BaseTex", tex)
+        mel.set_material_instance_scalar_parameter_value(mi, "Roughness", roughness)
+        mel.update_material_instance(mi)
+        eal.save_asset(mi_path)
+        unreal.log(f"SOFRA_ROOM {name}: hazir ({'doseme' if tiled else 'tek parca'})")
+        done += 1
+    unreal.log(f"SOFRA_ROOM bitti: {done} doku")
 
 
 def import_file(filename, dest, name, options=None):
@@ -258,6 +373,8 @@ def main():
         if import_model(cat, name, tris, metallic, roughness, body_master if name in BODY_MODELS else master):
             done += 1
     unreal.log(f"SOFRA_MODEL bitti: {done} model")
+    if not only or "Room" in only:
+        import_room(master, make_tile_master())
 
 
 main()

@@ -38,6 +38,9 @@ Tripo dışa aktarmada modeller yaklaşık 1 birim boyunda gelir, gerçek ölç�
 | Sol el | Characters/El_Sol | 19 cm uzunluk | 6k |
 | Kaftan kolu, koyu | Characters/Kol_Koyu | 30 cm boy, ağız Ø11 cm | 3k |
 | Kaftan kolu, kırmızı | Characters/Kol_Kirmizi | 30 cm boy, ağız Ø11 cm | 3k |
+| Duvar mumluğu (pirinç aplik + mum) | Props/Mumluk | 44 cm yükseklik | 3k |
+| Çeyiz sandığı | Props/Sandik | 110 cm uzunluk | 6k |
+| Asılı bakır raf (kaplarıyla) | Props/Raf | 120 cm genişlik | 9k |
 
 ## Notlar
 
@@ -56,3 +59,22 @@ Tripo dışa aktarmada modeller yaklaşık 1 birim boyunda gelir, gerçek ölç�
 - Kollar dik duran, iki ucu açık bir tüp; manşet (sırma şeritli geniş uç) altta. Silindir gibi boyuna esnetilebilir; manşet ele bakacak şekilde çevrilmeli.
 - Ellerin parmak yönü Tripo'dan geldiği gibi; içe aktarınca `IMPORT_ROTATION` ile ya da kodda döndürülmesi gerekebilir.
 - Bu modeller tek tek dışa aktarıldığı için dokular `<Ad>_basecolor.jpg` ve `<Ad>_normal.jpg` adıyla geliyor. `make_model_textures.py` bu adları da tanıyacak şekilde güncellendi; `import_models.py` listesine eklendiler.
+
+## Oda: dokular, süsler ve ışık
+
+Odanın kendisi (duvar, zemin, tavan) kodla kurulur (`SofraTestScene.cpp`); dokuları `Art/Room` altında:
+
+| Doku | Ne | Döşeme |
+|---|---|---|
+| `Art/Room/Duvar.jpg` | Kireç sıvalı, isli moloz taş duvar | 260 cm'de bir tekrar |
+| `Art/Room/Zemin.jpg` | Eski koyu ceviz tahta | 160 cm |
+| `Art/Room/Tavan.jpg` | Koyu ahşap tavan ve kirişler | 220 cm (kirişler 140) |
+| `Art/Room/YerKilimi.jpg` | Masanın altındaki Anadolu kilimi (kırmızı, madalyonlu) | tek parça, 520 × 290 cm |
+
+- Dokular dikişsiz (1024). `import_models.py` bunları `/Game/Sofra/Room` altına alır ve `M_Sofra_Tile` materyalini kurar: doku dünya konumuna göre döşenir, kutu büyüse de esnemez. Sahne her yüzey için `AxisU`, `AxisV`, `TileCm` ve karartma rengini (`Tint`) verir.
+- Dokular yoksa oda eski düz renkli kutulara döner; modeller yoksa graybox şekiller çıkar.
+- **Mumluk:** 6 adet, yan duvarlarda ve kapı duvarında. Her birinde alev ve sıcak, gölgesiz bir nokta ışık var. Masadaki mumları izler: her sönen mumla bir aplik söner (önce oyuncunun yanındakiler), hepsi sönünce (yanma) kapı duvarındaki son ikisi de söner ve oda kararır. Maskeli gelip mumları kıstığında aplikler de kısılır.
+- **Raf** sağ duvarda (misafirlerin arkasında), **Sandık** sol duvarda.
+- **Sis:** hacimsel sis, alevlerin çevresinde hafif hale. Laptopta yavaşlarsa `SofraTestScene.cpp` içinde `bVolumetricFog = false`.
+- **Post process:** pozlama sabit (3.5, değişmedi), kenar karartma, film greni, sıcak ve biraz soluk renk, alevlerde parlama, hafif renk sapması.
+- Kontrol: `Scripts\run_model_shots.bat` artık oda için de görüntü alır (`m13_oda` … `m17_kilim_tavan`).

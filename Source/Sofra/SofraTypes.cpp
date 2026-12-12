@@ -47,7 +47,7 @@ namespace SofraModels
 		FLogCategorySofraModels() : FLogCategory(TEXT("LogSofra")) {}
 	} LogSofraModels;
 
-	static const TCHAR* const PropNames[] = { TEXT("Masa"), TEXT("Sandalye"), TEXT("Kapi"), TEXT("Ekmek"), TEXT("Kase"), TEXT("Tabak"), TEXT("Kasik"), TEXT("Kadeh"), TEXT("Tuzluk"), TEXT("Samdan"), TEXT("Can"), TEXT("Kilim"), TEXT("Sini") };
+	static const TCHAR* const PropNames[] = { TEXT("Masa"), TEXT("Sandalye"), TEXT("Kapi"), TEXT("Ekmek"), TEXT("Kase"), TEXT("Tabak"), TEXT("Kasik"), TEXT("Kadeh"), TEXT("Tuzluk"), TEXT("Samdan"), TEXT("Can"), TEXT("Kilim"), TEXT("Sini"), TEXT("Mumluk"), TEXT("Sandik"), TEXT("Raf") };
 	static const TCHAR* const CharacterNames[] = { TEXT("Maske_Misafir"), TEXT("Maske_Maskeli"), TEXT("Maske_Yasli"), TEXT("Misafir_Govde"), TEXT("Maskeli_Govde") };
 
 	UStaticMesh* Find(FName Name)
