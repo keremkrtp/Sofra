@@ -1171,8 +1171,11 @@ private:
 	bool bIntroScene = false;
 	bool bIntroScenePlayed = false;
 	bool bIntroSkipping = false;
+	bool bIntroReached = false;
+	bool bIntroLifted = false;
 	bool bIntroGrabbed = false;
 	bool bIntroFlinched = false;
+	bool bIntroSnuffed = false;
 	bool bIntroPulled = false;
 	bool bIntroTakenLogged = false;
 	bool bIntroRelit = false;
