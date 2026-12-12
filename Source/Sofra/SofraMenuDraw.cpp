@@ -215,7 +215,8 @@ void ASofraHUD::LogMenuLayout(const TCHAR* Screen)
 	static const bool bLogRows = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
 	if (bLogRows && MenuHitRows.Num() > 0)
 	{
-		UE_LOG(LogTemp, Log, TEXT("GIRDI menu satirlari (%s, ekran %.0fx%.0f):%s"), *MenuHitRows[0].Name, Canvas->ClipX, Canvas->ClipY, *Centers);
+		// Eski bicim: ilk satirin adi buyuk harfle (DEVAM, BASLA) - real_input_test.ps1 buna bakar.
+		UE_LOG(LogTemp, Log, TEXT("GIRDI menu satirlari (%s, ekran %.0fx%.0f):%s"), *MenuHitRows[0].Name.ToUpper(), Canvas->ClipX, Canvas->ClipY, *Centers);
 	}
 }
 
@@ -440,6 +441,8 @@ bool ASofraHUD::DrawUiAim(const ASofraDirector* D, bool bRing)
 	{
 		return true;
 	}
+	// Menu kapali: bir sonraki acilista 'Menu duzeni' yeniden loglansin.
+	LastLayoutKey.Reset();
 	// 64x64 dokular ekran ortasinda; 720p'de cok kuculmesin.
 	const float Size = 64.f * FMath::Max(UiS(), 0.75f);
 	const float X = Canvas->ClipX * 0.5f - Size * 0.5f;
