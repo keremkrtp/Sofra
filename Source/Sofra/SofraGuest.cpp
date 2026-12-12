@@ -10,6 +10,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "TextureResource.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -80,6 +82,134 @@ namespace
 		const float Width = WidthCm / SleeveCuffUnits;
 		const FVector Origin = StartPt - AxisZ * (LocalStart * ScaleZ);
 		return FTransform(FRotationMatrix::MakeFromZ(AxisZ).ToQuat(), Origin, FVector(Width, Width, ScaleZ));
+	}
+
+	/** Omuz kapaklari ve dirsekler icin dokuma kaftan kumasi (duz renk yerine kumasi andiran doku ve kabartma). */
+	void EnsureKaftanClothTextures(UTexture2D*& OutDiffuse, UTexture2D*& OutNormal)
+	{
+		static UTexture2D* CachedDiff = nullptr;
+		static UTexture2D* CachedNorm = nullptr;
+		if (CachedDiff && CachedNorm)
+		{
+			OutDiffuse = CachedDiff;
+			OutNormal = CachedNorm;
+			return;
+		}
+		constexpr int32 Size = 128;
+		auto Hash = [](int32 X, int32 Y, int32 Seed) -> float
+		{
+			uint32 H = static_cast<uint32>(X * 374761393 + Y * 668265263 + Seed * 1442695041);
+			H = (H ^ (H >> 13)) * 1274126177u;
+			return static_cast<float>((H ^ (H >> 16)) & 0xFFFF) / 65535.f;
+		};
+
+		TArray<float> HeightMap;
+		HeightMap.SetNum(Size * Size);
+
+		CachedDiff = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+		CachedNorm = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+		if (!CachedDiff || !CachedNorm || !CachedDiff->GetPlatformData() || !CachedNorm->GetPlatformData())
+		{
+			CachedDiff = CachedNorm = nullptr;
+			OutDiffuse = OutNormal = nullptr;
+			return;
+		}
+		CachedDiff->AddToRoot();
+		CachedNorm->AddToRoot();
+		CachedDiff->SRGB = true;
+		CachedNorm->SRGB = false;
+		CachedDiff->AddressX = TA_Wrap;
+		CachedDiff->AddressY = TA_Wrap;
+		CachedNorm->AddressX = TA_Wrap;
+		CachedNorm->AddressY = TA_Wrap;
+
+		FTexture2DMipMap& DiffMip = CachedDiff->GetPlatformData()->Mips[0];
+		uint8* DiffPx = static_cast<uint8*>(DiffMip.BulkData.Lock(LOCK_READ_WRITE));
+		for (int32 Y = 0; Y < Size; ++Y)
+		{
+			for (int32 X = 0; X < Size; ++X)
+			{
+				const float U = static_cast<float>(X) / Size;
+				const float V = static_cast<float>(Y) / Size;
+				// Yumusak yun/keten kaftan dokusu: hafif dikey kivrim tonlamasi ve ince kumas tanecigi (kaba cizgisiz).
+				const float Fold = 0.5f + 0.5f * FMath::Sin(U * 2.f * PI * 2.f + 0.4f * FMath::Sin(V * 2.f * PI));
+				const float SoftMottle = 0.5f + 0.5f * FMath::Sin(U * 2.f * PI * 3.f + V * 2.f * PI * 2.f) * FMath::Cos(V * 2.f * PI * 3.f);
+				const float FineWeave = (((X + Y) & 1) == 0 ? 0.54f : 0.46f);
+				const float Grain = Hash(X, Y, 17) - 0.5f;
+				const float ThreadVar = (Hash(X / 2, 0, 31) - 0.5f) * 0.04f + (Hash(0, Y / 2, 53) - 0.5f) * 0.04f;
+
+				const float H = 0.50f + (Fold - 0.5f) * 0.22f + (FineWeave - 0.5f) * 0.16f + Grain * 0.14f;
+				HeightMap[Y * Size + X] = H;
+
+				// Ortalama parlaklik ~205 (linear ~0.62); Tint ile gercek kaftan rengine oturtulur.
+				const float Lum = FMath::Clamp(0.77f + (Fold - 0.5f) * 0.10f + (SoftMottle - 0.5f) * 0.08f + (FineWeave - 0.5f) * 0.06f + Grain * 0.09f + ThreadVar, 0.58f, 0.94f);
+				const uint8 R = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Lum * 255.f), 0, 255));
+				const uint8 G = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Lum * 0.95f * 255.f), 0, 255));
+				const uint8 B = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Lum * 0.92f * 255.f), 0, 255));
+				uint8* P = DiffPx + (Y * Size + X) * 4;
+				P[0] = B;
+				P[1] = G;
+				P[2] = R;
+				P[3] = 255;
+			}
+		}
+		DiffMip.BulkData.Unlock();
+		CachedDiff->UpdateResource();
+
+		FTexture2DMipMap& NormMip = CachedNorm->GetPlatformData()->Mips[0];
+		uint8* NormPx = static_cast<uint8*>(NormMip.BulkData.Lock(LOCK_READ_WRITE));
+		for (int32 Y = 0; Y < Size; ++Y)
+		{
+			for (int32 X = 0; X < Size; ++X)
+			{
+				const float HL = HeightMap[Y * Size + ((X - 1 + Size) % Size)];
+				const float HR = HeightMap[Y * Size + ((X + 1) % Size)];
+				const float HU = HeightMap[((Y - 1 + Size) % Size) * Size + X];
+				const float HD = HeightMap[((Y + 1) % Size) * Size + X];
+				FVector N((HL - HR) * 0.35f, (HU - HD) * 0.35f, 1.f);
+				N.Normalize();
+				uint8* P = NormPx + (Y * Size + X) * 4;
+				P[0] = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt((N.Z * 0.5f + 0.5f) * 255.f), 0, 255));
+				P[1] = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt((N.Y * 0.5f + 0.5f) * 255.f), 0, 255));
+				P[2] = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt((N.X * 0.5f + 0.5f) * 255.f), 0, 255));
+				P[3] = 255;
+			}
+		}
+		NormMip.BulkData.Unlock();
+		CachedNorm->UpdateResource();
+
+		OutDiffuse = CachedDiff;
+		OutNormal = CachedNorm;
+	}
+
+	bool PaintKaftanCloth(UStaticMeshComponent* Comp, const FLinearColor& ClothColor)
+	{
+		if (!Comp)
+		{
+			return false;
+		}
+		UMaterialInterface* PropMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sofra/Materials/M_Sofra_Prop.M_Sofra_Prop"));
+		UTexture2D* Diff = nullptr;
+		UTexture2D* Norm = nullptr;
+		EnsureKaftanClothTextures(Diff, Norm);
+		if (!PropMaster || !Diff || !Norm)
+		{
+			return false;
+		}
+		UMaterialInstanceDynamic* MID = Comp->CreateDynamicMaterialInstance(0, PropMaster);
+		if (!MID)
+		{
+			return false;
+		}
+		// Doku ortalama dogrusal parlakligi ~0.62; hafifce koyu tutularak govde kumasina kaynasir.
+		const FLinearColor Tint(ClothColor.R / 0.68f, ClothColor.G / 0.68f, ClothColor.B / 0.68f, 1.f);
+		MID->SetTextureParameterValue(TEXT("BaseTex"), Diff);
+		MID->SetTextureParameterValue(TEXT("NormalTex"), Norm);
+		MID->SetVectorParameterValue(TEXT("Tint"), Tint);
+		MID->SetScalarParameterValue(TEXT("Emissive"), 0.f);
+		MID->SetScalarParameterValue(TEXT("Roughness"), 0.94f);
+		MID->SetScalarParameterValue(TEXT("Metallic"), 0.f);
+		return true;
 	}
 }
 
@@ -234,6 +364,8 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 	EatPeriod = FMath::FRandRange(2.3f, 3.2f);
 	EatPhase = FMath::FRand();
+	BreathPhase = FMath::FRandRange(0.f, 2.f * PI);
+	BreathSpeed = FMath::FRandRange(1.15f, 1.55f);
 	if (bGrayboxColors)
 	{
 		const FLinearColor Robe = bElder ? FLinearColor(0.16f, 0.02f, 0.02f) : FLinearColor(0.035f, 0.03f, 0.04f);
@@ -292,7 +424,13 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 			SofraGraybox::Paint(ArmRight, Cloth, 0.f, 0.94f);
 			SofraGraybox::Paint(HandLeft, HandSkin, 0.f, 0.78f);
 			SofraGraybox::Paint(HandRight, HandSkin, 0.f, 0.78f);
-			for (UStaticMeshComponent* Part : SleeveParts) { SofraGraybox::Paint(Part, Cloth, 0.f, 0.94f); }
+			for (UStaticMeshComponent* Part : SleeveParts)
+			{
+				if (!PaintKaftanCloth(Part, Cloth))
+				{
+					SofraGraybox::Paint(Part, Cloth, 0.f, 0.94f);
+				}
+			}
 			for (UStaticMeshComponent* Part : CuffTrimParts) { SofraGraybox::Paint(Part, CuffTrim, 0.f, 0.92f); }
 			for (UStaticMeshComponent* Part : SkinParts) { SofraGraybox::Paint(Part, HandSkin, 0.f, 0.78f); }
 			// Kaftan kolu modeli: dokudaki kirmizi (0.245, 0.056, 0.052) x Tint = yukaridaki kumas rengi.
@@ -355,6 +493,12 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 		HandSpoon->SetVisibility(false);
 	}
 	SetEatStyle(EatStyle);
+	if (Body)
+	{
+		BodyBaseLoc = Body->GetRelativeLocation();
+		BodyBaseScale = Body->GetRelativeScale3D();
+		bBodyBaseCaptured = true;
+	}
 }
 
 void ASofraGuest::SetStaring(bool bInStaring)
@@ -716,6 +860,14 @@ void ASofraGuest::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	TickHands(DeltaSeconds);
+
+	// Yalnizca govde cok hafif nefesle inip kalkar; kafa, maske, el ve kol hedefleri degismez.
+	if (Body && bBodyBaseCaptured && !bFrozen && GetWorld())
+	{
+		const float Breath = FMath::Sin(GetWorld()->GetTimeSeconds() * BreathSpeed + BreathPhase);
+		Body->SetRelativeLocation(BodyBaseLoc + FVector(0.f, 0.f, Breath * 0.42f));
+		Body->SetRelativeScale3D(BodyBaseScale * FVector(1.f + Breath * 0.007f, 1.f + Breath * 0.005f, 1.f));
+	}
 
 	if (NodLeft > 0.f)
 	{

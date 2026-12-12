@@ -194,6 +194,13 @@ private:
 	TWeakObjectPtr<UStaticMeshComponent> TableSpoonMesh;
 	FHandState Hands[2];
 
+	/** Nefes animasyonu: yalnizca govde cok hafif inip kalkar, kafa ve kol hedefleri degismez. */
+	FVector BodyBaseLoc = FVector::ZeroVector;
+	FVector BodyBaseScale = FVector::OneVector;
+	float BreathPhase = 0.f;
+	float BreathSpeed = 1.3f;
+	bool bBodyBaseCaptured = false;
+
 	/** Lokma ve kasigin baglandigi tutma cerceveleri (avuc ortasi, olceksiz). */
 	UPROPERTY()
 	TObjectPtr<USceneComponent> GripLeft;
