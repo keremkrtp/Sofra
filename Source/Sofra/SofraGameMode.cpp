@@ -12,6 +12,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
 #include "TextureResource.h"
 
@@ -84,6 +85,15 @@ void ASofraHUD::DrawHUD()
 	const ASofraDirector* D = Director.Get();
 	const bool bPaused = D && D->IsPaused();
 	const bool bTitle = D && D->IsTitleScreen();
+	if (bPaused || bTitle)
+	{
+		UpdateMenuMouseHover(Director.Get());
+	}
+	else
+	{
+		MenuHitRows.Reset();
+		bHasMenuMouse = false;
+	}
 	const ASofraPlayerPawn* Pawn = Cast<ASofraPlayerPawn>(GetOwningPawn());
 	const float Width = Canvas->ClipX;
 	const float Height = Canvas->ClipY;
@@ -304,14 +314,19 @@ void ASofraHUD::DrawMenuRows(const FString* Labels, const FString* Values, int32
 	const float LabelX = BoxLeft + 42.f * TextScale;
 	const float ValueX = BoxLeft + BoxW - 22.f * TextScale;
 	const int32 RowFontSize = FMath::RoundToInt32(19.f * TextScale);
+	const bool bCanMeasure = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer();
+	const FSlateFontInfo MeasureFont = bCanMeasure ? FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(RowFontSize, 8)) : FSlateFontInfo();
+
+	MenuHitRows.Reset(Count);
+	MenuTextScale = TextScale;
 
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		const float RowY = Height * (StartYRatio + Index * StepYRatio);
+		const float BoxTop = RowY - BoxH * 0.5f;
 		const bool bSel = (Index == Selected);
 		if (bSel)
 		{
-			const float BoxTop = RowY - BoxH * 0.5f;
 			DrawRect(FLinearColor(0.86f, 0.72f, 0.44f, 0.22f), BoxLeft, BoxTop, BoxW, BoxH);
 			DrawRect(FLinearColor(0.98f, 0.88f, 0.62f, 0.95f), BoxLeft, BoxTop, 5.f * TextScale, BoxH);
 			DrawRect(FLinearColor(0.94f, 0.82f, 0.56f, 0.45f), BoxLeft, BoxTop, BoxW, 1.f);
@@ -320,10 +335,105 @@ void ASofraHUD::DrawMenuRows(const FString* Labels, const FString* Values, int32
 		}
 		const FLinearColor RowColor = bSel ? FLinearColor(1.0f, 0.96f, 0.84f, 1.f) : FLinearColor(0.76f, 0.71f, 0.62f, 0.92f);
 		DrawMenuText(Labels[Index], LabelX, RowY, RowFontSize, RowColor, -1, true, true);
-		if (Values && !Values[Index].IsEmpty())
+		const bool bHasVal = Values && !Values[Index].IsEmpty();
+		float ValW = 100.f * TextScale;
+		if (bHasVal)
 		{
+			if (bCanMeasure)
+			{
+				ValW = static_cast<float>(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Values[Index], MeasureFont).X);
+			}
 			const FLinearColor ValColor = bSel ? FLinearColor(1.0f, 0.92f, 0.68f, 1.f) : FLinearColor(0.72f, 0.67f, 0.58f, 0.90f);
 			DrawMenuText(Values[Index], ValueX, RowY, RowFontSize, ValColor, 1, true, true);
+		}
+		FMenuHitRow Hit;
+		Hit.Left = BoxLeft;
+		Hit.Right = BoxLeft + BoxW;
+		Hit.Top = BoxTop;
+		Hit.Bottom = BoxTop + BoxH;
+		Hit.ValueLeft = ValueX - ValW;
+		Hit.ValueMidX = ValueX - ValW * 0.5f;
+		Hit.bHasValue = bHasVal;
+		MenuHitRows.Add(Hit);
+	}
+}
+
+void ASofraHUD::UpdateMenuMouseHover(ASofraDirector* D)
+{
+	if (!D || !D->IsMenuOpen() || MenuHitRows.Num() == 0)
+	{
+		return;
+	}
+	const APlayerController* PC = GetOwningPlayerController();
+	float MX = 0.f;
+	float MY = 0.f;
+	if (!PC || !PC->GetMousePosition(MX, MY))
+	{
+		return;
+	}
+	if (!bHasMenuMouse)
+	{
+		LastMenuMouseX = MX;
+		LastMenuMouseY = MY;
+		bHasMenuMouse = true;
+		return;
+	}
+	// Fare oynamadiysa klavye secimini ezme.
+	if (FMath::Abs(MX - LastMenuMouseX) < 0.5f && FMath::Abs(MY - LastMenuMouseY) < 0.5f)
+	{
+		return;
+	}
+	LastMenuMouseX = MX;
+	LastMenuMouseY = MY;
+	for (int32 Index = 0; Index < MenuHitRows.Num(); ++Index)
+	{
+		const FMenuHitRow& Row = MenuHitRows[Index];
+		if (MX >= Row.Left && MX <= Row.Right && MY >= Row.Top && MY <= Row.Bottom)
+		{
+			D->SetMenuSelection(Index);
+			break;
+		}
+	}
+}
+
+void ASofraHUD::HandleMenuClick(ASofraDirector* D)
+{
+	if (!D || !D->IsMenuOpen() || MenuHitRows.Num() == 0)
+	{
+		return;
+	}
+	const APlayerController* PC = GetOwningPlayerController();
+	float MX = 0.f;
+	float MY = 0.f;
+	if (!PC || !PC->GetMousePosition(MX, MY))
+	{
+		return;
+	}
+	for (int32 Index = 0; Index < MenuHitRows.Num(); ++Index)
+	{
+		const FMenuHitRow& Row = MenuHitRows[Index];
+		if (MX >= Row.Left && MX <= Row.Right && MY >= Row.Top && MY <= Row.Bottom)
+		{
+			D->SetMenuSelection(Index);
+			if (Row.bHasValue)
+			{
+				// < ve > isaretlerinin ya da satirin sol/sag yarisinin tiklanmasi degeri azaltir/artirir.
+				int32 Delta = 1;
+				if (MX >= Row.ValueLeft - 10.f * MenuTextScale)
+				{
+					Delta = (MX < Row.ValueMidX) ? -1 : 1;
+				}
+				else
+				{
+					Delta = (MX < (Row.Left + Row.Right) * 0.5f) ? -1 : 1;
+				}
+				D->PauseMenuAdjust(Delta);
+			}
+			else
+			{
+				D->PauseMenuSelect();
+			}
+			break;
 		}
 	}
 }

@@ -184,6 +184,7 @@ private:
 	void OnMenuLeft();
 	void OnMenuRight();
 	void OnMenuSelect();
+	void OnMenuClick();
 	ASofraDirector* GetDirector();
 
 	UPROPERTY(Transient)

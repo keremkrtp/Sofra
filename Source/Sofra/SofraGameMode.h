@@ -20,9 +20,23 @@ class SOFRA_API ASofraHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+	/** Acilis ve duraklatma menulerinde fare sol tiklamasini isler. */
+	void HandleMenuClick(ASofraDirector* D);
 
 private:
+	struct FMenuHitRow
+	{
+		float Left = 0.f;
+		float Right = 0.f;
+		float Top = 0.f;
+		float Bottom = 0.f;
+		float ValueLeft = 0.f;
+		float ValueMidX = 0.f;
+		bool bHasValue = false;
+	};
+
 	void EnsureVignette();
+	void UpdateMenuMouseHover(ASofraDirector* D);
 
 	/** Kart yazisi: ekranin ortasina hizali tek satir. CenterY ekran yuksekligine oran (0-1). */
 	void DrawCardLine(const FString& Text, float CenterY, int32 PointSize, const FLinearColor& Color);
@@ -48,6 +62,13 @@ private:
 	/** Sag ust kose FPS sayaci icin ~0.5 sn yumusatilmis kare suresi. */
 	double LastFpsTime = 0.0;
 	float SmoothedFrameTime = 1.f / 60.f;
+
+	/** Menu fare secimi ve tiklama alanlari (son cizilen menuye ait). */
+	TArray<FMenuHitRow> MenuHitRows;
+	float LastMenuMouseX = -1.f;
+	float LastMenuMouseY = -1.f;
+	bool bHasMenuMouse = false;
+	float MenuTextScale = 1.f;
 };
 
 UCLASS()

@@ -905,6 +905,7 @@ void ASofraDirector::SetPaused(bool bNewPaused)
 		bPausedHeart = HeartComponent && HeartComponent->IsPlaying();
 		if (bPausedHeart) { HeartComponent->SetPaused(true); }
 		UGameplayStatics::SetGamePaused(this, true);
+		SyncMenuCursor();
 		UE_LOG(LogSofra, Log, TEXT("Duraklat: acildi"));
 	}
 	else
@@ -915,11 +916,7 @@ void ASofraDirector::SetPaused(bool bNewPaused)
 		if (bPausedHeart && HeartComponent) { HeartComponent->SetPaused(false); }
 		bPausedMusic = false;
 		bPausedHeart = false;
-		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
-		{
-			PC->SetInputMode(FInputModeGameOnly());
-			PC->bShowMouseCursor = false;
-		}
+		SyncMenuCursor();
 		UE_LOG(LogSofra, Log, TEXT("Duraklat: kapandi"));
 	}
 }
@@ -1025,7 +1022,60 @@ void ASofraDirector::EnterTitleScreen()
 			PC->SetViewTarget(Cam);
 		}
 	}
+	SyncMenuCursor();
 	UE_LOG(LogSofra, Log, TEXT("Acilis ekrani: acildi"));
+}
+
+void ASofraDirector::SyncMenuCursor()
+{
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	if (!PC)
+	{
+		return;
+	}
+	const bool bShowCursor = bPaused || (bTitleScreen && !bTitleStarting);
+	if (bShowCursor)
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(Mode);
+		PC->bShowMouseCursor = true;
+		PC->CurrentMouseCursor = EMouseCursor::Default;
+	}
+	else
+	{
+		PC->bShowMouseCursor = false;
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->FlushPressedKeys();
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().SetAllUserFocusToGameViewport();
+		}
+	}
+}
+
+void ASofraDirector::SetMenuSelection(int32 NewSelection)
+{
+	if (bTitleScreen)
+	{
+		if (bTitleStarting) { return; }
+		const int32 RowCount = bTitleSettings ? 6 : 3;
+		if (NewSelection >= 0 && NewSelection < RowCount)
+		{
+			TitleSelection = NewSelection;
+		}
+		return;
+	}
+	if (bPaused && NewSelection >= 0 && NewSelection < 8)
+	{
+		PauseSelection = NewSelection;
+	}
+}
+
+bool ASofraDirector::WasRecentlyUnpaused() const
+{
+	return GetWorld() && (GetWorld()->GetRealTimeSeconds() - UnpausedRealTime < 0.2f);
 }
 
 void ASofraDirector::FinishTitleToGame()
@@ -1040,10 +1090,9 @@ void ASofraDirector::FinishTitleToGame()
 		if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
 		{
 			PC->SetViewTarget(Pawn);
-			PC->SetInputMode(FInputModeGameOnly());
-			PC->bShowMouseCursor = false;
 		}
 	}
+	SyncMenuCursor();
 	Service = ESofraService::Bread;
 	StartService(true);
 	bIntro = true;
@@ -1163,6 +1212,7 @@ void ASofraDirector::PauseMenuSelect()
 			{
 				bTitleStarting = true;
 				FadeTarget = 1.f;
+				SyncMenuCursor();
 				UE_LOG(LogSofra, Log, TEXT("Acilis ekrani: basla"));
 			}
 			else if (TitleSelection == 1)
@@ -5096,6 +5146,8 @@ void ASofraDirector::TickPauseShotTest()
 	case 2:
 		if (RealNow - PauseShotRealTime >= 0.3f)
 		{
+			const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+			UE_LOG(LogSofra, Log, TEXT("TEST duraklatma imlec=%d (1 olmali)"), (PC && PC->bShowMouseCursor) ? 1 : 0);
 			TestShot(TEXT("p1_duraklat.png"));
 			PauseShotRealTime = RealNow;
 			PauseShotStep = 3;
@@ -5166,8 +5218,9 @@ void ASofraDirector::TickPauseShotTest()
 	case 8:
 		if (GetWorld()->GetTimeSeconds() - PauseShotGameMark >= 2.f)
 		{
-			UE_LOG(LogSofra, Log, TEXT("TEST devam: oyun zamani +%.2f sn ilerledi, kontrol ipucu opaklik=%.2f"),
-				GetWorld()->GetTimeSeconds() - PauseShotGameMark, ControlsHintAlpha);
+			const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+			UE_LOG(LogSofra, Log, TEXT("TEST devam: oyun zamani +%.2f sn ilerledi, kontrol ipucu opaklik=%.2f, imlec=%d (0 olmali)"),
+				GetWorld()->GetTimeSeconds() - PauseShotGameMark, ControlsHintAlpha, (PC && PC->bShowMouseCursor) ? 1 : 0);
 			TestShot(TEXT("p3_devam.png"));
 			PauseShotRealTime = RealNow;
 			PauseShotStep = 9;
@@ -5196,6 +5249,8 @@ void ASofraDirector::TickTitleShotTest()
 	case 1:
 		if (bTitleScreen && Fade <= 0.02f && TitleTime >= 1.5f)
 		{
+			const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+			UE_LOG(LogSofra, Log, TEXT("TEST acilis imlec=%d (1 olmali)"), (PC && PC->bShowMouseCursor) ? 1 : 0);
 			TestShot(TEXT("t1_acilis.png"));
 			TitleShotRealTime = RealNow;
 			TitleShotStep = 2;
@@ -5235,8 +5290,9 @@ void ASofraDirector::TickTitleShotTest()
 	case 5:
 		if (RealNow - TitleShotMark >= 3.0f)
 		{
-			UE_LOG(LogSofra, Log, TEXT("TEST acilis: basladi, acilis ekrani=%d, acilis karti=%d, servis=%s"),
-				bTitleScreen ? 1 : 0, bIntro ? 1 : 0, ServiceName(Service));
+			const APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+			UE_LOG(LogSofra, Log, TEXT("TEST acilis: basladi, acilis ekrani=%d, acilis karti=%d, imlec=%d (0 olmali), servis=%s"),
+				bTitleScreen ? 1 : 0, bIntro ? 1 : 0, (PC && PC->bShowMouseCursor) ? 1 : 0, ServiceName(Service));
 			TestShot(TEXT("t3_basladi.png"));
 			TitleShotRealTime = RealNow;
 			TitleShotStep = 6;

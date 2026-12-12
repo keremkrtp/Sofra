@@ -1,5 +1,6 @@
 #include "SofraPlayerPawn.h"
 #include "SofraDirector.h"
+#include "SofraGameMode.h"
 #include "SofraInteractable.h"
 #include "SofraTypes.h"
 #include "Camera/CameraComponent.h"
@@ -258,6 +259,7 @@ void ASofraPlayerPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		BindMenu(EKeys::Right, &ASofraPlayerPawn::OnMenuRight, false);
 		BindMenu(EKeys::Enter, &ASofraPlayerPawn::OnMenuSelect, false);
 		BindMenu(EKeys::SpaceBar, &ASofraPlayerPawn::OnMenuSelect, false);
+		BindMenu(EKeys::LeftMouseButton, &ASofraPlayerPawn::OnMenuClick, false);
 
 		// Herhangi bir tus: acilis kartini gecer. Tusu tuketmez ki diger baglamalar calissin.
 		FInputKeyBinding& AnyKeyBinding = PlayerInputComponent->BindKey(EKeys::AnyKey, IE_Pressed, this, &ASofraPlayerPawn::OnAnyKey);
@@ -277,8 +279,15 @@ void ASofraPlayerPawn::PawnClientRestart()
 			Subsystem->ClearAllMappings();
 			Subsystem->AddMappingContext(MappingContext, 0);
 		}
-		PC->SetInputMode(FInputModeGameOnly());
-		PC->bShowMouseCursor = false;
+		if (ASofraDirector* D = GetDirector(); D && D->IsMenuOpen())
+		{
+			D->SyncMenuCursor();
+		}
+		else
+		{
+			PC->SetInputMode(FInputModeGameOnly());
+			PC->bShowMouseCursor = false;
+		}
 	}
 	ApplyLook();
 }
@@ -361,7 +370,7 @@ void ASofraPlayerPawn::OnInteract(const FInputActionValue& Value)
 	// Odak bos olsa da bildirilir: elde tutulan nesne (tuzluk, kadeh) bakis yonune gore kullanilir.
 	if (ASofraDirector* D = GetDirector())
 	{
-		if (D->IsTitleScreen())
+		if (D->IsTitleScreen() || D->WasRecentlyUnpaused())
 		{
 			return;
 		}
@@ -504,6 +513,20 @@ void ASofraPlayerPawn::OnMenuSelect()
 	if (ASofraDirector* D = GetDirector(); D && D->IsMenuOpen())
 	{
 		D->PauseMenuSelect();
+	}
+}
+
+void ASofraPlayerPawn::OnMenuClick()
+{
+	if (ASofraDirector* D = GetDirector(); D && D->IsMenuOpen())
+	{
+		if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			if (ASofraHUD* HUD = Cast<ASofraHUD>(PC->GetHUD()))
+			{
+				HUD->HandleMenuClick(D);
+			}
+		}
 	}
 }
 

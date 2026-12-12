@@ -378,6 +378,9 @@ public:
 	bool IsMenuOpen() const { return bPaused || bTitleScreen; }
 	int32 GetTitleSelection() const { return TitleSelection; }
 	void EnterTitleScreen();
+	void SyncMenuCursor();
+	void SetMenuSelection(int32 NewSelection);
+	bool WasRecentlyUnpaused() const;
 	void SetPaused(bool bNewPaused);
 	void TogglePause();
 	int32 GetPauseSelection() const { return PauseSelection; }
