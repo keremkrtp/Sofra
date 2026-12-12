@@ -454,6 +454,12 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 	{
 		bShowProp = EatStyle == ESofraEatStyle::Spoon || (EatStyle == ESofraEatStyle::Bread && EatPhase > 0.3f && EatPhase < 0.85f);
 	}
+	// Kasik modeli yeme elini izler (yalanci, el degisimi): gorunus ayni, yalniz bagli oldugu el degisir.
+	USceneComponent* EatComp = bEatLeft ? HandLeft.Get() : HandRight.Get();
+	if (EatComp && HandSpoon->GetAttachParent() != EatComp)
+	{
+		HandSpoon->AttachToComponent(EatComp, FAttachmentTransformRules::KeepRelativeTransform);
+	}
 	const bool bShowSpoon = bShowProp && EatStyle == ESofraEatStyle::Spoon && bHasSpoonModel;
 	HandSpoon->SetVisibility(bShowSpoon);
 	HandProp->SetVisibility(bShowProp && !bShowSpoon);
