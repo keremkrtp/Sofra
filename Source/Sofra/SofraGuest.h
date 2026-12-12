@@ -174,6 +174,18 @@ private:
 
 	/** Kaftan kollari ve eller icin yalnizca gorsel alt bilesenler. */
 	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ForearmLeft;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ForearmRight;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ElbowLeft;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> ElbowRight;
+
+	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> SleeveParts;
 
 	UPROPERTY()

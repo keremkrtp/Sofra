@@ -80,10 +80,18 @@ ASofraGuest::ASofraGuest()
 	HandRight = MakePart(TEXT("HandRight"), SphereMesh.Object, FVector::OneVector);
 	ArmLeft = MakePart(TEXT("ArmLeft"), CylinderMesh.Object, FVector(0.055f, 0.055f, 0.3f));
 	ArmRight = MakePart(TEXT("ArmRight"), CylinderMesh.Object, FVector(0.055f, 0.055f, 0.3f));
+	ForearmLeft = MakePart(TEXT("ForearmLeft"), CylinderMesh.Object, FVector(0.055f, 0.055f, 0.3f));
+	ForearmRight = MakePart(TEXT("ForearmRight"), CylinderMesh.Object, FVector(0.055f, 0.055f, 0.3f));
+	ElbowLeft = MakePart(TEXT("ElbowLeft"), SphereMesh.Object, FVector(0.079f, 0.079f, 0.079f));
+	ElbowRight = MakePart(TEXT("ElbowRight"), SphereMesh.Object, FVector(0.079f, 0.079f, 0.079f));
 	HandLeft->SetVisibility(false, false);
 	HandRight->SetVisibility(false, false);
 	ArmLeft->SetVisibility(false, false);
 	ArmRight->SetVisibility(false, false);
+	ForearmLeft->SetVisibility(false, false);
+	ForearmRight->SetVisibility(false, false);
+	SleeveParts.Add(ElbowLeft);
+	SleeveParts.Add(ElbowRight);
 
 	// Kaftan yenleri ve parmakli/basparmakli eller: hareket kodu Arm/Hand bilesenlerini surer, alt parcalar izler.
 	auto MakeChild = [this](USceneComponent* Parent, const FString& Name, UStaticMesh* MeshAsset, const FVector& Loc, const FRotator& Rot, const FVector& Scale)
@@ -103,19 +111,23 @@ ASofraGuest::ASofraGuest()
 		const float Side = bRight ? 1.f : -1.f;
 		const TCHAR* Tag = bRight ? TEXT("Right") : TEXT("Left");
 		UStaticMeshComponent* Arm = bRight ? ArmRight.Get() : ArmLeft.Get();
+		UStaticMeshComponent* Forearm = bRight ? ForearmRight.Get() : ForearmLeft.Get();
 		UStaticMeshComponent* Hand = bRight ? HandRight.Get() : HandLeft.Get();
 
 		// Omuz kapagi: M_Sofra_Body kirpmasindan kalan duz kesik acikligini kaftan rengiyle kapatir.
 		SleeveParts.Add(MakeChild(Root, FString::Printf(TEXT("ShoulderCap_%s"), Tag), SphereMesh.Object, FVector(-0.5f, 16.0f * Side, 94.5f), FRotator(-6.f, 0.f, -10.f * Side), FVector(0.19f, 0.115f, 0.225f)));
 
-		// Ust kol daralmasi, on kol ve bilekte genisleyen kaftan yeni (Arm yerel Z: -50 omuz, +50 el).
-		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmUpper_%s"), Tag), ConeMesh.Object, FVector(0.f, 0.f, -5.f), FRotator::ZeroRotator, FVector(1.93f, 1.93f, 0.94f)));
-		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmForearm_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 8.f), FRotator::ZeroRotator, FVector(1.20f, 1.20f, 0.50f)));
-		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmCuffFlare_%s"), Tag), ConeMesh.Object, FVector(0.f, 0.f, 25.f), FRotator(180.f, 0.f, 0.f), FVector(1.52f, 1.52f, 0.18f)));
-		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmCuff_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 36.f), FRotator::ZeroRotator, FVector(1.52f, 1.52f, 0.10f)));
-		CuffTrimParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmCuffTrim_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 40.0f), FRotator::ZeroRotator, FVector(1.57f, 1.57f, 0.028f)));
-		CuffInnerParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmCuffInner_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 41.1f), FRotator::ZeroRotator, FVector(1.30f, 1.30f, 0.01f)));
-		SkinParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmWrist_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 44.f), FRotator::ZeroRotator, FVector(0.70f, 0.70f, 0.12f)));
+		// Ust kol (Arm yerel Z: -50 omuz, +50 dirsek): omuz kapagiyla kesintisiz birlesen kaftan yeni.
+		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmUpper_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator, FVector(1.42f, 1.42f, 1.02f)));
+		SleeveParts.Add(MakeChild(Arm, FString::Printf(TEXT("ArmUpperFlare_%s"), Tag), ConeMesh.Object, FVector(0.f, 0.f, -8.f), FRotator::ZeroRotator, FVector(1.58f, 1.58f, 0.78f)));
+
+		// On kol (Forearm yerel Z: -50 dirsek, +50 el): bilekte genisleyen kaftan yeni ve manset.
+		SleeveParts.Add(MakeChild(Forearm, FString::Printf(TEXT("ArmForearm_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, -16.f), FRotator::ZeroRotator, FVector(1.26f, 1.26f, 0.68f)));
+		SleeveParts.Add(MakeChild(Forearm, FString::Printf(TEXT("ArmCuffFlare_%s"), Tag), ConeMesh.Object, FVector(0.f, 0.f, 12.f), FRotator(180.f, 0.f, 0.f), FVector(1.54f, 1.54f, 0.28f)));
+		SleeveParts.Add(MakeChild(Forearm, FString::Printf(TEXT("ArmCuff_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 31.f), FRotator::ZeroRotator, FVector(1.54f, 1.54f, 0.14f)));
+		CuffTrimParts.Add(MakeChild(Forearm, FString::Printf(TEXT("ArmCuffTrim_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 37.5f), FRotator::ZeroRotator, FVector(1.59f, 1.59f, 0.036f)));
+		CuffInnerParts.Add(MakeChild(Forearm, FString::Printf(TEXT("ArmCuffInner_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 39.2f), FRotator::ZeroRotator, FVector(1.32f, 1.32f, 0.012f)));
+		SkinParts.Add(MakeChild(Forearm, FString::Printf(TEXT("ArmWrist_%s"), Tag), CylinderMesh.Object, FVector(0.f, 0.f, 44.f), FRotator::ZeroRotator, FVector(0.70f, 0.70f, 0.16f)));
 
 		// Yassi avuc, hafif kivrik parmak kutlesi ve ic tarafta basparmak.
 		SkinParts.Add(MakeChild(Hand, FString::Printf(TEXT("HandPalm_%s"), Tag), SphereMesh.Object, FVector(-0.8f, 0.f, 0.f), FRotator(-4.f, 0.f, 0.f), FVector(0.090f, 0.076f, 0.026f)));
@@ -345,9 +357,12 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 
 	UStaticMeshComponent* HandComps[2] = { HandLeft, HandRight };
 	UStaticMeshComponent* ArmComps[2] = { ArmLeft, ArmRight };
+	UStaticMeshComponent* ForearmComps[2] = { ForearmLeft, ForearmRight };
+	UStaticMeshComponent* ElbowComps[2] = { ElbowLeft, ElbowRight };
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		const bool bRight = Index == 1;
+		const float Side = bRight ? 1.f : -1.f;
 		FHandState& Hand = Hands[Index];
 		FVector Want = Hand.Local;
 		float Speed = Hand.Speed;
@@ -373,7 +388,7 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			}
 		}
 
-		const FVector Shoulder(ShoulderRight.X, ShoulderRight.Y * (bRight ? 1.f : -1.f), ShoulderRight.Z);
+		const FVector Shoulder(ShoulderRight.X, ShoulderRight.Y * Side, ShoulderRight.Z);
 		const FVector Stretch = Want - Shoulder;
 		if (Stretch.SizeSquared() > FMath::Square(ArmReach))
 		{
@@ -386,12 +401,41 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 		}
 
 		Hand.Local = FMath::VInterpTo(Hand.Local, Want, DeltaSeconds, Speed);
-		HandComps[Index]->SetRelativeLocation(Hand.Local);
 
-		// Kol: omuzdan ele gerilen ince silindir.
+		// Iki kemikli IK: sabit boylu ust kol ve on kol; dirsek disa ve asagi bukulur.
+		const float UpperLen = 35.f;
+		const float ForearmLen = 34.f;
 		const FVector Delta = Hand.Local - Shoulder;
-		ArmComps[Index]->SetRelativeLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
-		ArmComps[Index]->SetRelativeScale3D(FVector(0.055f, 0.055f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+		const float Dist = FMath::Max(Delta.Size(), 1.f);
+		const FVector Dir = Delta / Dist;
+		const float MaxLen = UpperLen + ForearmLen;
+		const float StretchScale = Dist > MaxLen * 0.985f ? Dist / (MaxLen * 0.985f) : 1.f;
+		const float L1 = UpperLen * StretchScale;
+		const float L2 = ForearmLen * StretchScale;
+		const float ClampedDist = FMath::Clamp(Dist, FMath::Abs(L1 - L2) + 0.5f, L1 + L2 - 0.1f);
+		const float Along = (L1 * L1 + ClampedDist * ClampedDist - L2 * L2) / (2.f * ClampedDist);
+		const float Bend = FMath::Sqrt(FMath::Max(L1 * L1 - Along * Along, 0.f));
+
+		const FVector PoleHint(0.f, 0.65f * Side, -0.76f);
+		FVector PoleDir = PoleHint - Dir * FVector::DotProduct(PoleHint, Dir);
+		if (!PoleDir.Normalize())
+		{
+			PoleDir = FVector(0.f, Side, -1.f).GetSafeNormal();
+		}
+		const FVector Elbow = Shoulder + Dir * Along + PoleDir * Bend;
+
+		const FVector UpperDelta = Elbow - Shoulder;
+		ArmComps[Index]->SetRelativeLocationAndRotation(Shoulder + UpperDelta * 0.5f, FRotationMatrix::MakeFromZ(UpperDelta).Rotator());
+		ArmComps[Index]->SetRelativeScale3D(FVector(0.055f, 0.055f, FMath::Max(UpperDelta.Size(), 1.f) / 100.f));
+		ElbowComps[Index]->SetRelativeLocation(Elbow);
+
+		const FVector ForearmDelta = Hand.Local - Elbow;
+		ForearmComps[Index]->SetRelativeLocationAndRotation(Elbow + ForearmDelta * 0.5f, FRotationMatrix::MakeFromZ(ForearmDelta).Rotator());
+		ForearmComps[Index]->SetRelativeScale3D(FVector(0.055f, 0.055f, FMath::Max(ForearmDelta.Size(), 1.f) / 100.f));
+
+		// El on kolun yonunu izler; bilek avucla uyumlu acida bulusur.
+		const FRotator ForearmRot = ForearmDelta.Rotation();
+		HandComps[Index]->SetRelativeLocationAndRotation(Hand.Local, FRotator(FMath::Clamp(ForearmRot.Pitch * 0.45f, -25.f, 25.f), ForearmRot.Yaw, 0.f));
 	}
 
 	// Sag eldeki lokma/kasik: sadece yerken (yakalanip donunca da elde kalir).
