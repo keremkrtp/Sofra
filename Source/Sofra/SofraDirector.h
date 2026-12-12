@@ -775,6 +775,9 @@ private:
 	float HumanSubAt = -1.f;
 	int32 HumanStartService = -1;
 	int32 HumanSaltTries = 0;
+	int32 HumanWrongHand = 0;
+	int32 HumanWrongHandWarn = 0;
+	float HumanBurnAt = -1.f;
 	bool bHumanEyeDanger = false;
 	float HumanEyeReactAt = -1.f;
 	float HumanEyeAccMax = 0.f;

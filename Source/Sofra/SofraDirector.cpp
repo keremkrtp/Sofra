@@ -1672,7 +1672,8 @@ void ASofraDirector::JumpToService(ESofraService NewService)
 
 void ASofraDirector::CompleteService()
 {
-	if (bServiceDone)
+	// Yanma sonrasi (bFailed) servis tamamlanmaz: yanan servis bastan oynanir, bir sonrakine gecilmez.
+	if (bServiceDone || bFailed)
 	{
 		return;
 	}
@@ -1696,6 +1697,13 @@ void ASofraDirector::CompleteService()
 
 void ASofraDirector::AdvanceService()
 {
+	// Yalniz tamamlanmis servisten ilerlenir; arada yanip bastan baslamissa (StartService bServiceDone'u sifirlar)
+	// geciken cagri yok sayilir (Kerem'in logu: yanmadan sonra 'tuz' ardindan hemen 'kadeh').
+	if (!bServiceDone || bFailed)
+	{
+		UE_LOG(LogSofra, Warning, TEXT("Servis ilerletme yok sayildi (%s tamamlanmadi)."), ServiceName(Service));
+		return;
+	}
 	if (Service != ESofraService::Done)
 	{
 		Service = static_cast<ESofraService>(static_cast<uint8>(Service) + 1);
@@ -1982,6 +1990,8 @@ bool ASofraDirector::CanSwapNow() const
 void ASofraDirector::DoubleBell()
 {
 	bEatLeftNow = !bEatLeftNow;
+	// El degisti: degisimden sonraki ilk yanlis el yeniden uyari (can gitmez).
+	bHandWarned = false;
 	SwapAt = GetWorld()->GetTimeSeconds();
 	--SwapsLeft;
 	NextSwapClock = 1.e9f;
@@ -3802,6 +3812,7 @@ bool ASofraDirector::WarnWrongHand(const FVector& HandAt, bool bWrongLeft)
 		return false;
 	}
 	bHandWarned = true;
+	++HumanWrongHandWarn;
 	NudgeShots(TEXT("yanlis_el"), 1);
 	ResolveRing(3, &HandAt);
 	bHoldInput[0] = bHoldInput[1] = false;
@@ -3855,6 +3866,7 @@ bool ASofraDirector::WarnWrongHand(const FVector& HandAt, bool bWrongLeft)
 void ASofraDirector::TriggerViolation(FName RuleId)
 {
 	++HumanFaults;
+	if (RuleId == Rule_WrongHand) { ++HumanWrongHand; }
 	if (RuleId == Rule_EyeContact && HumanMode >= 8) { ++HumanEyeViol; UE_LOG(LogSofra, Log, TEXT("INSAN goz: IHLAL (yon %d)."), (int32)EyeDir); }
 	ResolveRing(2);
 	ShowBalanceArc(false);
@@ -4497,8 +4509,8 @@ void ASofraDirector::PickUp(ASofraInteractable* Item)
 		SaltGiver.Reset();
 		bSaltOffering = false;
 		UE_LOG(LogSofra, Log, TEXT("Ele alindi: %s (%s el)"), *Item->ItemId.ToString(), bHeldLeft ? TEXT("sol") : TEXT("sag"));
-		// Tuzluk soldaki komsudan gelir: geldigi taraftaki elle (sol) alinir.
-		if (!bHeldLeft)
+		// Tek el kurali (kadehle ayni): yemek eli yer, OBUR el tutar. Varsayilan yemek eli sag -> tuzluk sol elle.
+		if (bHeldLeft != !bEatLeftNow)
 		{
 			SaltFail(Rule_WrongHand, TEXT("tuzlugu yanlis elle aldi"));
 			return;
@@ -4509,7 +4521,7 @@ void ASofraDirector::PickUp(ASofraInteractable* Item)
 		const float Win = SaltHoldWin[FMath::Clamp(SaltRound, 0, 2)];
 		GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, Win, false);
 		ShowTimingRing(Item->GetActorLocation(), Win, Item);
-		UE_LOG(LogSofra, Log, TEXT("Tuz: alindi (sol el), tur %d/%d, %.1f sn."), SaltRound + 1, SaltRounds, Win);
+		UE_LOG(LogSofra, Log, TEXT("Tuz: alindi (%s el), tur %d/%d, %.1f sn."), bHeldLeft ? TEXT("sol") : TEXT("sag"), SaltRound + 1, SaltRounds, Win);
 		return;
 	}
 	UE_LOG(LogSofra, Log, TEXT("Ele alindi: %s (%s el)"), *Item->ItemId.ToString(), bHeldLeft ? TEXT("sol") : TEXT("sag"));
@@ -4684,7 +4696,7 @@ void ASofraDirector::SaltHop()
 	GetWorldTimerManager().SetTimer(DutyTimer, this, &ASofraDirector::DutyTimeout, Win, false);
 	ShowTimingRing(SaltOfferSpot, Win, FindItem(Item_Salt));
 	UE_LOG(LogSofra, Log, TEXT("Tuzluk oyuncuya uzatildi."));
-	UE_LOG(LogSofra, Log, TEXT("Tuz turu %d/%d (yon=sag): pencere %.1f sn."), SaltRound + 1, SaltRounds, Win);
+	UE_LOG(LogSofra, Log, TEXT("Tuz turu %d/%d (yon=sag, el=%s): pencere %.1f sn."), SaltRound + 1, SaltRounds, bEatLeftNow ? TEXT("sag") : TEXT("sol"), Win);
 }
 
 void ASofraDirector::SaltFail(FName Rule, const TCHAR* Why)
@@ -4708,7 +4720,7 @@ void ASofraDirector::SaltFail(FName Rule, const TCHAR* Why)
 	if (Rule == Rule_SaltDropped && WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.5f, 0.6f); }
 	const FVector At = Salt ? Salt->GetActorLocation() : SaltOfferSpot;
 	UE_LOG(LogSofra, Log, TEXT("Tuz: hata %s (%s), tur %d/%d."), *Rule.ToString(), Why, SaltRound + 1, SaltRounds);
-	WorkFault(Rule, Why, &At);
+	if (!(Rule == Rule_WrongHand && WarnWrongHand(At, bInteractLeft))) { WorkFault(Rule, Why, &At); }
 	SaltNextRound(true);
 }
 
@@ -4874,7 +4886,7 @@ void ASofraDirector::GobletFault(FName Rule, const TCHAR* Why)
 		MoveProp(Goblet, HomeLocation(Goblet), HT ? HT->Rotator() : Goblet->GetActorRotation(), 0.3f);
 	}
 	UE_LOG(LogSofra, Log, TEXT("Kadeh: hata %s (%s), kadeh %d/%d."), *Rule.ToString(), Why, GobletRound + 1, GobletRounds);
-	WorkFault(Rule, Why, &At);
+	if (!(Rule == Rule_WrongHand && WarnWrongHand(At, !bGobletLeft))) { WorkFault(Rule, Why, &At); }
 	GobletStartRound();
 }
 
@@ -6405,7 +6417,7 @@ void ASofraDirector::TickHumanTest()
 			if (bHumanHeld) { Release(); }
 			if (PC && Camera) { PC->SetControlRotation((Salt->GetActorLocation() - Camera->GetCameraLocation()).Rotation()); }
 			if (HumanSub != 1) { HumanSub = 1; HumanSubAt = T + Rng.FRandRange(0.4f, 1.2f); }
-			else if (T >= HumanSubAt) { Tap(Salt, HumanSaltTries > 0); ++HumanSaltTries; HumanSub = 2; HumanSubAt = T + Rng.FRandRange(0.5f, 0.9f); }
+			else if (T >= HumanSubAt) { Tap(Salt, HumanSaltTries > 0 ? !bEatLeftNow : bEatLeftNow); ++HumanSaltTries; HumanSub = 2; HumanSubAt = T + Rng.FRandRange(0.5f, 0.9f); }
 		}
 		else if (Service == ESofraService::Salt && Held.IsValid() && Held.Get() == Salt)
 		{
@@ -6503,9 +6515,10 @@ void ASofraDirector::TickHumanTest()
 	{
 		// Tuz/kadeh: servis bitince (ya da yaninca / 240 sn) biter. Acemi en cok 1 can, pasif yanmali.
 		const bool bLeft = HumanStartService >= 0 && (int32)Service != HumanStartService;
-		bDone = bLeft || bHumanBurned || T > 240.f;
+		if (bHumanBurned && HumanBurnAt < 0.f) { HumanBurnAt = T; }
+		bDone = bLeft || (bHumanBurned && (HumanMode <= 9 || T - HumanBurnAt > 12.f)) || T > 240.f;
 		bPass = HumanMode <= 9 ? (bLeft && !bHumanBurned && Lost <= 1) : bHumanBurned;
-		if (bDone) { UE_LOG(LogSofra, Log, TEXT("INSAN TESTI goz: en uzun tepki birikimi %.2f sn, goz ihlali %d."), HumanEyeAccMax, HumanEyeViol); }
+		if (bDone) { UE_LOG(LogSofra, Log, TEXT("INSAN TESTI goz: en uzun tepki birikimi %.2f sn, goz ihlali %d. Yanlis el: uyari %d, ihlal %d."), HumanEyeAccMax, HumanEyeViol, HumanWrongHandWarn, HumanWrongHand); }
 	}
 	else if (HumanMode == 5) { bDone = HumanSpills >= 2 || bHumanBurned || T > 120.f || (Service == ESofraService::Soup && BitesLeft <= 0); bPass = HumanSpills >= 2 && !bHumanFirstSpill; }
 	if (bDone)
@@ -7258,7 +7271,7 @@ void ASofraDirector::TickFlowTest()
 		{
 			if (SaltRound == 0) { TestShot(TEXT("f7_tuz_uzatildi.png")); }
 			const bool bWrong = bTestWrong && SaltRound == 0 && GetCandlesLeft() >= 2;
-			Click(Salt, !bWrong);
+			Click(Salt, bWrong ? bEatLeftNow : !bEatLeftNow);
 			TestSub = 2; TestStepTime = Now;
 		}
 		else if (TestSub == 2 && InStep > 0.5f) { AimAtFood(); TestSub = 3; TestStepTime = Now; }
