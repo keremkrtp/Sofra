@@ -102,6 +102,9 @@ void ASofraMasked::OnConstruction(const FTransform& Transform)
 		// El maske gibi kemik rengi ve hafif isir: los masada hemen secilsin.
 		SofraGraybox::Paint(Hand, FLinearColor(0.85f, 0.82f, 0.74f), 0.9f, 0.5f);
 		SofraGraybox::Paint(Arm, Robe);
+		// Gercek el: soluk, kemik rengine yakin ve hafif isiyan (dokudaki ten x Tint). Kol koyu kaftan.
+		bHandModel = SofraLimbs::SetupHand(Hand, true, FLinearColor(2.2f, 4.4f, 8.f), 0.55f);
+		bSleeveModel = SofraLimbs::SetupSleeve(Arm, false, FLinearColor(0.9f, 0.85f, 1.1f));
 
 		// Govde: A pozunda, statik (rig yok). Uzun gorunsun diye 2 m; kendi kafasi var, kure kafa gizlenir.
 		if (UMaterialInstanceDynamic* BodyMaterial = SofraModels::Fit(Body, TEXT("Maskeli_Govde"), SofraModels::EFit::Height, 200.f))
@@ -221,10 +224,31 @@ void ASofraMasked::TickHand(float DeltaSeconds)
 	const FVector At = FMath::Lerp(Rest, HandTarget, FMath::SmoothStep(0.f, 1.f, ReachAlpha));
 	FVector Flat = At - Shoulder;
 	Flat.Z = 0.f;
-	Hand->SetWorldLocationAndRotation(At, FRotator(0.f, Flat.Rotation().Yaw, 0.f));
-	const FVector Delta = At - Shoulder;
-	Arm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
-	Arm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+	FVector ArmEnd = At;
+	if (bHandModel)
+	{
+		// Uzun, kemikli el: avuc asagi, parmaklar masaya dogru hafif egik; yavasca titrer.
+		const float Time = GetWorld()->GetTimeSeconds();
+		const FVector Shake(0.f, 0.f, 0.25f * FMath::Sin(Time * 9.f) * ReachAlpha);
+		const FVector Forward = (Flat.GetSafeNormal() + FVector(0.f, 0.f, -0.45f)).GetSafeNormal();
+		const FTransform HandXf = SofraLimbs::HandTransform(true, At + Shake, Forward, SofraLimbs::HandUp(true, Forward, 8.f), 22.f);
+		Hand->SetWorldTransform(HandXf);
+		ArmEnd = SofraLimbs::Wrist(true, HandXf) + Forward * 1.5f;
+	}
+	else
+	{
+		Hand->SetWorldLocationAndRotation(At, FRotator(0.f, Flat.Rotation().Yaw, 0.f));
+	}
+	if (bSleeveModel)
+	{
+		Arm->SetWorldTransform(SofraLimbs::SleeveTransform(Shoulder, ArmEnd, 12.f));
+	}
+	else
+	{
+		const FVector Delta = ArmEnd - Shoulder;
+		Arm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+		Arm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+	}
 }
 
 void ASofraMasked::SetHalted(bool bInHalted)

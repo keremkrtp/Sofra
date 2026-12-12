@@ -95,3 +95,32 @@ namespace SofraModels
 	/** Tek satir: "Modeller: N/18 yuklendi" (eksikler adlariyla). */
 	SOFRA_API void LogLoaded();
 }
+
+/**
+ * Eller (El_Sag, El_Sol) ve kaftan kollari (Kol_Koyu, Kol_Kirmizi). Tripo elleri dosyada egik duruyor: parmak yonu,
+ * el sirti, avuc ortasi ve bilek modelden olculup burada tutulur; donusumler ebeveyn uzayinda hesaplanir
+ * (oyuncu ve maskeli dunya, misafir aktor uzayi kullanir). Model yoksa Setup* false doner, cagiran kure/silindire duser.
+ */
+namespace SofraLimbs
+{
+	/** Ele modeli ve ten rengini takar. Emissive: karanlikta okunsun diye hafif isima. */
+	SOFRA_API bool SetupHand(UStaticMeshComponent* Comp, bool bRight, const FLinearColor& Tint, float Emissive = 0.05f);
+
+	/** Kaftan kolunu takar: bRed ise kirmizi (misafir, yasli), degilse koyu (oyuncu, maskeli). */
+	SOFRA_API bool SetupSleeve(UStaticMeshComponent* Comp, bool bRed, const FLinearColor& Tint);
+
+	/**
+	 * El sirtinin yonu: dunya yukarisi, parmak ekseni etrafinda RollDeg kadar ice cevrilmis (0 avuc asagi,
+	 * 90 basparmak yukarda, avuc iceri bakar).
+	 */
+	SOFRA_API FVector HandUp(bool bRight, const FVector& Forward, float RollDeg);
+
+	/** Avuc ortasi Palm'da, parmaklar Forward'a, el sirti Up'a bakan el; boyu LengthCm (bilekten parmak ucuna). */
+	SOFRA_API FTransform HandTransform(bool bRight, const FVector& Palm, const FVector& Forward, const FVector& Up, float LengthCm = 19.f);
+
+	/** HandTransform'un bilegi (kolun bittigi yer). */
+	SOFRA_API FVector Wrist(bool bRight, const FTransform& Hand);
+
+	/** Omuzdan bilege kaftan kolu; manset (genis uc) bilekte, capi CuffCm. */
+	SOFRA_API FTransform SleeveTransform(const FVector& Shoulder, const FVector& WristPoint, float CuffCm);
+}

@@ -315,14 +315,15 @@ namespace
 		const FVector Forward = Rotation.Vector();
 		const float Height = 44.f;
 		FVector FlameAt;
-		if (AStaticMeshActor* Model3D = Model(World, TEXT("Mumluk"), WallPoint, EFit::Height, Height, Rotation, false, true))
+		// Tek tek disa aktarilan Tripo modellerinin (Mumluk, Raf, Sandik) onu yerel +Y: odaya bakan yone 90 derece eksik dondurulur.
+		if (AStaticMeshActor* Model3D = Model(World, TEXT("Mumluk"), WallPoint, EFit::Height, Height, FRotator(0.f, Yaw - 90.f, 0.f), false, true))
 		{
-			// Modelin onu +X: arka plaka duvara yaslansin diye derinliginin yarisi kadar one alinir.
+			// Arka plaka duvara yaslansin diye derinliginin (yerel Y) yarisi kadar one alinir.
 			const FVector Size = Model3D->GetStaticMeshComponent()->GetStaticMesh()->GetBoundingBox().GetSize() * Model3D->GetActorScale3D().X;
-			Model3D->AddActorWorldOffset(Forward * Size.X * 0.5f);
+			Model3D->AddActorWorldOffset(Forward * Size.Y * 0.5f);
 			Tune(Model3D, FLinearColor(0.8f, 0.75f, 0.7f));
-			// Mum aplikin onunde ve en ust noktasinda: alev fitilin hemen ustune.
-			FlameAt = WallPoint + Forward * Size.X * 0.78f + FVector(0.f, 0.f, Size.Z * 0.5f + 1.5f);
+			// Mum kolun ucunda ve modelin en ust noktasinda: alev fitilin hemen ustune.
+			FlameAt = WallPoint + Forward * Size.Y * 0.8f + FVector(0.f, 0.f, Size.Z * 0.5f + 1.5f);
 		}
 		else
 		{
@@ -670,11 +671,11 @@ void SofraTestScene::Build(UWorld* World)
 	// Duvar susleri: yaslinin arkasinda kilim, yaninda sini.
 	WallGlow.Emplace(Tune(Model(World, TEXT("Kilim"), FVector(686.f, 0.f, 172.f), EFit::Height, 170.f, FaceRoom, false, true), FLinearColor::White, 0.9f), 0.9f);
 	WallGlow.Emplace(Tune(Model(World, TEXT("Sini"), FVector(684.f, -175.f, 180.f), EFit::Longest, 60.f, FaceRoom, false, true), FLinearColor::White, 1.f), 1.f);
-	// Yan duvarlar: sagda asili bakir raf, solda ceyiz sandigi.
+	// Yan duvarlar: sagda asili bakir raf, solda ceyiz sandigi. Onleri yerel +Y (bkz. PlaceSconce).
 	{
-		AStaticMeshActor* Shelf = Model(World, TEXT("Raf"), FVector(-25.f, 522.f, 150.f), EFit::Longest, 120.f, FRotator(0.f, -90.f, 0.f), false, true);
+		AStaticMeshActor* Shelf = Model(World, TEXT("Raf"), FVector(-25.f, 522.f, 150.f), EFit::Longest, 120.f, FRotator(0.f, 180.f, 0.f), false, true);
 		WallGlow.Emplace(Tune(Shelf, FLinearColor(0.8f, 0.75f, 0.7f), 0.35f), 0.35f);
-		AStaticMeshActor* Chest = Model(World, TEXT("Sandik"), FVector(-25.f, -508.f, 0.f), EFit::Longest, 110.f, FRotator(0.f, 90.f, 0.f), true);
+		AStaticMeshActor* Chest = Model(World, TEXT("Sandik"), FVector(-25.f, -508.f, 0.f), EFit::Longest, 110.f, FRotator::ZeroRotator, true);
 		if (!Chest) { Chest = Box(World, FVector(-25.f, -508.f, 30.f), FVector(1.1f, 0.5f, 0.6f), Wood); }
 		WallGlow.Emplace(Tune(Chest, FLinearColor(0.7f, 0.64f, 0.6f), 0.3f), 0.3f);
 	}

@@ -1,5 +1,5 @@
 @echo off
-rem Sahne ve isik: derle, yeni modelleri (Mumluk, Sandik, Raf) ve oda dokularini iceri al, kontrol goruntulerini cek.
+rem Sahne ve isik: derle, yeni modelleri (Mumluk, Sandik, Raf, eller, kollar) ve oda dokularini iceri al, kontrol goruntulerini cek.
 rem Editor kapali olmali. Kayitlar: Saved\sahne_*.log, goruntuler: Saved\Shots\m*.png
 setlocal
 cd /d "%~dp0.."
@@ -17,7 +17,7 @@ if errorlevel 1 (
 )
 echo [2/3] Modeller ve oda dokulari iceri aliniyor...
 python "%~dp0make_model_textures.py" > Saved\sahne_2_doku.log 2>&1
-set SOFRA_ONLY=Mumluk,Sandik,Raf,Room
+set SOFRA_ONLY=Mumluk,Sandik,Raf,El_Sag,El_Sol,Kol_Koyu,Kol_Kirmizi,Room
 "%UE%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "%CD%\Sofra.uproject" -run=pythonscript -script="%~dp0import_models.py" -unattended -nosplash -nullrhi -nopause -stdout > Saved\sahne_2_import.log 2>&1
 set SOFRA_ONLY=
 echo [3/3] Kontrol goruntuleri cekiliyor...

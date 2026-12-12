@@ -96,6 +96,20 @@ void ASofraPlayerPawn::BeginPlay()
 	SofraGraybox::Paint(LeftHandMesh, FLinearColor(0.78f, 0.6f, 0.46f), 0.05f, 0.6f);
 	SofraGraybox::Paint(LeftArmMesh, FLinearColor(0.1f, 0.08f, 0.12f));
 	SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
+	// Gercek eller ve koyu kaftan kollari (Tripo). Model yoksa yukaridaki kure ve silindir kalir.
+	const FLinearColor Skin(0.86f, 0.8f, 0.76f);
+	bHandModels = SofraLimbs::SetupHand(HandMesh, true, Skin) && SofraLimbs::SetupHand(LeftHandMesh, false, Skin);
+	if (!bHandModels)
+	{
+		HandMesh->SetStaticMesh(MorselMesh->GetStaticMesh());
+		LeftHandMesh->SetStaticMesh(MorselMesh->GetStaticMesh());
+		HandMesh->SetWorldScale3D(FVector(0.14f, 0.11f, 0.07f));
+		LeftHandMesh->SetWorldScale3D(FVector(0.14f, 0.11f, 0.07f));
+		SofraGraybox::Paint(HandMesh, FLinearColor(0.78f, 0.6f, 0.46f), 0.05f, 0.6f);
+		SofraGraybox::Paint(LeftHandMesh, FLinearColor(0.78f, 0.6f, 0.46f), 0.05f, 0.6f);
+	}
+	const FLinearColor Cloth(1.4f, 1.25f, 1.6f);
+	bSleeveModels = SofraLimbs::SetupSleeve(ArmMesh, false, Cloth) && SofraLimbs::SetupSleeve(LeftArmMesh, false, Cloth);
 
 	// Muma odakta alan derinligi: ayarlar hazir, agirligi odakla birlikte acilir.
 	Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
@@ -451,17 +465,59 @@ void ASofraPlayerPawn::TickHand(float DeltaSeconds)
 	const FVector ActiveHand = bUseLeft ? LeftHandLocation : HandLocation;
 
 	// Iki el, iki kol: sag el sag omuzdan, sol el sol omuzdan cikar.
+	const float Time = GetWorld()->GetTimeSeconds();
+	const bool bBusy = HeldActor.IsValid() || bBiteHand || ReachLeft > 0.f;
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
 		const bool bLeftSide = Side == 1;
-		const FVector At = bLeftSide ? LeftHandLocation : HandLocation;
+		const bool bActive = bBusy && bLeftSide == bUseLeft;
+		FVector At = bLeftSide ? LeftHandLocation : HandLocation;
 		UStaticMeshComponent* SideHand = bLeftSide ? LeftHandMesh.Get() : HandMesh.Get();
 		UStaticMeshComponent* SideArm = bLeftSide ? LeftArmMesh.Get() : ArmMesh.Get();
-		SideHand->SetWorldLocationAndRotation(At, FRotator(0.f, BaseYaw, 0.f));
 		const FVector Shoulder = Body.TransformPosition(FVector(ShoulderOffset.X, bLeftSide ? -ShoulderOffset.Y : ShoulderOffset.Y, ShoulderOffset.Z));
-		const FVector Delta = At - Shoulder;
-		SideArm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
-		SideArm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+		if (!bHandModels)
+		{
+			SideHand->SetWorldLocationAndRotation(At, FRotator(0.f, BaseYaw, 0.f));
+			const FVector Delta = At - Shoulder;
+			SideArm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+			SideArm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+			continue;
+		}
+
+		// Bekleyen el masada nefesle hafifce inip kalkar; iki el ayni anda degil.
+		if (!bActive)
+		{
+			At.Z += 0.45f * FMath::Sin(Time * 1.6f + Side * 1.9f);
+			At.X += 0.25f * FMath::Sin(Time * 0.9f + Side * 2.7f);
+		}
+		// Parmaklar koldan devam eder ama yataya yakin; gevsek bilek: uclar hafif asagi.
+		const FVector ArmDir = At - Shoulder;
+		FVector Forward = FVector(ArmDir.X, ArmDir.Y, ArmDir.Z * 0.3f).GetSafeNormal();
+		Forward = (Forward + FVector(0.f, 0.f, bActive ? -0.38f : -0.22f)).GetSafeNormal();
+		// Hizli giderken parmaklar geriden gelir (bilek one, uclar geride kalir).
+		const FVector Velocity = (At - PrevHand[Side]) / FMath::Max(DeltaSeconds, 0.001f);
+		PrevHand[Side] = At;
+		const float Lag = FMath::Clamp(FVector::DotProduct(Velocity, Forward) / 500.f, -0.3f, 0.3f);
+		Forward = (Forward + FVector(0.f, 0.f, Lag)).GetSafeNormal();
+		// Avuc ice doner: bekleyen el az, uzanan daha cok, tutan el dik (kadehi yandan kavrar).
+		const float WantRoll = bActive ? (HeldActor.IsValid() ? 72.f : (bBiteHand ? 50.f : 38.f)) : 20.f;
+		HandRoll[Side] = FMath::FInterpTo(HandRoll[Side], WantRoll, DeltaSeconds, 7.f);
+		const bool bRightHand = !bLeftSide;
+		const FTransform HandXf = SofraLimbs::HandTransform(bRightHand, At, Forward, SofraLimbs::HandUp(bRightHand, Forward, HandRoll[Side]), 19.f);
+		SideHand->SetWorldTransform(HandXf);
+
+		// Kol bilekte biter; manset bilegi biraz orter.
+		const FVector WristAt = SofraLimbs::Wrist(bRightHand, HandXf) + Forward * 1.5f;
+		if (bSleeveModels)
+		{
+			SideArm->SetWorldTransform(SofraLimbs::SleeveTransform(Shoulder, WristAt, 11.5f));
+		}
+		else
+		{
+			const FVector Delta = WristAt - Shoulder;
+			SideArm->SetWorldLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+			SideArm->SetWorldScale3D(FVector(0.075f, 0.075f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+		}
 	}
 
 	// Eldeki lokma: parmaklarin ucunda, agza giderken gorunur.

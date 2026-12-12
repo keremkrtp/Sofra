@@ -48,7 +48,7 @@ namespace SofraModels
 	} LogSofraModels;
 
 	static const TCHAR* const PropNames[] = { TEXT("Masa"), TEXT("Sandalye"), TEXT("Kapi"), TEXT("Ekmek"), TEXT("Kase"), TEXT("Tabak"), TEXT("Kasik"), TEXT("Kadeh"), TEXT("Tuzluk"), TEXT("Samdan"), TEXT("Can"), TEXT("Kilim"), TEXT("Sini"), TEXT("Mumluk"), TEXT("Sandik"), TEXT("Raf") };
-	static const TCHAR* const CharacterNames[] = { TEXT("Maske_Misafir"), TEXT("Maske_Maskeli"), TEXT("Maske_Yasli"), TEXT("Misafir_Govde"), TEXT("Maskeli_Govde") };
+	static const TCHAR* const CharacterNames[] = { TEXT("Maske_Misafir"), TEXT("Maske_Maskeli"), TEXT("Maske_Yasli"), TEXT("Misafir_Govde"), TEXT("Maskeli_Govde"), TEXT("El_Sag"), TEXT("El_Sol"), TEXT("Kol_Koyu"), TEXT("Kol_Kirmizi") };
 
 	UStaticMesh* Find(FName Name)
 	{
@@ -122,5 +122,84 @@ namespace SofraModels
 		for (const TCHAR* Name : PropNames) { Check(Name); }
 		for (const TCHAR* Name : CharacterNames) { Check(Name); }
 		UE_LOG(LogSofraModels, Log, TEXT("Modeller: %d/%d yuklendi%s"), Loaded, Total, Missing.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (eksik: %s)"), *Missing));
+	}
+}
+
+namespace SofraLimbs
+{
+	/** Modelin kendi biriminde (cm, olceksiz) olculen el cercevesi. */
+	struct FHandData
+	{
+		FVector Forward;
+		FVector Up;
+		FVector Palm;
+		FVector WristPoint;
+		float Length;
+	};
+
+	// Olcum: modelin kose noktalari (asal eksenler + gorsel kontrol). Forward bilekten parmaklara, Up el sirti.
+	static const FHandData RightHand{ FVector(-0.562f, -0.329f, 0.7589f), FVector(-0.0751f, 0.934f, 0.3492f), FVector(-0.63f, 8.33f, 43.54f), FVector(23.65f, 19.99f, 4.69f), 120.32f };
+	static const FHandData LeftHand{ FVector(0.7254f, -0.083f, 0.6833f), FVector(-0.2128f, 0.917f, 0.3373f), FVector(-4.06f, 8.82f, 41.23f), FVector(-35.16f, -0.45f, 6.41f), 116.14f };
+	// Kol modelinin mansetinin capi (model birimi); boyu 100 birim, pivot manset ortasinda, +Z omza.
+	static const float SleeveCuffUnits = 41.f;
+	static const float SleeveLengthUnits = 100.f;
+
+	static const FHandData& Data(bool bRight) { return bRight ? RightHand : LeftHand; }
+
+	static UMaterialInstanceDynamic* Attach(UStaticMeshComponent* Comp, FName Name, const FLinearColor& Tint, float Emissive)
+	{
+		UStaticMesh* Mesh = Comp ? SofraModels::Find(Name) : nullptr;
+		if (!Mesh) { return nullptr; }
+		Comp->EmptyOverrideMaterials();
+		Comp->SetStaticMesh(Mesh);
+		UMaterialInstanceDynamic* MID = Comp->CreateDynamicMaterialInstance(0, Mesh->GetMaterial(0));
+		if (MID)
+		{
+			MID->SetVectorParameterValue(TEXT("Tint"), Tint);
+			MID->SetScalarParameterValue(TEXT("Emissive"), Emissive);
+		}
+		return MID;
+	}
+
+	bool SetupHand(UStaticMeshComponent* Comp, bool bRight, const FLinearColor& Tint, float Emissive)
+	{
+		return Attach(Comp, bRight ? TEXT("El_Sag") : TEXT("El_Sol"), Tint, Emissive) != nullptr;
+	}
+
+	bool SetupSleeve(UStaticMeshComponent* Comp, bool bRed, const FLinearColor& Tint)
+	{
+		return Attach(Comp, bRed ? TEXT("Kol_Kirmizi") : TEXT("Kol_Koyu"), Tint, 0.f) != nullptr;
+	}
+
+	FVector HandUp(bool bRight, const FVector& Forward, float RollDeg)
+	{
+		FVector Up = FVector::UpVector - Forward * FVector::DotProduct(FVector::UpVector, Forward);
+		if (!Up.Normalize()) { Up = FVector::ForwardVector; }
+		// El icin sag yan (UE: X ileri, Z yukari iken +Y). Sag elde sirt disa, avuc ice doner; solda tersi.
+		const FVector Side = FVector::CrossProduct(Up, Forward);
+		const float Radians = FMath::DegreesToRadians(RollDeg) * (bRight ? 1.f : -1.f);
+		return Up * FMath::Cos(Radians) + Side * FMath::Sin(Radians);
+	}
+
+	FTransform HandTransform(bool bRight, const FVector& Palm, const FVector& Forward, const FVector& Up, float LengthCm)
+	{
+		const FHandData& D = Data(bRight);
+		const FQuat Local = FRotationMatrix::MakeFromXZ(D.Forward, D.Up).ToQuat();
+		const FQuat Want = FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat();
+		const FQuat Rotation = Want * Local.Inverse();
+		const float Scale = LengthCm / D.Length;
+		return FTransform(Rotation, Palm - Rotation.RotateVector(D.Palm * Scale), FVector(Scale));
+	}
+
+	FVector Wrist(bool bRight, const FTransform& Hand)
+	{
+		return Hand.TransformPosition(Data(bRight).WristPoint);
+	}
+
+	FTransform SleeveTransform(const FVector& Shoulder, const FVector& WristPoint, float CuffCm)
+	{
+		const FVector Delta = Shoulder - WristPoint;
+		const float Width = CuffCm / SleeveCuffUnits;
+		return FTransform(FRotationMatrix::MakeFromZ(Delta).ToQuat(), WristPoint, FVector(Width, Width, FMath::Max(Delta.Size(), 1.f) / SleeveLengthUnits));
 	}
 }

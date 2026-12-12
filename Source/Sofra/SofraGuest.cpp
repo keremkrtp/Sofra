@@ -111,6 +111,10 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 		SofraGraybox::Paint(ArmRight, Sleeve);
 		SofraGraybox::Paint(PourStream, FLinearColor(0.45f, 0.01f, 0.02f), 1.5f, 0.3f);
 
+		// Gercek eller (Tripo). Yaslinin eli biraz daha soluk ve sari.
+		const FLinearColor HandTint = bElder ? FLinearColor(0.95f, 0.9f, 0.75f) : FLinearColor(0.85f, 0.8f, 0.76f);
+		bHandModels = SofraLimbs::SetupHand(HandLeft, false, HandTint) && SofraLimbs::SetupHand(HandRight, true, HandTint);
+
 		// Gercek govde: ayakta, A pozunda tek parca model. Materyal (M_Sofra_Body) yerel konuma gore kirpar:
 		// govde bileseninde kafa ve kollar gizlenir, kafa bileseninde yalniz boyun ustu gorunur.
 		// Olcek 175 cm; 42 cm asagi indirilir ki omuz (99) ve kafa (120) graybox'taki yerlerine gelsin:
@@ -131,8 +135,14 @@ void ASofraGuest::OnConstruction(const FTransform& Transform)
 			const FLinearColor HandSkin(0.42f, 0.24f, 0.16f);
 			SofraGraybox::Paint(ArmLeft, Cloth);
 			SofraGraybox::Paint(ArmRight, Cloth);
-			SofraGraybox::Paint(HandLeft, HandSkin, 0.05f, 0.6f);
-			SofraGraybox::Paint(HandRight, HandSkin, 0.05f, 0.6f);
+			if (!bHandModels)
+			{
+				SofraGraybox::Paint(HandLeft, HandSkin, 0.05f, 0.6f);
+				SofraGraybox::Paint(HandRight, HandSkin, 0.05f, 0.6f);
+			}
+			// Kaftan kolu modeli: dokudaki kirmizi (0.245, 0.056, 0.052) x Tint = yukaridaki kumas rengi.
+			const FLinearColor SleeveTint = bElder ? FLinearColor(0.53f, 0.21f, 0.2f) : FLinearColor(0.19f, 0.23f, 0.27f);
+			bSleeveModels = SofraLimbs::SetupSleeve(ArmLeft, true, SleeveTint) && SofraLimbs::SetupSleeve(ArmRight, true, SleeveTint);
 
 			// Kafa: donus ekseni boyunda olsun diye HeadPivot boyna iner; maske ayni kadar yukari kayar.
 			HeadLift = 120.f - NeckZ;
@@ -336,12 +346,46 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 		}
 
 		Hand.Local = FMath::VInterpTo(Hand.Local, Want, DeltaSeconds, Speed);
-		HandComps[Index]->SetRelativeLocation(Hand.Local);
+		if (!bHandModels)
+		{
+			HandComps[Index]->SetRelativeLocation(Hand.Local);
 
-		// Kol: omuzdan ele gerilen ince silindir.
-		const FVector Delta = Hand.Local - Shoulder;
-		ArmComps[Index]->SetRelativeLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
-		ArmComps[Index]->SetRelativeScale3D(FVector(0.055f, 0.055f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+			// Kol: omuzdan ele gerilen ince silindir.
+			const FVector Delta = Hand.Local - Shoulder;
+			ArmComps[Index]->SetRelativeLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+			ArmComps[Index]->SetRelativeScale3D(FVector(0.055f, 0.055f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+			continue;
+		}
+
+		// Gercek el: avuc ortasi Hand.Local'de. Masada bekleyen el nefesle hafifce oynar.
+		const bool bIdle = !Hand.bScripted && !bHold && !(bEating && bRight && !bBowing);
+		FVector Show = Hand.Local;
+		if (bIdle)
+		{
+			Show.Z += 0.35f * FMath::Sin(Time * 1.3f + EatPeriod * 3.f + Index * 1.7f);
+		}
+		const bool bMouth = !Hand.bScripted && !bHold && !bBowing && bEating && bRight && EatPhase >= 0.45f;
+		const FVector ArmDir = Show - Shoulder;
+		FVector Forward = FVector(ArmDir.X, ArmDir.Y, ArmDir.Z * 0.3f).GetSafeNormal();
+		// Agza giderken parmaklar yukari ve ice, masada gevsek ve hafif asagi.
+		Forward = (Forward + (bMouth ? FVector(0.f, bRight ? -0.35f : 0.35f, 0.5f) : FVector(0.f, 0.f, -0.25f))).GetSafeNormal();
+		const float WantRoll = bMouth ? 78.f : (Hand.bScripted ? 55.f : (bBowing ? 10.f : (bEating && bRight ? 32.f : 18.f)));
+		Hand.Roll = FMath::FInterpTo(Hand.Roll, WantRoll, DeltaSeconds, 5.f);
+		const FTransform HandXf = SofraLimbs::HandTransform(bRight, Show, Forward, SofraLimbs::HandUp(bRight, Forward, Hand.Roll), 18.f);
+		HandComps[Index]->SetRelativeTransform(HandXf);
+
+		// Kaftan kolu omuzdan bilege; manset bilegi biraz orter.
+		const FVector WristAt = SofraLimbs::Wrist(bRight, HandXf) + Forward * 1.5f;
+		if (bSleeveModels)
+		{
+			ArmComps[Index]->SetRelativeTransform(SofraLimbs::SleeveTransform(Shoulder, WristAt, 10.5f));
+		}
+		else
+		{
+			const FVector Delta = WristAt - Shoulder;
+			ArmComps[Index]->SetRelativeLocationAndRotation(Shoulder + Delta * 0.5f, FRotationMatrix::MakeFromZ(Delta).Rotator());
+			ArmComps[Index]->SetRelativeScale3D(FVector(0.055f, 0.055f, FMath::Max(Delta.Size(), 1.f) / 100.f));
+		}
 	}
 
 	// Sag eldeki lokma/kasik: sadece yerken (yakalanip donunca da elde kalir).

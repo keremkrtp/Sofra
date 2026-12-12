@@ -225,6 +225,13 @@ private:
 	float BlurWeight = 0.f;
 	bool bHandPlaced = false;
 
+	// Gercek el ve kaftan kolu modelleri takildi mi (yoksa kure ve silindir).
+	bool bHandModels = false;
+	bool bSleeveModels = false;
+	// Elin ice donusu (derece) ve onceki karedeki yeri (hiza gore bilek egilir). 0 sag, 1 sol.
+	float HandRoll[2] = { 22.f, 22.f };
+	FVector PrevHand[2] = { FVector::ZeroVector, FVector::ZeroVector };
+
 	// Lokma eli (yonetmen surer).
 	bool bBiteHand = false;
 	bool bBiteLeft = false;
