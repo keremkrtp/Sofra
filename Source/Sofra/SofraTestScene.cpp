@@ -833,6 +833,125 @@ namespace
 			}
 		}
 	}
+
+	static struct FLogCategorySofraAnimShot : public FLogCategory<ELogVerbosity::Log, ELogVerbosity::All>
+	{
+		FLogCategorySofraAnimShot() : FLogCategory(TEXT("LogSofra")) {}
+	} LogSofraAnimShot;
+
+	/**
+	 * -SofraAnimShot: kimse oynamazken Maskeli'yi sandalyelerin arkasindan yurutur ve yan kameradan
+	 * 0.25 sn arayla a01..a10 karelerini alir; ardindan iki oturan misafiri onden 3 sn boyunca a11..a16
+	 * kareleriyle goruntuleyip cikar.
+	 */
+	void StartAnimShots(UWorld* World)
+	{
+		ACameraActor* Camera = World->SpawnActor<ACameraActor>(FVector(20.f, 485.f, 108.f), FRotator::ZeroRotator);
+		Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+		Camera->GetCameraComponent()->SetFieldOfView(78.f);
+
+		// t=8.0 sn: golgelendirici ve acilis kararmasi oturduktan sonra Maskeli yurumeye baslar, yan kamera kurulur.
+		const float WalkStart = 8.0f;
+		{
+			FTimerHandle StartHandle;
+			World->GetTimerManager().SetTimer(StartHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, Camera]()
+			{
+				const FVector CamFrom(20.f, 485.f, 108.f);
+				const FVector CamAt(20.f, 195.f, 102.f);
+				Camera->SetActorLocationAndRotation(CamFrom, (CamAt - CamFrom).Rotation());
+				if (APlayerController* PC = World->GetFirstPlayerController()) { PC->SetViewTarget(Camera); }
+				for (TActorIterator<ASofraMasked> It(World); It; ++It)
+				{
+					It->BeginWalk();
+				}
+			}), WalkStart, false);
+		}
+
+		// Maskeli (640,330)->(330,195) yolunu ~2.0 sn'de gecer; t=WalkStart+2.65 sn'den itibaren sandalyelerin
+		// arkasinda (Y=195) duz yururken ardisik 0.25 sn arayla 10 kare (a01..a10) alinir.
+		const float FirstWalkShot = WalkStart + 2.65f;
+		const TSharedRef<int32> WalkShotIdx = MakeShared<int32>(0);
+		const TSharedRef<FTimerHandle> WalkSeqHandle = MakeShared<FTimerHandle>();
+		{
+			FTimerHandle StartSeqHandle;
+			World->GetTimerManager().SetTimer(StartSeqHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, Camera, WalkShotIdx, WalkSeqHandle]()
+			{
+				World->GetTimerManager().SetTimer(*WalkSeqHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, WalkShotIdx, WalkSeqHandle]()
+				{
+					const int32 Index = *WalkShotIdx;
+					if (Index >= 10)
+					{
+						World->GetTimerManager().ClearTimer(*WalkSeqHandle);
+						return;
+					}
+					for (TActorIterator<ASofraMasked> It(World); It; ++It)
+					{
+						const FVector Loc = It->GetActorLocation();
+						UE_LOG(LogSofraAnimShot, Log, TEXT("AnimShot a%02d: Maskeli=(%.1f, %.1f, %.1f) Moving=%d"), Index + 1, Loc.X, Loc.Y, Loc.Z, It->IsMoving() ? 1 : 0);
+					}
+					const FString Name = FString::Printf(TEXT("a%02d.png"), Index + 1);
+					FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Name, false, false);
+					*WalkShotIdx = Index + 1;
+				}), 0.25f, true, 0.f);
+			}), FirstWalkShot, false);
+		}
+
+		// t=FirstWalkShot+2.90 sn: kamerayi iki oturan misafirin (-95,108) ve (5,108) onune al, Maskeli'yi basa sar.
+		const float GuestCamTime = FirstWalkShot + 2.90f;
+		{
+			FTimerHandle CamHandle;
+			World->GetTimerManager().SetTimer(CamHandle, FTimerDelegate::CreateWeakLambda(Camera, [World, Camera]()
+			{
+				for (TActorIterator<ASofraMasked> It(World); It; ++It)
+				{
+					It->ResetWalk();
+				}
+				Camera->GetCameraComponent()->SetFieldOfView(86.f);
+				const FVector CamFrom(-45.f, 12.f, 124.f);
+				const FVector CamAt(-45.f, 108.f, 94.f);
+				Camera->SetActorLocationAndRotation(CamFrom, (CamAt - CamFrom).Rotation());
+				if (APlayerController* PC = World->GetFirstPlayerController()) { PC->SetViewTarget(Camera); }
+			}), GuestCamTime, false);
+		}
+
+		// a11..a13: iki misafir oturus halinde (idle); ardindan biri basini eger, digeri yer (a14..a16), toplam 3.0 sn.
+		const float FirstGuestShot = GuestCamTime + 0.70f;
+		{
+			FTimerHandle PoseHandle;
+			World->GetTimerManager().SetTimer(PoseHandle, FTimerDelegate::CreateWeakLambda(Camera, [World]()
+			{
+				for (TActorIterator<ASofraGuest> It(World); It; ++It)
+				{
+					const FVector Loc = It->GetActorLocation();
+					if (Loc.Y > 50.f && FMath::Abs(Loc.X - 5.f) < 25.f)
+					{
+						It->SetBowing(true);
+					}
+					else if (Loc.Y > 50.f && FMath::Abs(Loc.X + 95.f) < 25.f)
+					{
+						It->SetEatStyle(ESofraEatStyle::Bread);
+						It->SetEating(true);
+					}
+				}
+			}), FirstGuestShot + 1.45f, false);
+		}
+
+		for (int32 Index = 0; Index < 6; ++Index)
+		{
+			FTimerHandle ShotHandle;
+			World->GetTimerManager().SetTimer(ShotHandle, FTimerDelegate::CreateWeakLambda(Camera, [Index]()
+			{
+				const FString Name = FString::Printf(TEXT("a%02d.png"), 11 + Index);
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Shots") / Name, false, false);
+			}), FirstGuestShot + Index * 0.60f, false);
+		}
+
+		FTimerHandle ExitHandle;
+		World->GetTimerManager().SetTimer(ExitHandle, FTimerDelegate::CreateWeakLambda(Camera, []()
+		{
+			FPlatformMisc::RequestExit(false);
+		}), FirstGuestShot + 3.60f, false);
+	}
 }
 
 void SofraTestScene::Build(UWorld* World)
@@ -1157,5 +1276,9 @@ void SofraTestScene::Build(UWorld* World)
 	if (FParse::Param(FCommandLine::Get(), TEXT("SofraModelShots")))
 	{
 		StartModelShots(World);
+	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("SofraAnimShot")))
+	{
+		StartAnimShots(World);
 	}
 }

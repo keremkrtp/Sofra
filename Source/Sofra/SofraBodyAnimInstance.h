@@ -1,0 +1,71 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimInstanceProxy.h"
+#include "SofraBodyAnimInstance.generated.h"
+
+class UAnimSequence;
+
+/**
+ * Saf C++ animasyon vekili: iki AnimSequence arasinda yumusak gecis yapar (Blueprint gerekmez).
+ * Maskeli (durus <-> yuruyus) ve misafirler (oturus <-> bas egme) icin kullanilir.
+ */
+USTRUCT()
+struct FSofraBodyAnimProxy : public FAnimInstanceProxy
+{
+	GENERATED_BODY()
+
+	FSofraBodyAnimProxy() = default;
+	explicit FSofraBodyAnimProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instance) {}
+
+	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
+	virtual void Update(float DeltaSeconds) override;
+	virtual bool Evaluate(FPoseContext& Output) override;
+
+	TObjectPtr<UAnimSequence> AnimA = nullptr;
+	TObjectPtr<UAnimSequence> AnimB = nullptr;
+	float TimeA = 0.f;
+	float TimeB = 0.f;
+	float RateA = 1.f;
+	float RateB = 1.f;
+	float TargetAlpha = 0.f;
+	float CurrentAlpha = 0.f;
+	float BlendSpeed = 4.5f;
+	bool bInitializedPhase = false;
+	float PendingPhase = 0.f;
+};
+
+/** Blueprint gerektirmeyen iki durumlu govde animasyon ornegi. */
+UCLASS()
+class SOFRA_API USofraBodyAnimInstance : public UAnimInstance
+{
+	GENERATED_BODY()
+
+public:
+	void Configure(UAnimSequence* InAnimA, UAnimSequence* InAnimB, float InBlendSpeed = 4.5f, float InitialPhase = 0.f);
+	void SetBlendState(float InTargetAlpha, float InRateA = 1.f, float InRateB = 1.f);
+
+protected:
+	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override { return &Proxy; }
+	virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override {}
+
+private:
+	friend struct FSofraBodyAnimProxy;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> DesiredAnimA;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> DesiredAnimB;
+
+	float DesiredRateA = 1.f;
+	float DesiredRateB = 1.f;
+	float DesiredTargetAlpha = 0.f;
+	float DesiredBlendSpeed = 4.5f;
+	float InitialPhaseValue = 0.f;
+	bool bPhasePending = false;
+
+	UPROPERTY(Transient)
+	FSofraBodyAnimProxy Proxy{ this };
+};
