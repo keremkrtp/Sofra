@@ -228,7 +228,7 @@ ASofraMasked::ASofraMasked()
 		*Eye = CreateDefaultSubobject<UStaticMeshComponent>(bLeft ? TEXT("CloseEyeL") : TEXT("CloseEyeR"));
 		(*Eye)->SetupAttachment(CloseRoot);
 		(*Eye)->SetStaticMesh(SphereMesh.Object);
-		(*Eye)->SetRelativeLocation(FVector(0.5f, bLeft ? -3.1f : 3.1f, 3.2f));
+		(*Eye)->SetRelativeLocation(FVector(1.0f, bLeft ? -3.2f : 3.2f, 2.7f));
 		(*Eye)->SetRelativeScale3D(FVector(0.006f, 0.014f, 0.009f));
 	}
 	CloseLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CloseLight"));

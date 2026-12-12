@@ -343,7 +343,7 @@ void ASofraPlayerPawn::OnLook(const FInputActionValue& Value)
 	if (FocusLeft > 0.f)
 	{
 		// Mum odagi: kilit acik degilse fare oynar oynamaz donus biter, oyuncu kendi bakar.
-		if (bCandleFocusLocksMouse)
+		if (bCandleFocusLocksMouse || bFocusLock)
 		{
 			return;
 		}
@@ -570,7 +570,7 @@ void ASofraPlayerPawn::FlinchTo(float Yaw, float Pitch)
 	FlinchLeft = 0.45f;
 }
 
-void ASofraPlayerPawn::FocusOn(const FVector& WorldPoint, float Seconds, float TurnSeconds)
+void ASofraPlayerPawn::FocusOn(const FVector& WorldPoint, float Seconds, float TurnSeconds, bool bLong, bool bLock)
 {
 	SyncLook();
 	FocusPoint = WorldPoint;
@@ -579,7 +579,8 @@ void ASofraPlayerPawn::FocusOn(const FVector& WorldPoint, float Seconds, float T
 	FocusElapsed = 0.f;
 	FocusTurn = FMath::Max(TurnSeconds, 0.05f);
 	FocusLeft = FMath::Max(Seconds, FocusTurn);
-	if (CandleFocusMaxTime > 0.f)
+	bFocusLock = bLock;
+	if (CandleFocusMaxTime > 0.f && !bLong)
 	{
 		// Donus kisa tutulur: bakis muma gider ama oyuncuyu orada tutmaz.
 		FocusTurn = FMath::Min(FocusTurn, CandleFocusMaxTime);
@@ -904,11 +905,12 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 		// Pencere odagi ve fare yakalama durumu degistikce loga yazilir (alt-tab sonrasi girdi geri geliyor mu).
 		static int32 LastState = -1;
 		const FViewport* View = GEngine->GameViewport->Viewport;
-		const int32 State = (View->HasFocus() ? 1 : 0) | (View->HasMouseCapture() ? 2 : 0);
+		const APlayerController* LogPC = Cast<APlayerController>(GetController());
+		const int32 State = (View->HasFocus() ? 1 : 0) | (View->HasMouseCapture() ? 2 : 0) | ((LogPC && LogPC->bShowMouseCursor) ? 4 : 0);
 		if (State != LastState)
 		{
 			LastState = State;
-			UE_LOG(LogSofraInput, Log, TEXT("GIRDI pencere: odak=%d fare yakalandi=%d"), State & 1, (State >> 1) & 1);
+			UE_LOG(LogSofraInput, Log, TEXT("GIRDI pencere: odak=%d fare yakalandi=%d imlec=%d"), State & 1, (State >> 1) & 1, (State >> 2) & 1);
 		}
 		// Bakis degistikce (en cok saniyede iki kez) yazilir: fare hareketi oyuna ulasiyor mu.
 		static float LastYaw = 0.f, LastPitch = 0.f, LastLookLog = -10.f;

@@ -156,7 +156,8 @@ public:
 	 * TurnSeconds icinde doner, toplam Seconds boyunca kilitli kalir. Mum sonerken kullanilir.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
-	void FocusOn(const FVector& WorldPoint, float Seconds, float TurnSeconds);
+	/** bLong: mum odaginin kisa sinirini atlar (ogretme bakislari). bLock: fare odagi bozamaz (yandaki basini cevirir). */
+	void FocusOn(const FVector& WorldPoint, float Seconds, float TurnSeconds, bool bLong = false, bool bLock = false);
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsFocusing() const { return FocusLeft > 0.f; }
@@ -232,6 +233,7 @@ private:
 	// Muma odak.
 	FVector FocusPoint = FVector::ZeroVector;
 	float FocusLeft = 0.f;
+	bool bFocusLock = false;
 	float FocusElapsed = 0.f;
 	float FocusTurn = 0.7f;
 	float FocusFromYaw = 0.f;

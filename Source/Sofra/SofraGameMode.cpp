@@ -365,6 +365,22 @@ void ASofraHUD::DrawMenuRows(const FString* Labels, const FString* Values, int32
 		Hit.bHasValue = bHasVal;
 		MenuHitRows.Add(Hit);
 	}
+	// Gercek girdi testi (-SofraInputLog) menu satirlarinin ekrandaki yerini bu satirlardan okur.
+	static const bool bLogRows = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
+	static FString LastRows;
+	if (bLogRows)
+	{
+		FString Rows;
+		for (const FMenuHitRow& Row : MenuHitRows)
+		{
+			Rows += FString::Printf(TEXT(" [%.0f %.0f]"), (Row.Left + Row.Right) * 0.5f, (Row.Top + Row.Bottom) * 0.5f);
+		}
+		if (Rows != LastRows)
+		{
+			LastRows = Rows;
+			UE_LOG(LogTemp, Log, TEXT("GIRDI menu satirlari (%s, ekran %.0fx%.0f):%s"), *Labels[0], Width, Height, *Rows);
+		}
+	}
 }
 
 void ASofraHUD::UpdateMenuMouseHover(ASofraDirector* D)

@@ -535,6 +535,20 @@ private:
 	bool bEyeTestStare = false;
 	/** Goz temasi ihlalinde yuz ihlal boyunca kalir. */
 	bool bEyeHoldFace = false;
+	float EyeLogClock = 0.f;
+	/** Ogretme: servisteki ilk goz temasi can goturmez (yandaki basini cevirir). */
+	bool bEyeWarned = false;
+	/** 0..1 yuz nisangaha ne kadar yakin (mum titremesi, kalp, vinyet). */
+	float EyeAlarm = 0.f;
+	/** Ihlalden sonra dogru davranisi gosteren tekrar (misafir basini obur yana cevirir). */
+	bool bEyeReplay = false;
+	/** Ogretme bakisi: 0 yok, 1 kamera hedefte, 2 eski yere iniyor (bu surede bas kaldirma sayilmaz). */
+	int32 TeachPhase = 0;
+	FRotator TeachReturn = FRotator::ZeroRotator;
+	FTimerHandle EyeReplayTimer;
+	void EyeReplay();
+	/** Kamerayi bir noktaya yumusakca cevirir; bas egik kurali bozulmasin diye bakis asagida tutulur. */
+	void TeachLook(const FVector& Target, float Seconds, float TurnSeconds, bool bLock = false);
 	/** Servis 3 gosterisi: 0 yok, 1 suruyor, 2 bitti. */
 	int32 EyeDemoPhase = 0;
 	float EyeDemoClock = 0.f;
@@ -804,6 +818,7 @@ private:
 	int32 TestEyeShots = 0;
 	int32 TestEyeViol = 0;
 	float TestEyeTime = 0.f;
+	float TestEyeWarnAt = -1.f;
 	float TestLiarTime = 0.f;
 	/** Cift can testi: goruntu asamasi, gorulen degisim sayisi, bilerek eski elle uzanma (-SofraService=4). */
 	int32 TestSwap = 0;

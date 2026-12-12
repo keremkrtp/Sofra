@@ -130,6 +130,8 @@ public:
 	/** Yakin yuzu yerlestir: konum, kameraya donuk yon, goz isimasi 0-1, yuz isigi acik mi. */
 	void PlaceCloseFace(const FVector& Location, const FRotator& Rotation, float EyeGlow, bool bFaceLit);
 	bool IsCloseFaceShown() const { return bCloseFace; }
+	/** Yakin yuzun olcegi: oyuncunun onunde 1, uzaktaki misafir gosterisinde buyuk (okunsun). */
+	void SetCloseFaceScale(float Scale) { if (CloseRoot) { CloseRoot->SetWorldScale3D(FVector(Scale)); } }
 
 	/** Ensedeki bekleyisi uzat (goz temasi oyunu surerken gitmesin). */
 	void ExtendPause(float Seconds) { PauseLeft = FMath::Max(PauseLeft, Seconds); }
@@ -137,6 +139,8 @@ public:
 
 	/** Yolda bir noktada (ense disinda) durmus, oyuncuya donuk bekliyor mu. */
 	bool IsPausedAtPoint() const { return State == EState::Walking && PauseLeft > 0.f && !bAtReach && !bHoldFacing && !bHalted; }
+	/** Ensedeki noktaya henuz varmadan yolda yuruyor mu (gosteri icin durdurulabilir). */
+	bool IsBeforeReach() const { return State == EState::Walking && Index <= ReachAt && !bAtReach && PauseLeft <= 0.f && !bHoldFacing && !bHalted; }
 
 	/** Yolun ilk noktasi: girdigi kapi. */
 	FVector GetDoorSpot() const { return BasePath.Num() > 0 ? BasePath[0] : GetActorLocation(); }
