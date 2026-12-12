@@ -559,6 +559,11 @@ private:
 	int32 EyeDemoSide = 0;
 	int32 EyeDemoTurns = 0;
 	FVector EyeDemoFacePos = FVector::ZeroVector;
+	/** Gosteride Maskeli'nin egilmeyi bitirdigi an (-1: henuz yolda). */
+	float EyeDemoArrive = -1.f;
+	/** Maskeli'yi misafirin arkasina, Side tarafindan omzunun ustune egilecek bicimde yerlestirir. */
+	void StageDemo(class ASofraGuest* Guest, int32 Side);
+	FVector EyeDemoMid(const class ASofraGuest* Guest) const;
 	TWeakObjectPtr<ASofraGuest> EyeDemoGuest;
 	UPROPERTY()
 	TObjectPtr<AActor> EyeMark;

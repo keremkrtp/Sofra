@@ -2754,12 +2754,12 @@ void ASofraDirector::EyeReplay()
 	bEyeReplay = true;
 	EyeDemoGuest = Guest;
 	EyeDemoPhase = 1;
-	EyeDemoClock = 1.4f;
-	EyeDemoSide = 0;
+	EyeDemoClock = 0.f;
+	EyeDemoArrive = -1.f;
 	EyeDemoTurns = 0;
-	EyeDemoFacePos = Guest->GetHeadLocation() - Guest->GetActorForwardVector() * 30.f + FVector(0.f, 0.f, 25.f);
-	Masked->ShowCloseFace(true);
-	TeachLook(Guest->GetHeadLocation(), 2.2f, 0.5f, true);
+	Masked->ShowCloseFace(false);
+	StageDemo(Guest, -1);
+	TeachLook(EyeDemoMid(Guest), 3.f, 0.5f, true);
 	UE_LOG(LogSofra, Log, TEXT("Goz temasi ornegi: kamera %s misafirine dondu (basini obur yana ceviriyor)."), *Guest->GetName());
 }
 
@@ -2793,49 +2793,98 @@ void ASofraDirector::TickEyeDemo(float DeltaSeconds)
 		EyeDemoGuest = Best;
 		EyeDemoPhase = 1;
 		EyeDemoClock = 0.f;
-		EyeDemoSide = 0;
+		EyeDemoArrive = -1.f;
 		EyeDemoTurns = 0;
-		EyeDemoFacePos = Best->GetHeadLocation() - Best->GetActorForwardVector() * 30.f + FVector(0.f, 0.f, 25.f);
-		Masked->SetPauseLeft(4.f);
-		Masked->ShowCloseFace(true);
-		// Once izle: kamera yumusakca o misafire doner (fare oynarsa birakir).
-		TeachLook(Best->GetHeadLocation(), 3.f, 0.6f);
-		UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi: Maskeli %s misafirinin omzundan egildi."), *Best->GetName());
+		Masked->SetPauseLeft(6.f);
+		Masked->ShowCloseFace(false);
+		// Maskeli govdesiyle misafirin arkasina yurur ve omzunun ustunden egilir (ayri maske yok).
+		StageDemo(Best, -1);
+		// Once izle: kamera yumusakca ikisinin ortasina doner (fare oynarsa birakir).
+		TeachLook(EyeDemoMid(Best), 3.6f, 0.6f);
+		UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi: Maskeli %s misafirinin arkasina yuruyor."), *Best->GetName());
 	}
 	ASofraGuest* Guest = EyeDemoGuest.Get();
 	EyeDemoClock += DeltaSeconds;
-	// Sikmama kurali: gosteri en cok 3.6 sn.
-	if (!Guest || EyeDemoClock >= 3.6f || (bInViolation && !bEyeReplay))
+	// Sikmama kurali: egildikten sonra 2.3 sn; yaklasma dahil en cok 4.6 sn.
+	const bool bOver = EyeDemoArrive >= 0.f ? EyeDemoClock - EyeDemoArrive >= 2.3f : EyeDemoClock >= 4.6f;
+	if (!Guest || bOver || EyeDemoClock >= 4.6f || (bInViolation && !bEyeReplay))
 	{
 		EyeDemoPhase = 2;
 		bEyeReplay = false;
 		Masked->ShowCloseFace(false);
+		Masked->EndStage();
 		if (Guest) { Guest->SetWatchTarget(nullptr); Guest->SetBowing(true); }
-		UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi bitti: misafir basini %d kez obur yana cevirdi."), EyeDemoTurns);
+		UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi bitti: misafir basini %d kez obur yana cevirdi (%.1f sn)."), EyeDemoTurns, EyeDemoClock);
 		return;
 	}
-	// 0.8 sn'de bir yan degistirir (ilk girisi soldan).
-	const int32 Side = (FMath::FloorToInt32((EyeDemoClock + 0.35f) / 0.7f) % 2 == 0) ? -1 : 1;
-	const FVector Head = Guest->GetHeadLocation();
-	const FVector Fwd = Guest->GetActorForwardVector();
-	const FVector Right = Guest->GetActorRightVector();
-	if (Side != EyeDemoSide)
+	auto TurnAway = [this, Guest](int32 FromSide)
 	{
-		EyeDemoSide = Side;
+		// Misafir basini Maskeli'nin obur yanina, asagi cevirir (belirgin).
 		++EyeDemoTurns;
-		// Misafir hemen obur yana, asagi bakar.
+		const FVector Head = Guest->GetHeadLocation();
 		if (AActor* Mark = GetEyeMark())
 		{
-			Mark->SetActorLocation(Head + Fwd * 70.f - Right * Side * 110.f - FVector(0.f, 0.f, 45.f));
+			Mark->SetActorLocation(Head + Guest->GetActorForwardVector() * 60.f - Guest->GetActorRightVector() * FromSide * 120.f - FVector(0.f, 0.f, 40.f));
 			Guest->SetBowing(false);
 			Guest->SetWatchTarget(Mark, 14.f, 0.f);
 		}
+		UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi: %s basini obur yana cevirdi (%d)."), *Guest->GetName(), EyeDemoTurns);
+	};
+	if (EyeDemoArrive < 0.f)
+	{
+		if (Masked->IsLeaned())
+		{
+			// Egildi: yuz misafirin yuzunun yaninda; misafir obur yana kacar.
+			EyeDemoArrive = EyeDemoClock;
+			TurnAway(EyeDemoSide);
+		}
+		return;
 	}
-	const FVector Want = Head + Fwd * 30.f + Right * Side * 30.f + FVector(0.f, 0.f, 6.f);
-	EyeDemoFacePos = FMath::VInterpTo(EyeDemoFacePos, Want, DeltaSeconds, 5.f);
-	const FRotator Face = (Head - EyeDemoFacePos).Rotation();
-	Masked->SetCloseFaceScale(1.9f);
-	Masked->PlaceCloseFace(EyeDemoFacePos, Face, 0.5f, DarkPhase != 2);
+	const float Since = EyeDemoClock - EyeDemoArrive;
+	if (EyeDemoSide < 0 && Since > 0.8f)
+	{
+		// Maskeli obur yana gecer; yarisinda misafir yine kacirir.
+		StageDemo(Guest, 1);
+	}
+	else if (EyeDemoTurns == 1 && EyeDemoSide > 0 && Since > 1.15f)
+	{
+		TurnAway(EyeDemoSide);
+	}
+}
+
+void ASofraDirector::StageDemo(ASofraGuest* Guest, int32 Side)
+{
+	if (!Masked || !Guest)
+	{
+		return;
+	}
+	EyeDemoSide = Side;
+	// Maske misafirin basinin yaninda ve biraz ustunde (omuz hizasindan egilmis); govde arkada.
+	const FVector Head = Guest->GetHeadLocation();
+	const FVector Fwd = Guest->GetActorForwardVector();
+	const FVector Right = Guest->GetActorRightVector();
+	const FVector MaskAt = Head + Right * Side * 28.f + Fwd * 4.f + FVector(0.f, 0.f, 6.f);
+	const float Floor = Masked->GetActorLocation().Z;
+	const float H = Masked->GetMaskHeight();
+	const float Up = FMath::Clamp(static_cast<float>(MaskAt.Z - Floor) / H, 0.62f, 1.f);
+	const float Lean = FMath::RadiansToDegrees(FMath::Acos(Up));
+	// Govde misafirin yuzune hafifce doner.
+	const float Yaw = Fwd.Rotation().Yaw - Side * 18.f;
+	const FVector Dir = FRotator(0.f, Yaw, 0.f).Vector();
+	const float Reach = H * FMath::Sin(FMath::DegreesToRadians(Lean)) + 14.f;
+	FVector Feet = MaskAt - Dir * Reach;
+	Feet.Z = Floor;
+	Masked->StageAt(Feet, Yaw, Lean);
+	UE_LOG(LogSofra, Log, TEXT("Goz temasi gosterisi: Maskeli %s tarafa, egim %.0f derece."), Side < 0 ? TEXT("sol") : TEXT("sag"), Lean);
+}
+
+FVector ASofraDirector::EyeDemoMid(const ASofraGuest* Guest) const
+{
+	// Kamera hedefi: misafirin basi ile omzundan egilen maskenin arasi (ikisi kadrajin ortasinda).
+	if (!Guest) { return FVector::ZeroVector; }
+	const FVector Head = Guest->GetHeadLocation();
+	// Maske yolda olabilir: hedef yeri (bas yani, biraz ust) ile basin ortasi.
+	return Head + FVector(0.f, 0.f, 10.f);
 }
 
 void ASofraDirector::EndEyeContact(bool bViolated)
@@ -3123,7 +3172,7 @@ void ASofraDirector::EndRaid()
 	// Maskeli cikti: misafirler dogrulur, yemek kaldigi yerden surer.
 	EndEyeContact(false);
 	if (EyeDemoPhase == 1) { EyeDemoClock = 99.f; TickEyeDemo(0.f); }
-	if (Masked) { Masked->ShowCloseFace(false); }
+	if (Masked) { Masked->ShowCloseFace(false); Masked->EndStage(); }
 	TeachPhase = 0;
 	bRaid = false;
 	FinishTake();
@@ -4662,7 +4711,7 @@ void ASofraDirector::TickFlowTest()
 	// Ihlal sonrasi ornek: kamera kendiliginden dogru davranan misafire doner; test dokunmaz.
 	if (bEyeReplay && EyeDemoPhase == 1)
 	{
-		if (!(TestEyeShots & 8) && EyeDemoClock > 2.6f)
+		if (!(TestEyeShots & 8) && EyeDemoArrive >= 0.f && EyeDemoClock - EyeDemoArrive > 1.4f)
 		{
 			TestEyeShots |= 8;
 			UE_LOG(LogSofra, Log, TEXT("TEST goz temasi ornegi: misafir=%s yan degistirme=%d"), *GetNameSafe(EyeDemoGuest.Get()), EyeDemoTurns);
@@ -4675,7 +4724,7 @@ void ASofraDirector::TickFlowTest()
 	{
 		SetHoldInput(false, false);
 		SetHoldInput(false, true);
-		if (TestEyeDemo == 0 && EyeDemoClock > 1.7f)
+		if (TestEyeDemo == 0 && EyeDemoArrive >= 0.f && EyeDemoClock - EyeDemoArrive > 0.35f)
 		{
 			UE_LOG(LogSofra, Log, TEXT("TEST goz temasi gosterisi: misafir=%s yan degistirme=%d"), *GetNameSafe(EyeDemoGuest.Get()), EyeDemoTurns);
 			TestShot(TEXT("f6j_goz_gosteri.png"));
