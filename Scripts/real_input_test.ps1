@@ -229,10 +229,11 @@ function Measure-Yaw {
 }
 # Goz temasi: 'GIRDI goz: yon <sag|sol|ust|alt> yuz (y, p) bakis (y, p)' satirindan yuzu okur ve
 # GERCEK fare hareketiyle uzaga bakar: yanda yana, ustte ASAGI, altta YUKARI (dikey gecis).
-# Baskin: haberci ya da egilme goruldu, Maskeli henuz cikmadi.
+# Baskin: ilgili satirlarin SONUNCUSU haberci/egilme ise (Maskeli cikmadi, servis degismedi).
+# Sayac karsilastirmasi yanlisti: servise tusla atlaninca 'Maskeli cikti' hic gelmiyor.
 function Raid-Active {
-    $start = [math]::Max((Count-Log 'Baskin habercisi'), (Count-Log 'Misafirler basini egdi'))
-    return $start -gt (Count-Log 'Maskeli cikti')
+    $last = Read-Log | Where-Object { $_ -match 'Baskin habercisi|Misafirler basini egdi|Maskeli cikti|Servise atlandi|Servis basladi|YANDIN' } | Select-Object -Last 1
+    return ($last -match 'Baskin habercisi|Misafirler basini egdi')
 }
 # Bakisi asagi indir (pitch <= -30); baskin boyunca orada tut.
 function Look-Down([int]$sec) {
@@ -551,7 +552,7 @@ try {
             if ($ln -and $ln -match $rx -and -not $seenR.ContainsKey($Matches[2])) {
                 $seenR[$Matches[2]] = 1
                 $ts = [DateTime]::ParseExact($Matches[1], 'yyyy.MM.dd-HH.mm.ss:fff', $null)
-                $alt = $Matches[3] -eq 'tak-TAK-tak'; $bb = 60.0 / [double]$Matches[4]
+                $alt = $Matches[3] -ceq 'tak-TAK-tak'; $bb = 60.0 / [double]$Matches[4]
                 if ($Matches[5] -eq 'hayir') {
                     for ($j = 0; $j -lt 3; $j++) {
                         $target = $ts.AddSeconds($j * $bb + 0.01)
