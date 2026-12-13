@@ -626,6 +626,8 @@ private:
 	TArray<FRitBeat> RitBeats;
 	bool bRitOn = false;
 	bool bRitWarned = false;
+	/** Tur 15: ritimde yanlis el uyarisi ayri (ilk OffBeat ve ilk WrongHandBeat ayri ayri uyari). */
+	bool bRitWarnedHand = false;
 	bool bRitHandUp = false;
 	bool bRitPrev[2] = { false, false };
 	float RitClock = 0.f;

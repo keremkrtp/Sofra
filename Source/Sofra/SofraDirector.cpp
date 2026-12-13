@@ -1943,7 +1943,7 @@ void ASofraDirector::DuaVisual(int32 Index, bool bLeader)
 void ASofraDirector::DuaFault(FName Rule, const TCHAR* Why)
 {
 	const FVector At = DuaRingAt(3, true);
-	bool& bWarned = Service == ESofraService::Rhythm ? bRitWarned : bDuaWarned;
+	bool& bWarned = Service == ESofraService::Rhythm ? (Rule == FName(TEXT("WrongHandBeat")) ? bRitWarnedHand : bRitWarned) : bDuaWarned;
 	if (bWarned)
 	{
 		UE_LOG(LogSofra, Log, TEXT("Bolum hatasi: %s (%s)."), *Rule.ToString(), Why);
@@ -2116,8 +2116,9 @@ void ASofraDirector::StartRitim()
 	}
 	for (int32 I = 0; I < 16; ++I)
 	{
-		FRitBar Bar; Bar.T = T; Bar.B = FMath::Lerp(0.5f, 0.4f, I / 15.f);
-		Bar.bAlt = I >= 8; Bar.bSilent = I == 4 || I == 11 || I == 14; Bar.bGrace = I == 0 || I == 8;
+		FRitBar Bar; Bar.T = T; Bar.B = FMath::Lerp(0.5f, 60.f / 128.f, I / 15.f);
+		// Kalip degisiminin ilk iki olcusu (8, 9) cezasiz: yanlis el / kacan vurus can goturmez.
+		Bar.bAlt = I >= 8; Bar.bSilent = I == 4 || I == 11 || I == 14; Bar.bGrace = I == 0 || I == 8 || I == 9;
 		RitBars.Add(Bar);
 		T += 4.f * Bar.B;
 	}
@@ -2138,6 +2139,7 @@ void ASofraDirector::StartRitim()
 	RitHits = 0;
 	bRitOn = true;
 	bRitWarned = false;
+	bRitWarnedHand = false;
 	bRitHandUp = false;
 	bRitPrev[0] = bRitPrev[1] = false;
 	RitTestNext = 0;
@@ -2146,6 +2148,10 @@ void ASofraDirector::StartRitim()
 	UE_LOG(LogSofra, Log, TEXT("Ritim: basladi (16 olcu, %d vurus, %.1f sn)."), RitTotal, RitEndAt);
 }
 
+// Tur 15: sabit asimetrik vurus penceresi.
+static constexpr float RitEarly = 0.12f;
+static constexpr float RitLate = 0.34f;
+
 void ASofraDirector::RitHand(bool bLeft)
 {
 	// Sol tik = sol el = zayif; sag tik = sag el = guclu.
@@ -2153,23 +2159,23 @@ void ASofraDirector::RitHand(bool bLeft)
 	if (FootstepSound) { UGameplayStatics::PlaySound2D(this, FootstepSound, bLeft ? 0.3f : 0.5f, bLeft ? 1.15f : 0.8f); }
 	const float T = RitClock;
 	const FVector At = DuaRingAt(3, true);
+	const float Tol = RitLate;
+	FRitBeat* Best = nullptr;
+	for (FRitBeat& Beat : RitBeats)
+	{
+		// Asimetrik sabit pencere: erken 0.12, gec 0.34 sn (insan tepki gecikmesi); tempoyla daralmaz.
+		if (Beat.bHit || Beat.bGone || (T - Beat.T) > RitLate || (Beat.T - T) > RitEarly || RitBars[Beat.Bar].bSilent || RitBars[Beat.Bar].bWatch) { continue; }
+		if (!Best || FMath::Abs(Beat.T - T) < FMath::Abs(Best->T - T)) { Best = &Beat; }
+	}
 	int32 BI = -1;
-	for (int32 I = RitBars.Num() - 1; I >= 0; --I) { if (T + 0.15f >= RitBars[I].T) { BI = I; break; } }
-	if (BI < 0 || RitBars[BI].bWatch) { PopRing(At, false); return; }
-	FRitBar& Bar = RitBars[BI];
-	if (Bar.bSilent)
+	for (int32 I = RitBars.Num() - 1; I >= 0; --I) { if (T + RitEarly >= RitBars[I].T) { BI = I; break; } }
+	if (!Best && (BI < 0 || RitBars[BI].bWatch)) { PopRing(At, false); return; }
+	FRitBar& Bar = RitBars[Best ? Best->Bar : BI];
+	if (!Best && Bar.bSilent)
 	{
 		if (!Bar.bBad) { Bar.bBad = true; UE_LOG(LogSofra, Log, TEXT("Ritim: sessiz olcude vurdu (olcu %d)."), BI - 1); DuaFault(Rule_BrokeSilence, TEXT("Yasli susturdu ama vurdu")); }
 		else { PopRing(At, false); }
 		return;
-	}
-	const float Tol = FMath::Lerp(0.18f, 0.13f, FMath::Clamp((BI - 2) / 15.f, 0.f, 1.f));
-	FRitBeat* Best = nullptr;
-	for (FRitBeat& Beat : RitBeats)
-	{
-		// Gec tarafta +0.04 sn ek hosgoru: insan tepkisi ve kare/ekran gecikmesi hep gec yone kayar.
-		if (Beat.bHit || Beat.bGone || (T - Beat.T) > Tol + 0.04f || (Beat.T - T) > Tol || RitBars[Beat.Bar].bSilent || RitBars[Beat.Bar].bWatch) { continue; }
-		if (!Best || FMath::Abs(Beat.T - T) < FMath::Abs(Best->T - T)) { Best = &Beat; }
 	}
 	if (!Best)
 	{
@@ -2247,8 +2253,7 @@ void ASofraDirector::TickRitim(float DeltaSeconds)
 			Beat.bRing = true;
 			if (!Beat.bHit) { ShowTimingRing(DuaRingAt(3, true), Bar.B - 0.14f); }
 		}
-		const float Tol = FMath::Lerp(0.18f, 0.13f, FMath::Clamp((Beat.Bar - 2) / 15.f, 0.f, 1.f));
-		if (!Beat.bHit && !Beat.bGone && T > Beat.T + Tol + 0.04f)
+		if (!Beat.bHit && !Beat.bGone && T > Beat.T + RitLate)
 		{
 			Beat.bGone = true;
 			FRitBar& MB = RitBars[Beat.Bar];
@@ -4910,7 +4915,7 @@ bool ASofraDirector::WantsRing(const ASofraInteractable* Focus) const
 		return true;
 	}
 	// Ekmek dalgasi: halka yalniz sira sendeyken (yanlis "simdi tikla" isareti olmasin).
-	if (Service == ESofraService::Bread && IsHandWork() && !IsWaveTurn()) { return false; }
+	if (Service == ESofraService::Bread && IsHandWork() && !(IsWaveTurn() && bWaveWait)) { return false; }
 	return Focus && Focus->Service == Service;
 }
 
@@ -7326,7 +7331,7 @@ void ASofraDirector::TickHumanDuaRitim()
 		const FRitBeat& Beat = RitBeats[I];
 		const FRitBar& Bar = RitBars[Beat.Bar];
 		if (Bar.bWatch || Bar.bSilent) { HumanSeq = I; continue; }
-		if (HumanAt < 0.f) { HumanAt = Beat.T + Rng.FRandRange(-0.07f, 0.12f); }
+		if (HumanAt < 0.f) { HumanAt = Beat.T + (FParse::Param(FCommandLine::Get(), TEXT("SofraRitGec")) ? Rng.FRandRange(0.12f, 0.22f) : Rng.FRandRange(-0.07f, 0.12f)); }
 		if (T < HumanAt) { return; }
 		const int32 N = Beat.Bar - 1;
 		bool bLeft = !Beat.bStrong;
