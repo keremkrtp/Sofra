@@ -37,3 +37,6 @@ Binaries/Win64/*
 Thumbs.db
 .DS_Store
 desktop.ini
+
+# Blender yedekleri
+*.blend1

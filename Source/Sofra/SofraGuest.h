@@ -227,6 +227,9 @@ private:
 		float Wobble = 0.f;
 		/** Elin ice donusu (derece): 0 avuc asagi, 90 avuc iceri. */
 		float Roll = 18.f;
+		/** El hizi (yerel, cm/sn): yay modeli yavas kalkip yavas durur; yatay hareketde el kavisle kalkar. */
+		FVector Vel = FVector::ZeroVector;
+		float Lift = 0.f;
 	};
 
 	// Gercek el ve kaftan kolu modelleri takildi mi (yoksa kure ve silindir).
@@ -331,6 +334,9 @@ private:
 	FVector HeadPivotBaseLoc = FVector(0.f, 0.f, 108.f);
 	FVector SkelBodyBaseLoc = FVector(-1.0f, 0.f, 1.0f);
 	float NudgeLeft = 0.f;
+	/** Uzak hedefe (tuz, kadeh, komsu) uzanirken govde egilmesi (derece): omuz hedefe yaklasir, dirsek bukuk kalir. */
+	float ReachLeanForward = 0.f;
+	float ReachLeanSide = 0.f;
 	float NudgeSide = 1.f;
 	float GlanceLeft = 0.f;
 	float GlanceSide = 1.f;

@@ -504,7 +504,7 @@ void ASofraDirector::BeginPlay()
 		TestStep = Service == ESofraService::Goblet ? 23 : (Service == ESofraService::Salt ? 15 : (Service == ESofraService::Masked ? 10 : (Service == ESofraService::Soup ? 3 : 0)));
 		// Dua'dan baslayan test maskeliden, ritimden baslayan tuzdan devam eder.
 		if (Service == ESofraService::Prayer) { TestStep = 10; bDuaTestAll = true; }
-		else if (Service == ESofraService::Rhythm) { TestStep = 15; }
+		else if (Service == ESofraService::Rhythm) { TestStep = 15; bRitTestAll = true; }
 		bTestAlt = Service == ESofraService::Soup;
 		bTestFail = ServiceIndex == 3;
 		// -SofraEyeStare: Maskeli ensedeyken bilerek yuze bakilir (EyeContact ihlali); yalanci ornegi alinmaz (can yetsin).
@@ -608,6 +608,7 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	TickHands();
 	TickMeal(DeltaSeconds);
 	if (Service == ESofraService::Prayer && !bIntro) { TickDua(DeltaSeconds); }
+	if (Service == ESofraService::Rhythm && !bIntro) { TickRitim(DeltaSeconds); }
 
 	// Ekran geri bildirimi (HUD cizer): ihlal boyunca kenarlar kizarik kalir, sonra soner.
 	Hurt = bInViolation ? FMath::Max(Hurt - DeltaSeconds * 0.9f, 0.45f) : FMath::Max(Hurt - DeltaSeconds * 0.8f, 0.f);
@@ -928,8 +929,7 @@ void ASofraDirector::StartService(bool bRelight)
 		StartDua();
 		break;
 	case ESofraService::Rhythm:
-		// Ritim henuz yok: servis atlanir.
-		CompleteService();
+		StartRitim();
 		break;
 	case ESofraService::Goblet:
 		if (!FindItem(Item_Goblet))
@@ -1781,6 +1781,9 @@ namespace
 	const FName Rule_WrongGesture(TEXT("WrongGesture"));
 	const FName Rule_MissedGesture(TEXT("MissedGesture"));
 	const FName Rule_MimickedMasked(TEXT("MimickedMasked"));
+	const FName Rule_OffBeat(TEXT("OffBeat"));
+	const FName Rule_WrongHandBeat(TEXT("WrongHandBeat"));
+	const FName Rule_BrokeSilence(TEXT("BrokeSilence"));
 	const TCHAR* DuaMoveName(uint8 M)
 	{
 		return M == 1 ? TEXT("sol") : (M == 2 ? TEXT("sag") : (M == 3 ? TEXT("iki el") : TEXT("bas")));
@@ -1877,14 +1880,15 @@ void ASofraDirector::DuaVisual(int32 Index, bool bLeader)
 void ASofraDirector::DuaFault(FName Rule, const TCHAR* Why)
 {
 	const FVector At = DuaRingAt(3, true);
-	if (bDuaWarned)
+	bool& bWarned = Service == ESofraService::Rhythm ? bRitWarned : bDuaWarned;
+	if (bWarned)
 	{
-		UE_LOG(LogSofra, Log, TEXT("Dua hatasi: %s (%s)."), *Rule.ToString(), Why);
+		UE_LOG(LogSofra, Log, TEXT("Bolum hatasi: %s (%s)."), *Rule.ToString(), Why);
 		TriggerViolation(Rule);
 		return;
 	}
 	// Ilk hata bedava: komsu eliyle oyuncunun elini bastirir, herkes bir an bakar.
-	bDuaWarned = true;
+	bWarned = true;
 	ResolveRing(3, &At);
 	Hurt = FMath::Max(Hurt, 0.4f);
 	if (WrongSound) { UGameplayStatics::PlaySound2D(this, WrongSound, 0.6f, 1.35f); }
@@ -2020,6 +2024,221 @@ void ASofraDirector::TickDua(float DeltaSeconds)
 		UE_LOG(LogSofra, Log, TEXT("Servis suresi: dua %.1f sn, oyuncu bitirdikten sonra bekleme: 0.3 sn (son hareketten kapanisa 0.3 sn)."), GetWorld()->GetTimeSeconds() - ServiceStartTime);
 		CompleteService();
 	}
+}
+
+void ASofraDirector::StartRitim()
+{
+	// Prototip 2: izleme (bir olcu + bir sessiz olcu), sonra 16 olcu; tempo 120 -> 150, 8. olcuden kalip tak-TAK-tak, 3 sessiz olcu.
+	RitBars.Reset();
+	RitBeats.Reset();
+	float T = 2.2f + 1.0f;
+	for (int32 I = 0; I < 2; ++I)
+	{
+		FRitBar Bar; Bar.T = T; Bar.B = 0.5f; Bar.bWatch = true; Bar.bSilent = I == 1;
+		RitBars.Add(Bar);
+		T += 4.f * Bar.B;
+	}
+	for (int32 I = 0; I < 16; ++I)
+	{
+		FRitBar Bar; Bar.T = T; Bar.B = FMath::Lerp(0.5f, 0.4f, I / 15.f);
+		Bar.bAlt = I >= 8; Bar.bSilent = I == 4 || I == 11 || I == 14; Bar.bGrace = I == 0 || I == 8;
+		RitBars.Add(Bar);
+		T += 4.f * Bar.B;
+	}
+	RitEndAt = T + 0.3f;
+	RitTotal = 0;
+	for (int32 BI = 0; BI < RitBars.Num(); ++BI)
+	{
+		const FRitBar& Bar = RitBars[BI];
+		for (int32 J = 0; J < 3; ++J)
+		{
+			FRitBeat Beat; Beat.T = Bar.T + J * Bar.B; Beat.Bar = BI;
+			Beat.bStrong = Bar.bAlt ? J == 1 : J == 2;
+			RitBeats.Add(Beat);
+			if (!Bar.bWatch && !Bar.bSilent) { ++RitTotal; }
+		}
+	}
+	RitClock = 0.f;
+	RitHits = 0;
+	bRitOn = true;
+	bRitWarned = false;
+	bRitHandUp = false;
+	bRitPrev[0] = bRitPrev[1] = false;
+	RitTestNext = 0;
+	RitShotMask = 0;
+	RitTestRelease = -1.f;
+	UE_LOG(LogSofra, Log, TEXT("Ritim: basladi (16 olcu, %d vurus, %.1f sn)."), RitTotal, RitEndAt);
+}
+
+void ASofraDirector::RitHand(bool bLeft)
+{
+	// Sol tik = sol el = zayif; sag tik = sag el = guclu.
+	if (ASofraPlayerPawn* Pawn = GetPawn()) { Pawn->PlayHandTap(bLeft, !bLeft); }
+	if (FootstepSound) { UGameplayStatics::PlaySound2D(this, FootstepSound, bLeft ? 0.3f : 0.5f, bLeft ? 1.15f : 0.8f); }
+	const float T = RitClock;
+	const FVector At = DuaRingAt(3, true);
+	int32 BI = -1;
+	for (int32 I = RitBars.Num() - 1; I >= 0; --I) { if (T + 0.15f >= RitBars[I].T) { BI = I; break; } }
+	if (BI < 0 || RitBars[BI].bWatch) { PopRing(At, false); return; }
+	FRitBar& Bar = RitBars[BI];
+	if (Bar.bSilent)
+	{
+		if (!Bar.bBad) { Bar.bBad = true; UE_LOG(LogSofra, Log, TEXT("Ritim: sessiz olcude vurdu (olcu %d)."), BI - 1); DuaFault(Rule_BrokeSilence, TEXT("Yasli susturdu ama vurdu")); }
+		else { PopRing(At, false); }
+		return;
+	}
+	const float Tol = FMath::Lerp(0.18f, 0.13f, FMath::Clamp((BI - 2) / 15.f, 0.f, 1.f));
+	FRitBeat* Best = nullptr;
+	for (FRitBeat& Beat : RitBeats)
+	{
+		if (Beat.bHit || Beat.bGone || FMath::Abs(Beat.T - T) > Tol || RitBars[Beat.Bar].bSilent || RitBars[Beat.Bar].bWatch) { continue; }
+		if (!Best || FMath::Abs(Beat.T - T) < FMath::Abs(Best->T - T)) { Best = &Beat; }
+	}
+	if (!Best) { PopRing(At, false); return; }
+	Best->bHit = true;
+	FRitBar& HB = RitBars[Best->Bar];
+	const bool bOk = Best->bStrong == !bLeft;
+	if (bOk)
+	{
+		++RitHits;
+		ResolveRing(1, &At);
+		UE_LOG(LogSofra, Log, TEXT("Ritim: vurus sapma %+.2f sn (%s)."), T - Best->T, Best->bStrong ? TEXT("guclu, sag") : TEXT("zayif, sol"));
+	}
+	else if (HB.bGrace || HB.bBad) { PopRing(At, false); }
+	else
+	{
+		HB.bBad = true;
+		UE_LOG(LogSofra, Log, TEXT("Ritim: yanlis el (%s vurusa %s el)."), Best->bStrong ? TEXT("guclu") : TEXT("zayif"), bLeft ? TEXT("sol") : TEXT("sag"));
+		DuaFault(Rule_WrongHandBeat, TEXT("yanlis elle vurdu"));
+	}
+}
+
+void ASofraDirector::TickRitim(float DeltaSeconds)
+{
+	if (!bRitOn || bFailed || bServiceDone) { return; }
+	if (bInViolation || bPunishBeatActive) { bRitPrev[0] = bHoldInput[0]; bRitPrev[1] = bHoldInput[1]; return; }
+	RitClock += DeltaSeconds;
+	const float T = RitClock;
+	ASofraGuest* Elder = FindElder();
+	// Yasli'nin sus eli: sessiz olcuden 0.6 sn once kalkar, olcu bitmeden iner.
+	bool bUp = false;
+	for (const FRitBar& Bar : RitBars) { if (Bar.bSilent && T > Bar.T - 0.6f && T < Bar.T + 4.f * Bar.B - 0.15f) { bUp = true; } }
+	if (bUp != bRitHandUp && Elder) { bRitHandUp = bUp; Elder->SetSilenceHand(bUp); }
+	for (int32 BI = 0; BI < RitBars.Num(); ++BI)
+	{
+		FRitBar& Bar = RitBars[BI];
+		if (!Bar.bLogged && T >= Bar.T)
+		{
+			Bar.bLogged = true;
+			UE_LOG(LogSofra, Log, TEXT("Ritim: olcu %d/16 (kalip=%s, tempo=%.0f vurus/dk, sessiz=%s%s)"), Bar.bWatch ? 0 : BI - 1,
+				Bar.bAlt ? TEXT("tak-TAK-tak") : TEXT("tak-tak-TAK"), 60.f / Bar.B, Bar.bSilent ? TEXT("evet") : TEXT("hayir"), Bar.bWatch ? TEXT(", izle") : TEXT(""));
+		}
+	}
+	for (FRitBeat& Beat : RitBeats)
+	{
+		const FRitBar& Bar = RitBars[Beat.Bar];
+		// Misafir eli vurustan 0.19 sn once kalkar (jest suresi); Yasli ayna (zayif = ekranda sol = anatomik sag).
+		if (!Beat.bCued && T >= Beat.T - 0.19f)
+		{
+			Beat.bCued = true;
+			if (!Bar.bSilent)
+			{
+				for (ASofraGuest* Guest : Guests)
+				{
+					if (!Guest) { continue; }
+					if (Guest == Elder) { if (!bRitHandUp) { Guest->PlayTableTap(Beat.bStrong, Beat.bStrong); } }
+					else { Guest->PlayTableTap(!Beat.bStrong, Beat.bStrong); }
+				}
+			}
+		}
+		if (!Beat.bSnd && T >= Beat.T)
+		{
+			Beat.bSnd = true;
+			if (!Bar.bSilent && FootstepSound) { UGameplayStatics::PlaySound2D(this, FootstepSound, Beat.bStrong ? 0.55f : 0.3f, Beat.bStrong ? 0.75f : 1.1f); }
+		}
+		// Halka 'simdi' der: bir vurus araligi once acilir, vurus aninda kapanir (sessiz olcude de).
+		// Onceki vurusun hosgorusu bitince acilir ki onceki vurus bu halkayi kapatmasin.
+		if (!Bar.bWatch && !Beat.bRing && T >= Beat.T - Bar.B + 0.14f)
+		{
+			Beat.bRing = true;
+			if (!Beat.bHit) { ShowTimingRing(DuaRingAt(3, true), Bar.B - 0.14f); }
+		}
+		const float Tol = FMath::Lerp(0.18f, 0.13f, FMath::Clamp((Beat.Bar - 2) / 15.f, 0.f, 1.f));
+		if (!Beat.bHit && !Beat.bGone && T > Beat.T + Tol)
+		{
+			Beat.bGone = true;
+			FRitBar& MB = RitBars[Beat.Bar];
+			if (!MB.bWatch && !MB.bSilent && ++MB.Miss >= 2 && !MB.bGrace && !MB.bBad)
+			{
+				MB.bBad = true;
+				UE_LOG(LogSofra, Log, TEXT("Ritim: ritimden dustu (olcu %d, 2 vurus kacti)."), Beat.Bar - 1);
+				DuaFault(Rule_OffBeat, TEXT("ritimden dustu"));
+				if (bInViolation) { return; }
+			}
+		}
+	}
+	const bool bL = bHoldInput[1];
+	const bool bR = bHoldInput[0];
+	if (bL && !bRitPrev[1]) { RitHand(true); }
+	if (bR && !bRitPrev[0]) { RitHand(false); }
+	bRitPrev[0] = bR; bRitPrev[1] = bL;
+	if (T >= RitEndAt)
+	{
+		bRitOn = false;
+		if (Elder && bRitHandUp) { Elder->SetSilenceHand(false); bRitHandUp = false; }
+		ResolveRing(3);
+		PlateDoneAt = GetWorld()->GetTimeSeconds();
+		UE_LOG(LogSofra, Log, TEXT("Ritim: bitti (%d/%d vurus)."), RitHits, RitTotal);
+		UE_LOG(LogSofra, Log, TEXT("Servis suresi: ritim %.1f sn, oyuncu bitirdikten sonra bekleme: 0.3 sn (son vurustan kapanisa 0.3 sn)."), GetWorld()->GetTimeSeconds() - ServiceStartTime);
+		CompleteService();
+	}
+}
+
+void ASofraDirector::TickFlowRitim()
+{
+	// Akis oyuncusu: Yasli'ya bakar, dogru elle zamaninda vurur. Ilk sessiz olcude bilerek vurur (bedava uyari).
+	// Ritim'den baslayan testte ayrica bir yanlis el ve bir olcu kacirma (can gider, sonra mumlar yakilir).
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	ASofraGuest* Elder = FindElder();
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (bRitTestAll && !bRitOn && bServiceDone && RitTestNext >= 0)
+	{
+		RitTestNext = -1;
+		for (ASofraCandle* Candle : Candles) { if (Candle && Candle->bLifeCandle) { Candle->Relight(); } }
+		UE_LOG(LogSofra, Log, TEXT("TEST ritim bitti: %d/%d vurus, can mumlari test icin yeniden yakildi."), RitHits, RitTotal);
+	}
+	if (!PC || !Elder || !Camera || !bRitOn || bInViolation) { SetHoldInput(false, false); SetHoldInput(false, true); return; }
+	const float T = RitClock;
+	PC->SetControlRotation((Elder->GetHeadLocation() - Camera->GetCameraLocation()).Rotation() + FRotator(-14.f, 0.f, 0.f));
+	if (RitTestRelease >= 0.f && T >= RitTestRelease) { SetHoldInput(false, false); SetHoldInput(false, true); RitTestRelease = -1.f; }
+	auto Shot = [this](int32 Bit, const TCHAR* Name) { if (!(RitShotMask & Bit)) { RitShotMask |= Bit; TestShot(Name); } };
+	if (RitBars.Num() > 1 && T > RitBars[0].T + 0.5f * RitBars[0].B + 0.02f) { Shot(1, TEXT("ritim_1_izle.png")); }
+	if (RitBars.Num() > 6 && T > RitBars[6].T + 0.5f) { Shot(8, TEXT("ritim_4_sus.png")); }
+	if (bRitWarned) { Shot(16, TEXT("ritim_5_hata.png")); }
+	while (RitTestNext >= 0 && RitTestNext < RitBeats.Num() && RitBeats[RitTestNext].T < T - 0.08f)
+	{
+		UE_LOG(LogSofra, Log, TEXT("TEST ritim: vurus gecti (%.2f sn gec)."), T - RitBeats[RitTestNext].T);
+		++RitTestNext;
+	}
+	if (RitTestNext < 0 || RitTestNext >= RitBeats.Num() || RitTestRelease >= 0.f) { return; }
+	const FRitBeat& Beat = RitBeats[RitTestNext];
+	if (T < Beat.T - 0.05f) { return; }
+	const FRitBar& Bar = RitBars[Beat.Bar];
+	const int32 N = Beat.Bar - 1;
+	++RitTestNext;
+	if (Bar.bWatch) { return; }
+	bool bLeft = !Beat.bStrong;
+	if (Bar.bSilent)
+	{
+		if (N != 5) { return; }
+		UE_LOG(LogSofra, Log, TEXT("TEST ritim: bilerek sessiz olcude vuruyor."));
+	}
+	else if (bRitTestAll && N == 3 && Beat.bStrong) { bLeft = true; UE_LOG(LogSofra, Log, TEXT("TEST ritim: bilerek yanlis el.")); }
+	else if (bRitTestAll && N == 7) { return; }
+	SetHoldInput(true, bLeft);
+	RitTestRelease = T + 0.06f;
+	if (!Beat.bStrong && N >= 1) { Shot(2, TEXT("ritim_2_zayif.png")); }
+	if (Beat.bStrong && N >= 1) { Shot(4, TEXT("ritim_3_guclu.png")); }
 }
 
 void ASofraDirector::CompleteService()
@@ -5707,7 +5926,7 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 	{
 		bool bBumpNear = GetWorld()->GetTimeSeconds() - LastBumpAt < 0.4f;
 		if (bSpoonOn) { for (const float Bp : SpoonBumps) { if (Bp > SpoonP && (Bp - SpoonP) * SpoonRiseTime < 0.4f) { bBumpNear = true; } } }
-		ASofraGuest::bEatSoundsMuted = bIntro || bInViolation || EyePhase == 1 || bFailed || Service == ESofraService::Done || bBumpNear || bPunishBeatActive || bTakenBeatActive || bIntroScene || bCredits || WaveBreakerState == 2;
+		ASofraGuest::bEatSoundsMuted = bIntro || bInViolation || EyePhase == 1 || bFailed || Service == ESofraService::Done || bBumpNear || bPunishBeatActive || bTakenBeatActive || bIntroScene || bCredits || WaveBreakerState == 2 || Service == ESofraService::Rhythm;
 	}
 	if (PlateDoneAt >= 0.f && !bServiceDone && !bFailed && IsMealService())
 	{
@@ -7012,6 +7231,20 @@ void ASofraDirector::TickFlowTest()
 	const float Now = GetWorld()->GetTimeSeconds();
 	const float InStep = Now - TestStepTime;
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	// Ekmekte tabaga bakinca gercek tarama bir etkilesimli nesneyi odaga almali.
+	if (Service == ESofraService::Bread && !bFlowFocusOk && !bIntro)
+	{
+		if (const ASofraPlayerPawn* FP = GetPawn(); FP && FP->GetFocus())
+		{
+			bFlowFocusOk = true;
+			UE_LOG(LogSofra, Log, TEXT("TEST odak: ekmekte gercek tarama odagi %s"), *FP->GetFocus()->ItemId.ToString());
+		}
+	}
+	else if (Service == ESofraService::Soup && !bFlowFocusOk && !bFlowFocusFail && !FString(FCommandLine::Get()).Contains(TEXT("SofraService=")))
+	{
+		bFlowFocusFail = true;
+		UE_LOG(LogSofra, Error, TEXT("TEST BASARISIZ: odak yok (ekmek tabagi)"));
+	}
 
 	auto Next = [this, Now]()
 	{
@@ -7434,6 +7667,7 @@ void ASofraDirector::TickFlowTest()
 	}
 
 	if (Service == ESofraService::Prayer) { TickFlowDua(); return; }
+	if (Service == ESofraService::Rhythm) { TickFlowRitim(); return; }
 	switch (TestStep)
 	{
 	case 0: // acilis karti, sonra servis basligi karti; sonra ekmek: cani bekle
@@ -7744,10 +7978,19 @@ void ASofraDirector::TickFlowTest()
 		}
 		else if (TestSub == 1 && InStep > 0.35f)
 		{
-			if (SaltRound == 0) { TestShot(TEXT("f7_tuz_uzatildi.png")); }
-			const bool bWrong = bTestWrong && SaltRound == 0 && GetCandlesLeft() >= 2;
-			Click(Salt, bWrong ? bEatLeftNow : !bEatLeftNow);
-			TestSub = 2; TestStepTime = Now;
+			// Tuzluk PickUp ile dogrudan alinmaz: odak gercek taramadan gelmeli (oyuncunun yolu).
+			const ASofraPlayerPawn* FP = GetPawn();
+			ASofraInteractable* Seen = FP ? FP->GetFocus() : nullptr;
+			if (Seen != Salt && InStep < 1.5f) { PC->SetControlRotation((Salt->GetActorLocation() - Camera->GetCameraLocation()).Rotation()); }
+			else
+			{
+				if (Seen != Salt) { UE_LOG(LogSofra, Error, TEXT("TEST BASARISIZ: odak yok (tuzluk)")); }
+				else if (SaltRound == 0) { UE_LOG(LogSofra, Log, TEXT("TEST odak: tuzluk gercek taramayla odakta")); }
+				if (SaltRound == 0) { TestShot(TEXT("f7_tuz_uzatildi.png")); }
+				const bool bWrong = bTestWrong && SaltRound == 0 && GetCandlesLeft() >= 2;
+				Click(Seen, bWrong ? bEatLeftNow : !bEatLeftNow);
+				TestSub = 2; TestStepTime = Now;
+			}
 		}
 		else if (TestSub == 2 && InStep > 0.5f) { AimAtFood(); TestSub = 3; TestStepTime = Now; }
 		else if (TestSub == 3 && InStep > 0.4f)
@@ -7971,6 +8214,59 @@ void ASofraDirector::RunShotTest()
 			ReportAction(ESofraAction::Eat, Item_Bread, FindItem(Item_Bread));
 		}), Time, false);
 	};
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("SofraShotArms")))
+	{
+		// -SofraShotArms: bir misafirin sag kolu yakin planda, 0.2 sn arayla: yeme (e), kadeh kaldirma (k),
+		// dokme (d), komsuya uzanma (u), geri donus (r). Kol hareketinin ayari icin; sonra cikar.
+		ASofraGuest* G = nullptr;
+		for (ASofraGuest* Guest : Guests) { if (Guest && !Guest->bElder) { G = Guest; } }
+		if (!G) { return; }
+		auto At = [this](float Time, TFunction<void()> Fn)
+		{
+			FTimerHandle Handle;
+			GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, MoveTemp(Fn)), Time, false);
+		};
+		auto Frames = [&Shot](const TCHAR* Prefix, float Start, int32 Count)
+		{
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Shot(*FString::Printf(TEXT("k_%s%02d.png"), Prefix, Index), Start + Index * 0.2f);
+			}
+		};
+		At(1.5f, [this, G]()
+		{
+			ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>();
+			const FVector Base = G->GetActorLocation();
+			const FVector From = Base + G->GetActorForwardVector() * 115.f + G->GetActorRightVector() * 95.f + FVector(0.f, 0.f, 118.f);
+			const FVector Look = Base + G->GetActorForwardVector() * 25.f + G->GetActorRightVector() * 12.f + FVector(0.f, 0.f, 92.f);
+			Cam->SetActorLocationAndRotation(From, (Look - From).Rotation());
+			Cam->GetCameraComponent()->SetFieldOfView(70.f);
+			if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0)) { PC->SetViewTarget(Cam); }
+		});
+		At(2.f, [this, G]()
+		{
+			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->SetWatchTarget(nullptr); } }
+			G->SetEatStyle(ESofraEatStyle::Bread);
+			G->RestartEat(2.4f);
+			G->SetEating(true);
+		});
+		Frames(TEXT("e"), 2.f, 13);
+		At(4.8f, [G]() { G->SetEating(false); G->SetHandPose(true, ESofraHandPose::Raise, 7.f); });
+		Frames(TEXT("k"), 4.8f, 9);
+		At(6.6f, [G]() { G->SetHandPose(true, ESofraHandPose::PourSide, 7.f); });
+		Frames(TEXT("d"), 6.6f, 7);
+		At(8.f, [G]()
+		{
+			const FVector Far = G->GetActorLocation() + G->GetActorForwardVector() * 50.f + G->GetActorRightVector() * 85.f + FVector(0.f, 0.f, 82.f);
+			G->SetHandWorld(true, Far, 7.f);
+		});
+		Frames(TEXT("u"), 8.f, 8);
+		At(9.6f, [G]() { G->ReleaseHands(); });
+		Frames(TEXT("r"), 9.6f, 6);
+		At(11.4f, []() { FPlatformMisc::RequestExit(false); });
+		return;
+	}
 
 	Shot(TEXT("1_bekleme.png"), Delay);
 	Touch(Delay + 0.5f);

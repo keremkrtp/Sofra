@@ -4,7 +4,7 @@
 # Bitince oyunu kapatir; zaman asiminda da sureci oldurur.
 param(
     [string]$Exe = "",
-    [int]$TimeoutSec = 300,
+    [int]$TimeoutSec = 480,
     # -Title: oyun acilis ekraniyla acilir; once gercek fareyle BASLA'ya tiklanir.
     [switch]$Title,
     # -IntroWatch: BASLA sonrasi acilis sahnesine hic dokunulmaz (yalniz ortada ESC ile duraklat/devam);
@@ -380,7 +380,9 @@ try {
         Start-Sleep -Milliseconds 700
         Fg "ilk tik sonrasi"
         if (-not $Title) { Note "ilk tik pencereyi one aldi" ((-not $wasFront) -and (Game-Front)) ("tik oncesi onde=" + $wasFront) }
-        if (-not $Title) { Note "ilk tik oyuna ulasti: acilis karti gecildi" ((Count-Log 'Acilis karti tusla gecildi') -ge 1) ("sol tus logu=" + ((Count-Log 'GIRDI sol tus basildi') - $pressBefore)) }
+        # Kart 4 sn'de kendiliginden kapanabilir: kart acikken tik onu gecer, kapanmissa tik oyuna sol tus olarak ulasir.
+        $skipCard = Count-Log 'Acilis karti tusla gecildi'; $press1 = (Count-Log 'GIRDI sol tus basildi') - $pressBefore
+        if (-not $Title) { Note "ilk tik oyuna ulasti (acilis karti gecildi ya da kendiliginden kapanmisti)" (($skipCard -ge 1) -or ($press1 -ge 1)) ("kart tusla gecildi=" + $skipCard + ", sol tus logu=" + $press1) }
         if (-not (Game-Front)) { [void][SofraInput]::ClickTitle($hwnd) }
     }
     Start-Sleep -Milliseconds 500
@@ -491,11 +493,38 @@ try {
         Start-Sleep -Milliseconds 1500
     } else { Skip "corbada ilk sol tus (sol el): uyari, can gitmedi" "oyun onde degil" }
 
-    # 6) Klavye: ust sira 3, sonra numpad 4. Tus yalniz oyun ondeyken gonderilir.
+    # 5d) DUA (servis 3, klavye 3): Yasli'nin hareketini log satirindan okuyup GERCEK tik/fareyle taklit et;
+    #     Maskeli yaparsa kipirdama. Ayna: hareket=sol -> SOL tus, sag -> SAG tus, iki el -> ikisi, bas -> fareyi asagi.
     if (Game-Front) {
         Tap 0x33
-        Note "klavye 3: servise atlandi (maskeli)" (Wait-Log 'Servise atlandi: maskeli' 5)
-    } else { Skip "klavye 3: servise atlandi (maskeli)" "oyun onde degil, tus gonderilmedi" }
+        Note "klavye 3: servise atlandi (dua)" (Wait-Log 'Servise atlandi: dua' 5)
+        $seen = @{}; $t0 = Get-Date; $acts = 0; $ok0 = Count-Log 'Dua: dogru \('
+        $cpdD = 10.0; if ($yaw1 -gt 2) { $cpdD = 200.0 / $yaw1 }
+        while (((Get-Date) - $t0).TotalSeconds -lt 26 -and (Game-Front) -and $acts -lt 5) {
+            $mv = Read-Log | Where-Object { $_ -match 'Dua: hareket (\d+)/\d+ \(kim=(yasli|maskeli), hareket=([^,]+),' } | Select-Object -Last 1
+            if ($mv -and $mv -match 'Dua: hareket (\d+)/\d+ \(kim=(yasli|maskeli), hareket=([^,]+),' -and -not $seen.ContainsKey($Matches[1])) {
+                $seen[$Matches[1]] = 1; $who = $Matches[2]; $what = $Matches[3]
+                if ($who -eq 'yasli') {
+                    Start-Sleep -Milliseconds 350
+                    if ($what -eq 'sol') { Hold $LDOWN $LUP 90 }
+                    elseif ($what -eq 'sag') { Hold $RDOWN $RUP 90 }
+                    elseif ($what -eq 'iki el') { [void][SofraInput]::Mouse($LDOWN, 0, 0); [void][SofraInput]::Mouse($RDOWN, 0, 0); Start-Sleep -Milliseconds 90; [void][SofraInput]::Mouse($LUP, 0, 0); [void][SofraInput]::Mouse($RUP, 0, 0) }
+                    else { $n = [int](22 * $cpdD / 6); for ($i = 0; $i -lt 6; $i++) { MouseMove 0 $n; Start-Sleep -Milliseconds 25 }; Start-Sleep -Milliseconds 300; for ($i = 0; $i -lt 6; $i++) { MouseMove 0 (-$n); Start-Sleep -Milliseconds 25 } }
+                    $acts++
+                }
+            }
+            Start-Sleep -Milliseconds 60
+        }
+        $dok = (Count-Log 'Dua: dogru \(') - $ok0
+        $dl = Read-Log | Where-Object { $_ -match 'Dua: (dogru|yanlis|kacti|taklit)' } | Select-Object -Last 3
+        Note "dua: gercek tik/fareyle Yasli'nin hareketi taklit edildi" ($dok -ge 2) ("hamle=" + $acts + ", dogru=" + $dok + ", son: " + ($dl -join ' | '))
+    } else { Skip "dua: gercek tik/fareyle Yasli'nin hareketi taklit edildi" "oyun onde degil" }
+
+    # 6) Klavye: ust sira 4 (maskeli), sonra numpad 6 (tuz). Tus yalniz oyun ondeyken gonderilir.
+    if (Game-Front) {
+        Tap 0x34
+        Note "klavye 4: servise atlandi (maskeli)" (Wait-Log 'Servise atlandi: maskeli' 5)
+    } else { Skip "klavye 4: servise atlandi (maskeli)" "oyun onde degil, tus gonderilmedi" }
     Start-Sleep -Milliseconds 2500
 
     # 6b) Goz temasi: bas tabakta, eller bos; Maskeli enseye gelince yuzu log satirindan okuyup
@@ -512,9 +541,9 @@ try {
         Start-Sleep -Milliseconds 3000
     } else { Skip "goz temasi: gercek fareyle yuzden kacildi" "oyun onde degil" }
     if (Game-Front) {
-        Tap 0x64
-        Note "numpad 4: servise atlandi (tuz)" (Wait-Log 'Servise atlandi: tuz' 5)
-    } else { Skip "numpad 4: servise atlandi (tuz)" "oyun onde degil, tus gonderilmedi" }
+        Tap 0x66
+        Note "numpad 6: servise atlandi (tuz)" (Wait-Log 'Servise atlandi: tuz' 5)
+    } else { Skip "numpad 6: servise atlandi (tuz)" "oyun onde degil, tus gonderilmedi" }
 
     # 6c) TUZ (servis 4): gercek fareyle uzatilan tuzluga bak, SAG tus (sol el) ile al, tabaga bakip
     #     SAG tusla bir kez silk, saga bakip SOL tusla (obur el) ver. Goz temasi gelirse once ondan kac.
@@ -531,8 +560,8 @@ try {
                 # Tuzluk yemek eli OLMAYAN elle: 'el=sol' -> SAG tus (sol el), 'el=sag' -> SOL tus.
                 $tl = Read-Log | Where-Object { $_ -match 'Tuz turu \d/\d \(yon=sag, el=(sol|sag)\)' } | Select-Object -Last 1
                 $sLeft = -not ($tl -match 'el=sag')
-                $hD = $(if ($sLeft) { $RDOWN } else { $LDOWN }); $hU = $(if ($sLeft) { $RUP } else { $LUP })
-                $oD = $(if ($sLeft) { $LDOWN } else { $RDOWN }); $oU = $(if ($sLeft) { $LUP } else { $RUP })
+                $hD = $(if ($sLeft) { $LDOWN } else { $RDOWN }); $hU = $(if ($sLeft) { $LUP } else { $RUP })
+                $oD = $(if ($sLeft) { $RDOWN } else { $LDOWN }); $oU = $(if ($sLeft) { $RUP } else { $LUP })
                 if ($offer -and -not $hold) {
                     $stage = 0
                     $dy = $ty - $ly; $dp = $tp - $lp
@@ -560,8 +589,8 @@ try {
     # 6d) KADEH (servis 5, klavye 5): dogru elin tusunu BASILI tut, fareyi yukari/asagi surerek kadehi yaslinin
     #     kadehinin hemen altinda tut, yasli icince birak.
     if (Game-Front) {
-        Tap 0x35
-        Note "klavye 5: servise atlandi (kadeh)" (Wait-Log 'Servise atlandi: kadeh' 5)
+        Tap 0x37
+        Note "klavye 7: servise atlandi (kadeh)" (Wait-Log 'Servise atlandi: kadeh' 5)
         $kDone0 = Count-Log 'Kadeh: uc kadeh bitti'
         $t0 = Get-Date; $down = $false; $btn = 0; $eyeRuns = 0; $moves = 0
         while (((Get-Date) - $t0).TotalSeconds -lt 150 -and (Count-Log 'Kadeh: uc kadeh bitti') -le $kDone0 -and (Game-Front)) {
@@ -574,7 +603,7 @@ try {
                 $ph = [int]$Matches[1]; $e = [double]$Matches[2]; $h = [double]$Matches[3]
                 if ($ph -eq 1 -and -not $down) {
                     $k = Read-Log | Where-Object { $_ -match 'Kadeh \d/3: kaldir \((sag|sol) el' } | Select-Object -Last 1
-                    $btn = $(if ($k -match 'kaldir \(sol el') { 2 } else { 1 })
+                    $btn = $(if ($k -match 'kaldir \(sol el') { 1 } else { 2 })
                     [void][SofraInput]::Mouse($(if ($btn -eq 1) { $LDOWN } else { $RDOWN }), 0, 0); $down = $true
                 } elseif ($ph -eq 2 -and $down) {
                     $want = $e - 2.5; $dh = $want - $h
