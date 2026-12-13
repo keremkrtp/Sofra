@@ -7024,6 +7024,9 @@ void ASofraDirector::ResolveRing(int32 Result, const FVector* At)
 
 void ASofraDirector::PopRing(const FVector& WorldPos, bool bWave)
 {
+	// Tur 15b: misafir tabaginda sira halkasi (dalga pop'u) HIC cizilmez; sira yalniz yeme hareketinden okunur.
+	// Oyuncunun tabagindaki halka ShowTimingRing ile ayri cizilir, etkilenmez.
+	if (bWave) { return; }
 	const float Now = GetRingNow();
 	RingFx.RemoveAll([Now](const FSofraRingFx& F) { return Now - F.T0 > 1.f; });
 	FSofraRingFx Fx;
