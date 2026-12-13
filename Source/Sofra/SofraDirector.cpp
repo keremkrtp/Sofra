@@ -516,8 +516,8 @@ void ASofraDirector::BeginPlay()
 		FString HumanArg;
 		if (FParse::Value(FCommandLine::Get(), TEXT("SofraHuman="), HumanArg))
 		{
-			const TCHAR* Modes[] = { TEXT("acemi"), TEXT("pasif"), TEXT("spam"), TEXT("acemi_corba"), TEXT("durgun"), TEXT("halka_ekmek"), TEXT("halka_corba"), TEXT("acemi_tuz"), TEXT("acemi_kadeh"), TEXT("pasif_tuz"), TEXT("pasif_kadeh") };
-			for (int32 M = 0; M < 11; ++M) { if (HumanArg == Modes[M]) { HumanMode = M + 1; } }
+			const TCHAR* Modes[] = { TEXT("acemi"), TEXT("pasif"), TEXT("spam"), TEXT("acemi_corba"), TEXT("durgun"), TEXT("halka_ekmek"), TEXT("halka_corba"), TEXT("acemi_tuz"), TEXT("acemi_kadeh"), TEXT("pasif_tuz"), TEXT("pasif_kadeh"), TEXT("acemi_dua"), TEXT("pasif_dua"), TEXT("spam_dua"), TEXT("acemi_ritim"), TEXT("pasif_ritim"), TEXT("spam_ritim") };
+			for (int32 M = 0; M < 17; ++M) { if (HumanArg == Modes[M]) { HumanMode = M + 1; } }
 			UE_LOG(LogSofra, Log, TEXT("INSAN TESTI basladi: %s (mod %d)"), *HumanArg, HumanMode);
 		}
 		// -SofraService ile baslatilan test, 1-5 tuslarinin cagirdigi atlama yolunu kullanir (baslik karti cikar).
@@ -2091,10 +2091,18 @@ void ASofraDirector::RitHand(bool bLeft)
 	FRitBeat* Best = nullptr;
 	for (FRitBeat& Beat : RitBeats)
 	{
-		if (Beat.bHit || Beat.bGone || FMath::Abs(Beat.T - T) > Tol || RitBars[Beat.Bar].bSilent || RitBars[Beat.Bar].bWatch) { continue; }
+		// Gec tarafta +0.04 sn ek hosgoru: insan tepkisi ve kare/ekran gecikmesi hep gec yone kayar.
+		if (Beat.bHit || Beat.bGone || (T - Beat.T) > Tol + 0.04f || (Beat.T - T) > Tol || RitBars[Beat.Bar].bSilent || RitBars[Beat.Bar].bWatch) { continue; }
 		if (!Best || FMath::Abs(Beat.T - T) < FMath::Abs(Best->T - T)) { Best = &Beat; }
 	}
-	if (!Best) { PopRing(At, false); return; }
+	if (!Best)
+	{
+		// Tani: en yakin vurus ve durumu.
+		float Near = 99.f; int32 NI = -1;
+		for (int32 I = 0; I < RitBeats.Num(); ++I) { if (FMath::Abs(RitBeats[I].T - T) < FMath::Abs(Near)) { Near = T - RitBeats[I].T; NI = I; } }
+		UE_LOG(LogSofra, Log, TEXT("Ritim: bos vurus (en yakin vurus %d sapma %+.2f, vuruldu=%d gecti=%d, tol %.2f)."), NI, Near, NI >= 0 && RitBeats[NI].bHit ? 1 : 0, NI >= 0 && RitBeats[NI].bGone ? 1 : 0, Tol);
+		PopRing(At, false); return;
+	}
 	Best->bHit = true;
 	FRitBar& HB = RitBars[Best->Bar];
 	const bool bOk = Best->bStrong == !bLeft;
@@ -2164,7 +2172,7 @@ void ASofraDirector::TickRitim(float DeltaSeconds)
 			if (!Beat.bHit) { ShowTimingRing(DuaRingAt(3, true), Bar.B - 0.14f); }
 		}
 		const float Tol = FMath::Lerp(0.18f, 0.13f, FMath::Clamp((Beat.Bar - 2) / 15.f, 0.f, 1.f));
-		if (!Beat.bHit && !Beat.bGone && T > Beat.T + Tol)
+		if (!Beat.bHit && !Beat.bGone && T > Beat.T + Tol + 0.04f)
 		{
 			Beat.bGone = true;
 			FRitBar& MB = RitBars[Beat.Bar];
@@ -7019,8 +7027,9 @@ void ASofraDirector::TickHumanTest()
 	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	const bool bTuzKadeh = HumanMode >= 8;
-	if (HumanStartService < 0 && (Service == ESofraService::Salt || Service == ESofraService::Goblet)) { HumanStartService = (int32)Service; }
-	if (bTuzKadeh && EyePhase == 1 && HumanMode <= 9) { TickHumanEye(T, GetWorld()->GetDeltaSeconds()); }
+	if (HumanStartService < 0 && (Service == ESofraService::Salt || Service == ESofraService::Goblet || Service == ESofraService::Prayer || Service == ESofraService::Rhythm)) { HumanStartService = (int32)Service; }
+	if (HumanMode >= 12) { TickHumanDuaRitim(); }
+	else if (bTuzKadeh && EyePhase == 1 && HumanMode <= 9) { TickHumanEye(T, GetWorld()->GetDeltaSeconds()); }
 	else if (PC && Camera && Food.IsValid() && !bInViolation && !(bTuzKadeh && (bSaltOffering || Held.IsValid()))) { PC->SetControlRotation((Food->GetActorLocation() - Camera->GetCameraLocation()).Rotation()); }
 	if (bFailed && !bHumanBurned) { bHumanBurned = true; UE_LOG(LogSofra, Log, TEXT("INSAN TESTI: YANDI (%.1f sn)."), T); }
 	const bool bL = bEatLeftNow;
@@ -7159,13 +7168,16 @@ void ASofraDirector::TickHumanTest()
 		const bool bLeft = HumanStartService >= 0 && (int32)Service != HumanStartService;
 		if (bHumanBurned && HumanBurnAt < 0.f) { HumanBurnAt = T; }
 		bDone = bLeft || (bHumanBurned && (HumanMode <= 9 || T - HumanBurnAt > 12.f)) || T > 240.f;
-		bPass = HumanMode <= 9 ? (bLeft && !bHumanBurned && Lost <= 1) : bHumanBurned;
+		// Acemi (tuz/kadeh/dua/ritim) en cok 1 can kaybedip bitirmeli; pasif/spam odullenmemeli (yanmali).
+		const bool bAcemi = HumanMode <= 9 || HumanMode == 12 || HumanMode == 15;
+		bDone = bLeft || (bHumanBurned && (HumanMode <= 9 || T - HumanBurnAt > 12.f)) || T > 240.f;
+		bPass = bAcemi ? (bLeft && !bHumanBurned && Lost <= 1) : bHumanBurned;
 		if (bDone) { UE_LOG(LogSofra, Log, TEXT("INSAN TESTI goz: en uzun tepki birikimi %.2f sn, goz ihlali %d. Yanlis el: uyari %d, ihlal %d."), HumanEyeAccMax, HumanEyeViol, HumanWrongHandWarn, HumanWrongHand); }
 	}
 	else if (HumanMode == 5) { bDone = HumanSpills >= 2 || bHumanBurned || T > 120.f || (Service == ESofraService::Soup && BitesLeft <= 0); bPass = HumanSpills >= 2 && !bHumanFirstSpill; }
 	if (bDone)
 	{
-		const TCHAR* ModeNames[] = { TEXT(""), TEXT("acemi"), TEXT("pasif"), TEXT("spam"), TEXT("acemi_corba"), TEXT("durgun"), TEXT("halka_ekmek"), TEXT("halka_corba"), TEXT("acemi_tuz"), TEXT("acemi_kadeh"), TEXT("pasif_tuz"), TEXT("pasif_kadeh") };
+		const TCHAR* ModeNames[] = { TEXT(""), TEXT("acemi"), TEXT("pasif"), TEXT("spam"), TEXT("acemi_corba"), TEXT("durgun"), TEXT("halka_ekmek"), TEXT("halka_corba"), TEXT("acemi_tuz"), TEXT("acemi_kadeh"), TEXT("pasif_tuz"), TEXT("pasif_kadeh"), TEXT("acemi_dua"), TEXT("pasif_dua"), TEXT("spam_dua"), TEXT("acemi_ritim"), TEXT("pasif_ritim"), TEXT("spam_ritim") };
 		UE_LOG(LogSofra, Log, TEXT("INSAN TESTI %s: sure=%.1f sn tik=%d mum_kaybi=%d yandi=%d dalga=%d lokma_kalan=%d dokulme=%d ilk_kasikta=%d servis=%s -> %s"),
 			ModeNames[HumanMode], T, HumanClicks, Lost, bHumanBurned ? 1 : 0, WaveK, BitesLeft, HumanSpills, bHumanFirstSpill ? 1 : 0, ServiceName(Service), bPass ? TEXT("GECTI") : TEXT("KALDI"));
 		UE_LOG(LogSofra, Log, TEXT("TEST BITTI: kalan can %d"), GetCandlesLeft());
@@ -7174,6 +7186,75 @@ void ASofraDirector::TickHumanTest()
 	}
 }
 
+
+void ASofraDirector::TickHumanDuaRitim()
+{
+	// Insan kosusu Dua/Ritim: 12/15 acemi (gec tepki, ara sira yanlis el), 13/16 pasif (dokunmaz), 14/17 spam (iki tusa surekli).
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	ASofraGuest* Elder = FindElder();
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (!PC || !Elder || !Camera) { return; }
+	const bool bDua = HumanMode <= 14;
+	const bool bOn = bDua ? bDuaOn : bRitOn;
+	const float T = bDua ? DuaClock : RitClock;
+	const FRotator LookElder = (Elder->GetHeadLocation() - Camera->GetCameraLocation()).Rotation();
+	auto ReleaseAll = [this, PC, LookElder]() { SetHoldInput(false, false); SetHoldInput(false, true); PC->SetControlRotation(LookElder); HumanRelease = -1.f; };
+	if (!bOn || bInViolation || bFailed) { if (HumanRelease >= 0.f) { ReleaseAll(); } HumanAt = -1.f; return; }
+	if (HumanRelease >= 0.f && T >= HumanRelease) { ReleaseAll(); }
+	if (HumanRelease < 0.f) { PC->SetControlRotation(LookElder); }
+	const int32 Kind = (HumanMode - 12) % 3;
+	if (Kind == 1) { return; }
+	if (Kind == 2)
+	{
+		// Spam: iki tusa birden, 0.25 sn'de bir.
+		if (HumanRelease < 0.f && (HumanAt < 0.f || T >= HumanAt))
+		{
+			SetHoldInput(true, true); SetHoldInput(true, false); ++HumanClicks;
+			HumanRelease = T + 0.1f; HumanAt = T + 0.25f;
+		}
+		return;
+	}
+	if (HumanRelease >= 0.f) { return; }
+	if (bDua)
+	{
+		int32 Judged = -1;
+		for (int32 I = 0; I < DuaMoves.Num(); ++I)
+		{
+			const FDuaMove& M = DuaMoves[I];
+			if (M.bWatch) { continue; }
+			++Judged;
+			if (I <= HumanSeq || T < M.At) { continue; }
+			// Ara sira yanlis el: 3. ve 10. hareketten sonraki ilk sol/sag harekette birer kez.
+			if (HumanAt < 0.f) { HumanAt = M.At + Rng.FRandRange(0.5f, 0.9f); HumanWrong = !M.bMasked && (M.Move == 1 || M.Move == 2) && ((Judged >= 2 && HumanWrongN == 0) || (Judged >= 9 && HumanWrongN == 1)); }
+			if (T < HumanAt) { return; }
+			HumanSeq = I; HumanAt = -1.f;
+			if (M.bMasked) { return; }
+			uint8 Do = M.Move;
+			if (HumanWrong && (Do == 1 || Do == 2)) { ++HumanWrongN; Do = Do == 1 ? 2 : 1; UE_LOG(LogSofra, Log, TEXT("INSAN TESTI acemi: yanlis el (hareket %d)."), Judged + 1); }
+			if (Do == 1 || Do == 3) { SetHoldInput(true, true); }
+			if (Do == 2 || Do == 3) { SetHoldInput(true, false); }
+			if (Do == 4) { PC->SetControlRotation(LookElder + FRotator(-24.f, 0.f, 0.f)); }
+			++HumanClicks; HumanRelease = T + 0.35f;
+			return;
+		}
+		return;
+	}
+	// Ritim acemisi: vurus aninda -0.07..+0.12 sn sapma; 3. ve 10. olcude bir kez yanlis el; sessiz olcude durur.
+	for (int32 I = HumanSeq + 1; I < RitBeats.Num(); ++I)
+	{
+		const FRitBeat& Beat = RitBeats[I];
+		const FRitBar& Bar = RitBars[Beat.Bar];
+		if (Bar.bWatch || Bar.bSilent) { HumanSeq = I; continue; }
+		if (HumanAt < 0.f) { HumanAt = Beat.T + Rng.FRandRange(-0.07f, 0.12f); }
+		if (T < HumanAt) { return; }
+		const int32 N = Beat.Bar - 1;
+		bool bLeft = !Beat.bStrong;
+		if ((N == 3 || N == 10) && Beat.bStrong) { bLeft = true; UE_LOG(LogSofra, Log, TEXT("INSAN TESTI acemi: yanlis el (olcu %d)."), N); }
+		SetHoldInput(true, bLeft); ++HumanClicks;
+		HumanRelease = T + 0.06f; HumanSeq = I; HumanAt = -1.f;
+		return;
+	}
+}
 
 void ASofraDirector::TickFlowDua()
 {

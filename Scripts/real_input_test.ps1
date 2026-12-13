@@ -229,6 +229,25 @@ function Measure-Yaw {
 }
 # Goz temasi: 'GIRDI goz: yon <sag|sol|ust|alt> yuz (y, p) bakis (y, p)' satirindan yuzu okur ve
 # GERCEK fare hareketiyle uzaga bakar: yanda yana, ustte ASAGI, altta YUKARI (dikey gecis).
+# Baskin: haberci ya da egilme goruldu, Maskeli henuz cikmadi.
+function Raid-Active {
+    $start = [math]::Max((Count-Log 'Baskin habercisi'), (Count-Log 'Misafirler basini egdi'))
+    return $start -gt (Count-Log 'Maskeli cikti')
+}
+# Bakisi asagi indir (pitch <= -30); baskin boyunca orada tut.
+function Look-Down([int]$sec) {
+    $cpd = 10.0; if ($script:yaw1 -gt 2) { $cpd = 200.0 / $script:yaw1 }
+    $t0 = Get-Date
+    do {
+        $b = Read-Log | Where-Object { $_ -match 'GIRDI bakis: yaw (-?[0-9.]+) pitch (-?[0-9.]+)' } | Select-Object -Last 1
+        if ($b -match 'GIRDI bakis: yaw (-?[0-9.]+) pitch (-?[0-9.]+)') {
+            $pp = [double]$Matches[2]
+            if ($pp -gt -30) { MouseMove 0 ([int]([math]::Min(150, (38 + $pp) * $cpd))) }
+        }
+        Start-Sleep -Milliseconds 120
+    } while ($sec -gt 0 -and ((Get-Date) - $t0).TotalSeconds -lt $sec -and (Raid-Active) -and (Game-Front))
+}
+
 function Eye-Dodge([int]$sec) {
     $cpd = 10.0; if ($script:yaw1 -gt 2) { $cpd = 200.0 / $script:yaw1 }
     $t0 = Get-Date; $done = $false; $moves = 0; $dirs = @{}
@@ -520,6 +539,39 @@ try {
         Note "dua: gercek tik/fareyle Yasli'nin hareketi taklit edildi" ($dok -ge 2) ("hamle=" + $acts + ", dogru=" + $dok + ", son: " + ($dl -join ' | '))
     } else { Skip "dua: gercek tik/fareyle Yasli'nin hareketi taklit edildi" "oyun onde degil" }
 
+    # 5e) RITIM (servis 5, klavye 5): her olcu satirinin log zaman damgasindan vuruslari hesapla, GERCEK tikla vur:
+    #     zayif = SOL tus, guclu = SAG tus; sessiz olcude dokunma. (Log saati UTC.)
+    if (Game-Front) {
+        Tap 0x35
+        Note "klavye 5: servise atlandi (ritim)" (Wait-Log 'Servise atlandi: ritim' 5)
+        $seenR = @{}; $t0 = Get-Date; $hitsR = 0; $bitti0 = Count-Log 'Ritim: bitti'
+        $rx = '\[(\d{4}\.\d\d\.\d\d-\d\d\.\d\d\.\d\d:\d{3})\].*Ritim: olcu (\d+)/16 \(kalip=([^,]+), tempo=(\d+) vurus/dk, sessiz=(evet|hayir)\)'
+        while (((Get-Date) - $t0).TotalSeconds -lt 50 -and (Count-Log 'Ritim: bitti') -le $bitti0 -and (Game-Front)) {
+            $ln = Read-Log | Where-Object { $_ -match $rx } | Select-Object -Last 1
+            if ($ln -and $ln -match $rx -and -not $seenR.ContainsKey($Matches[2])) {
+                $seenR[$Matches[2]] = 1
+                $ts = [DateTime]::ParseExact($Matches[1], 'yyyy.MM.dd-HH.mm.ss:fff', $null)
+                $alt = $Matches[3] -eq 'tak-TAK-tak'; $bb = 60.0 / [double]$Matches[4]
+                if ($Matches[5] -eq 'hayir') {
+                    for ($j = 0; $j -lt 3; $j++) {
+                        $target = $ts.AddSeconds($j * $bb + 0.01)
+                        $wait = ($target - [DateTime]::UtcNow).TotalMilliseconds
+                        if ($wait -lt -90) { continue }
+                        if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]$wait) }
+                        $strong = $(if ($alt) { $j -eq 1 } else { $j -eq 2 })
+                        if ($strong) { Hold $RDOWN $RUP 45 } else { Hold $LDOWN $LUP 45 }
+                        $hitsR++
+                    }
+                }
+            }
+            Start-Sleep -Milliseconds 15
+        }
+        $rb = Read-Log | Where-Object { $_ -match 'Ritim: bitti \((\d+)/(\d+) vurus\)' } | Select-Object -Last 1
+        $okR = $false; if ($rb -match 'Ritim: bitti \((\d+)/(\d+) vurus\)') { $okR = [int]$Matches[1] -ge [int]([int]$Matches[2] * 0.5) }
+        $sap = Read-Log | Where-Object { $_ -match 'Ritim: vurus sapma' } | Select-Object -Last 3
+        Note "ritim: gercek tikla zamanli vuruslar (en az yarisi dogru)" $okR ("tik=" + $hitsR + ", " + $rb + " | uyari/hata: " + ((Read-Log | Where-Object { $_ -match 'Ritim: (yanlis el|sessiz|ritimden)' }).Count) + " | son: " + ($sap -join ' | '))
+    } else { Skip "ritim: gercek tikla zamanli vuruslar (en az yarisi dogru)" "oyun onde degil" }
+
     # 6) Klavye: ust sira 4 (maskeli), sonra numpad 6 (tuz). Tus yalniz oyun ondeyken gonderilir.
     if (Game-Front) {
         Tap 0x34
@@ -551,8 +603,10 @@ try {
     if (Game-Front) {
         $sDone0 = Count-Log 'Tuz turlari bitti'
         $t0 = Get-Date; $tries = 0; $stage = 0; $eyeRuns = 0
-        while (((Get-Date) - $t0).TotalSeconds -lt 120 -and (Count-Log 'Tuz turlari bitti') -le $sDone0 -and (Game-Front)) {
-            if ((Count-Log 'Goz temasi basladi') -gt (Count-Log 'Goz temasi bitti')) { [void](Eye-Dodge 20); $eyeRuns++; continue }
+        $raids = 0
+        while (((Get-Date) - $t0).TotalSeconds -lt 200 -and (Count-Log 'Tuz turlari bitti') -le $sDone0 -and (Game-Front)) {
+            if ((Count-Log 'Goz temasi basladi') -gt (Count-Log 'Goz temasi bitti')) { [void](Eye-Dodge 20); $eyeRuns++; Look-Down 0; continue }
+            if (Raid-Active) { Look-Down 25; $raids++; $stage = 0; continue }
             $l = Read-Log | Where-Object { $_ -match 'GIRDI el isi:' } | Select-Object -Last 1
             if ($l -match 'tuz (\d) tutuyor (\d) faz \d+ E \S+ H \S+ tuzluk \((-?[0-9.]+), (-?[0-9.]+)\) bakis \((-?[0-9.]+), (-?[0-9.]+)\)') {
                 $offer = $Matches[1] -eq '1'; $hold = $Matches[2] -eq '1'
@@ -583,7 +637,7 @@ try {
             Start-Sleep -Milliseconds 40
         }
         $silk = Count-Log 'Tuz: silkildi'; $pass = Count-Log 'Tuz: gecirildi'; $th = Count-Log 'Tuz: hata'
-        Note "tuz: gercek fareyle tuzluk alindi, silkildi, saga verildi" (((Count-Log 'Tuz turlari bitti') -gt $sDone0) -and $pass -ge 1) ("tik=" + $tries + ", silk=" + $silk + ", gecirildi=" + $pass + ", tuz hatasi=" + $th + ", goz kacisi=" + $eyeRuns)
+        Note "tuz: gercek fareyle tuzluk alindi, silkildi, saga verildi" (((Count-Log 'Tuz turlari bitti') -gt $sDone0) -and $pass -ge 1) ("tik=" + $tries + ", silk=" + $silk + ", gecirildi=" + $pass + ", tuz hatasi=" + $th + ", goz kacisi=" + $eyeRuns + ", baskinda egildi=" + $raids)
     } else { Skip "tuz: gercek fareyle tuzluk alindi, silkildi, saga verildi" "oyun onde degil" }
 
     # 6d) KADEH (servis 5, klavye 5): dogru elin tusunu BASILI tut, fareyi yukari/asagi surerek kadehi yaslinin
@@ -596,7 +650,11 @@ try {
         while (((Get-Date) - $t0).TotalSeconds -lt 150 -and (Count-Log 'Kadeh: uc kadeh bitti') -le $kDone0 -and (Game-Front)) {
             if ((Count-Log 'Goz temasi basladi') -gt (Count-Log 'Goz temasi bitti')) {
                 if ($down) { [void][SofraInput]::Mouse($(if ($btn -eq 1) { $LUP } else { $RUP }), 0, 0); $down = $false }
-                [void](Eye-Dodge 20); $eyeRuns++; continue
+                [void](Eye-Dodge 20); $eyeRuns++; Look-Down 0; continue
+            }
+            if (Raid-Active) {
+                if ($down) { [void][SofraInput]::Mouse($(if ($btn -eq 1) { $LUP } else { $RUP }), 0, 0); $down = $false }
+                Look-Down 25; continue
             }
             $l = Read-Log | Where-Object { $_ -match 'GIRDI el isi:' } | Select-Object -Last 1
             if ($l -match 'faz (\d) E (-?[0-9.]+) H (-?[0-9.]+)') {
