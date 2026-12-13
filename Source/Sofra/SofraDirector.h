@@ -379,6 +379,12 @@ public:
 	/** Verilen servisin basina atlar, mumlari yeniden yakar. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void JumpToService(ESofraService NewService);
+	/** Oynanis sirasindaki N. servis (1-7); ritim kapaliysa atlanir. */
+	ESofraService ServiceByNumber(int32 Number) const;
+	/** Sirada bir sonraki servis. */
+	ESofraService NextInPlay(ESofraService S) const;
+	/** Servisin oynanis sirasindaki numarasi (1'den). */
+	int32 PlayNumber(ESofraService S) const;
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	ESofraService GetService() const { return Service; }
@@ -587,6 +593,45 @@ private:
 	float IdleAfterPlate = 0.f;
 	int32 RaidsThisService = 0;
 	bool bRushed = false;
+	// RITIM bolumu acik mi (oturmazsa kapatilir: 6 servis).
+	bool bRhythmOn = false;
+
+	// ---- DUA (yasliyi izle): Yasli bir hareket yapar, misafirler taklit eder; Maskeli yaparsa herkes donar.
+	struct FDuaMove
+	{
+		uint8 Move = 1;      // oyuncu gozunden: 1 sol el, 2 sag el, 3 iki el masaya, 4 bas egme
+		bool bMasked = false;
+		bool bWatch = false; // 'once izle': yargilanmaz
+		float At = 0.f;
+		float P = 1.6f;      // pencere
+		uint8 State = 0;     // 0 bekliyor, 1 lider oynadi, 2 misafirler oynadi
+		bool bDone = false;
+	};
+	TArray<FDuaMove> DuaMoves;
+	bool bDuaOn = false;
+	float DuaClock = 0.f;
+	float DuaEndAt = 0.f;
+	int32 DuaJudged = 0;
+	int32 DuaTotal = 0;
+	int32 DuaOk = 0;
+	bool bDuaWarned = false;
+	bool bDuaMaskShown = false;
+	bool bDuaPrev[2] = { false, false };
+	float DuaPressAt = -1.f;
+	uint8 DuaPressMove = 0;
+	float DuaPitchTop = 0.f;
+	int32 DuaRingFor = -1;
+	int32 DuaTestDone = 0;
+	void StartDua();
+	void TickDua(float DeltaSeconds);
+	void DuaAct(uint8 Move, float AtClock);
+	void DuaFault(FName Rule, const TCHAR* Why);
+	void DuaVisual(int32 Index, bool bLeader);
+	FVector DuaRingAt(uint8 Move, bool bCenter);
+	bool bDuaTestAll = false;
+	int32 DuaShotMask = 0;
+	float DuaTestRelease = -1.f;
+	void TickFlowDua();
 	float LastBumpAt = -10.f;
 	/** Maskeli baskini suruyor (habercisinden cikisina kadar): servis saati durur. */
 	bool bRaid = false;

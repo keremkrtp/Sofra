@@ -89,7 +89,8 @@ def import_extra_audio():
     real = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()) + "Sofra/Audio/"
     dest = "/Game/Sofra/Audio"
     names = ["S_Room_Ambience_Loop", "S_Cough", "S_Cutlery_Eat", "S_Glass_Set", "S_Wine_Pour_Floor", "S_Door_Open", "S_Burn", "S_Music_Final",
-             "S_Guest_Bite_1", "S_Guest_Bite_2", "S_Guest_Bite_3", "S_Guest_Spoon_1", "S_Guest_Spoon_2", "S_Guest_Spoon_3"]
+             "S_Guest_Bite_1", "S_Guest_Bite_2", "S_Guest_Bite_3", "S_Guest_Spoon_1", "S_Guest_Spoon_2", "S_Guest_Spoon_3",
+             "S_Heartbeat_Loop", "S_Breath"]
     tasks = []
     for name in names:
         wav = real + name + ".wav"
@@ -104,10 +105,11 @@ def import_extra_audio():
         tasks.append(task)
     if tasks:
         tools.import_asset_tasks(tasks)
-    loop = eal.load_asset(dest + "/S_Room_Ambience_Loop")
-    if loop:
-        loop.set_editor_property("looping", True)
-        eal.save_asset(dest + "/S_Room_Ambience_Loop")
+    for lname in ["S_Room_Ambience_Loop", "S_Heartbeat_Loop"]:
+        loop = eal.load_asset(dest + "/" + lname)
+        if loop:
+            loop.set_editor_property("looping", True)
+            eal.save_asset(dest + "/" + lname)
     for name in names:
         unreal.log(f"SOFRA_ASSET ses {name}: {eal.does_asset_exist(dest + '/' + name)}")
 
