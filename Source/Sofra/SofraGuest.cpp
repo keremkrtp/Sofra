@@ -979,10 +979,11 @@ void ASofraGuest::TickHands(float DeltaSeconds)
 			Want.Y += Hand.Wobble * WobbleGain * 0.6f * FMath::Sin(Time * 17.f + 1.f);
 		}
 
-		if (bOldArms || bSuppressIdleSway)
+		if (bOldArms || bSuppressIdleSway || Hand.bScripted)
 		{
 			// Jest, masaya vurus, sus eli ve heykel pozlari kendi zamanlamasiyla gelir (0.25 sn'de poz, 0.26/0.36 sn
-			// vurus): yay modeli bunlari geciktirmesin, eski dogrudan izleme kullanilir.
+			// vurus) ve yonetmenin surdugu eller (tuz, kadeh: oynanis zamanlamasi buna bagli): yay modeli bunlari
+			// geciktirmesin, eski dogrudan izleme kullanilir. Yay yalniz kendi yeme/uzanma hareketinde.
 			Hand.Local = FMath::VInterpTo(Hand.Local, Want, DeltaSeconds, Speed);
 			Hand.Vel = FVector::ZeroVector;
 		}
