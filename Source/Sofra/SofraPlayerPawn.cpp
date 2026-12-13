@@ -809,8 +809,10 @@ void ASofraPlayerPawn::TickLook(float DeltaSeconds)
 		Camera->SetRelativeLocation(FVector(-1.8f * Env, 0.f, -1.5f * Env));
 		Camera->SetRelativeRotation(FRotator(-2.6f * Env, 0.f, -2.1f * Env));
 	}
-	else if (!Camera->GetRelativeLocation().IsNearlyZero() || !Camera->GetRelativeRotation().IsNearlyZero())
+	else if (!Camera->GetRelativeLocation().IsNearlyZero())
 	{
+		// Yalniz konum sifirlanir: kamera kontrol acisini izledigi icin goreli donus her karede sifir degildir;
+		// her karede donusu sifirlamak bileseni govde yonune cekip odak taramasini bozuyordu (tur 11 gerilemesi).
 		Camera->SetRelativeLocation(FVector::ZeroVector);
 		Camera->SetRelativeRotation(FRotator::ZeroRotator);
 	}
@@ -1220,12 +1222,31 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 
 	// Neye baktigini bul: kol mesafesinde ince bir kure supurmesi.
 	const FVector Start = Camera->GetComponentLocation();
-	const FVector End = Start + Camera->GetForwardVector() * Reach;
+	// Yon kontrol acisindan: kamera bileseninin donusu yalniz goruntu aninda guncellenir.
+	const FVector LookDir = GetController() ? GetController()->GetControlRotation().Vector() : Camera->GetForwardVector();
+	const FVector End = Start + LookDir * Reach;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(SofraFocus), false, this);
 	FHitResult Hit;
 	GetWorld()->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(4.f), Params);
 
 	ASofraInteractable* NewFocus = Cast<ASofraInteractable>(Hit.GetActor());
+	// Tani: taramanin vurdugu aktor/bilesen degistikce bir satir.
+	if (InputLogOn())
+	{
+		static FString LastSweep;
+		const FString Now = FString::Printf(TEXT("%s.%s basta-icinde=%d"), Hit.GetActor() ? *Hit.GetActor()->GetName() : TEXT("yok"), Hit.GetComponent() ? *Hit.GetComponent()->GetName() : TEXT("yok"), Hit.bStartPenetrating ? 1 : 0);
+		if (Now != LastSweep) { LastSweep = Now; UE_LOG(LogSofraInput, Log, TEXT("GIRDI tarama: %s"), *Now); }
+		static double LastGeo = 0.0;
+		if (FPlatformTime::Seconds() - LastGeo > 2.0)
+		{
+			LastGeo = FPlatformTime::Seconds();
+			TArray<FHitResult> All;
+			GetWorld()->LineTraceMultiByChannel(All, Start, Start + LookDir * 400.f, ECC_Visibility);
+			FString Names;
+			for (const FHitResult& H : All) { Names += FString::Printf(TEXT("%s(%.0f) "), H.GetActor() ? *H.GetActor()->GetName() : TEXT("?"), H.Distance); }
+			UE_LOG(LogSofraInput, Log, TEXT("GIRDI geo: bas %s ileri %s aktor %s reach %.0f isabet[%s]"), *Start.ToCompactString(), *LookDir.ToCompactString(), *GetActorLocation().ToCompactString(), Reach, *Names);
+		}
+	}
 	if (NewFocus != Focus.Get())
 	{
 		// Bakilan nesne parlar: neye tiklanabildigi gorunsun.

@@ -594,7 +594,49 @@ private:
 	int32 RaidsThisService = 0;
 	bool bRushed = false;
 	// RITIM bolumu acik mi (oturmazsa kapatilir: 6 servis).
-	bool bRhythmOn = false;
+	bool bRhythmOn = true;
+
+	// ---- RITIM: misafirler tak-tak-TAK vurur; zayif sol el, guclu sag el; Yasli el kaldirinca bir olcu sus.
+	struct FRitBar
+	{
+		float T = 0.f;
+		float B = 0.5f;      // vurus araligi
+		bool bSilent = false;
+		bool bWatch = false;
+		bool bGrace = false; // ilk olcu ve kalip degisimi cezasiz
+		bool bAlt = false;   // tak-TAK-tak
+		int32 Miss = 0;
+		bool bBad = false;
+		bool bLogged = false;
+	};
+	struct FRitBeat
+	{
+		float T = 0.f;
+		bool bStrong = false;
+		int32 Bar = 0;
+		bool bHit = false, bGone = false, bCued = false, bSnd = false, bRing = false;
+	};
+	TArray<FRitBar> RitBars;
+	TArray<FRitBeat> RitBeats;
+	bool bRitOn = false;
+	bool bRitWarned = false;
+	bool bRitHandUp = false;
+	bool bRitPrev[2] = { false, false };
+	float RitClock = 0.f;
+	float RitEndAt = 0.f;
+	int32 RitHits = 0;
+	int32 RitTotal = 0;
+	int32 RitTestNext = 0;
+	int32 RitShotMask = 0;
+	float RitTestRelease = -1.f;
+	bool bRitTestAll = false;
+	// Akis testi odagi gercek taramadan alir (tur 11 odak gerilemesi testte gorulmedi).
+	bool bFlowFocusOk = false;
+	bool bFlowFocusFail = false;
+	void StartRitim();
+	void TickRitim(float DeltaSeconds);
+	void RitHand(bool bLeft);
+	void TickFlowRitim();
 
 	// ---- DUA (yasliyi izle): Yasli bir hareket yapar, misafirler taklit eder; Maskeli yaparsa herkes donar.
 	struct FDuaMove
