@@ -863,6 +863,13 @@ private:
 	/** -SofraHuman=<mod>: insan olcutu test oyunculari (acemi, pasif, spam; corbada acemi_corba, durgun). */
 	void TickHumanTest();
 	int32 HumanMode = 0;
+	// Dua/Ritim insan kosulari (12-17): siradaki hamle, basma ani, birakma ani.
+	int32 HumanSeq = -1;
+	float HumanAt = -1.f;
+	float HumanRelease = -1.f;
+	bool HumanWrong = false;
+	int32 HumanWrongN = 0;
+	void TickHumanDuaRitim();
 	bool bHumanHeld = false;
 	// Insan testi (tuz/kadeh): alt durum, tepki zamanlari, goz temasindan kacis tepkisi.
 	int32 HumanSub = 0;
