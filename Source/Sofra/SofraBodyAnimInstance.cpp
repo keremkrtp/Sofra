@@ -107,6 +107,11 @@ void USofraBodyAnimInstance::SetArmHide(bool bRightArm, float HideAlpha)
 	}
 }
 
+void USofraBodyAnimInstance::SetHideHead(bool bInHideHead)
+{
+	bDesiredHideHead = bInHideHead;
+}
+
 void FSofraBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 {
 	FAnimInstanceProxy::PreUpdate(InAnimInstance, DeltaSeconds);
@@ -127,6 +132,7 @@ void FSofraBodyAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSe
 		YawInterpSpeed = Inst->DesiredYawSpeed;
 		TargetHideLeftArm = Inst->DesiredHideLeftArm;
 		TargetHideRightArm = Inst->DesiredHideRightArm;
+		bHideHead = Inst->bDesiredHideHead;
 		const float LenB = AnimB ? AnimB->GetPlayLength() : 0.f;
 		Inst->ReportedPhaseB = (LenB > KINDA_SMALL_NUMBER) ? FMath::Frac(TimeB / LenB) : 0.f;
 		if (Inst->bPhasePending)
@@ -173,8 +179,16 @@ void FSofraBodyAnimProxy::Update(float DeltaSeconds)
 	CurrentSpineYaw = FMath::FInterpTo(CurrentSpineYaw, TargetSpineYaw, DeltaSeconds, YawInterpSpeed);
 	const float HideRateL = (TargetHideLeftArm > CurrentHideLeftArm) ? 14.f : 6.f;
 	const float HideRateR = (TargetHideRightArm > CurrentHideRightArm) ? 14.f : 6.f;
-	CurrentHideLeftArm = FMath::FInterpTo(CurrentHideLeftArm, TargetHideLeftArm, DeltaSeconds, HideRateL);
-	CurrentHideRightArm = FMath::FInterpTo(CurrentHideRightArm, TargetHideRightArm, DeltaSeconds, HideRateR);
+	if (bHideHead)
+	{
+		CurrentHideLeftArm = TargetHideLeftArm;
+		CurrentHideRightArm = TargetHideRightArm;
+	}
+	else
+	{
+		CurrentHideLeftArm = FMath::FInterpTo(CurrentHideLeftArm, TargetHideLeftArm, DeltaSeconds, HideRateL);
+		CurrentHideRightArm = FMath::FInterpTo(CurrentHideRightArm, TargetHideRightArm, DeltaSeconds, HideRateR);
+	}
 }
 
 bool FSofraBodyAnimProxy::Evaluate(FPoseContext& Output)
@@ -225,6 +239,19 @@ bool FSofraBodyAnimProxy::Evaluate(FPoseContext& Output)
 		{
 			const float Scale = FMath::Lerp(1.f, 0.001f, FMath::SmoothStep(0.f, 1.f, CurrentHideLeftArm));
 			Output.Pose[Idx].SetScale3D(FVector(Scale));
+		}
+	}
+	if (bHideHead)
+	{
+		const FCompactPoseBoneIndex NeckIdx = FindBodyBone(Bones, TEXT("mixamorig:Neck"), TEXT("Neck"));
+		if (NeckIdx != INDEX_NONE)
+		{
+			Output.Pose[NeckIdx].SetScale3D(FVector(0.001f));
+		}
+		const FCompactPoseBoneIndex HeadIdx = FindBodyBone(Bones, TEXT("mixamorig:Head"), TEXT("Head"));
+		if (HeadIdx != INDEX_NONE)
+		{
+			Output.Pose[HeadIdx].SetScale3D(FVector(0.001f));
 		}
 	}
 	return true;

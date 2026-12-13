@@ -1282,4 +1282,12 @@ private:
 	float GestureShotClock = 0.f;
 	int32 GestureShotMask = 0;
 	bool bGestureShotFired = false;
+
+	// -SofraBodyShot: birinci sahis oturan oyuncu govdesi goruntu testi (b1..b9).
+	void TickBodyShotTest(float DeltaSeconds);
+	bool bBodyShotTest = false;
+	int32 BodyShotStage = 0;
+	float BodyShotClock = 0.f;
+	int32 BodyShotMask = 0;
+	bool bBodyShotFired = false;
 };
