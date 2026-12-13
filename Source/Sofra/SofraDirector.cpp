@@ -1851,10 +1851,15 @@ FVector ASofraDirector::DuaRingAt(uint8 Move, bool bCenter)
 	const FVector Fwd = Seat.GetRotation().GetForwardVector();
 	const FVector Right = Seat.GetRotation().GetRightVector();
 	const FVector Eye = Camera ? Camera->GetCameraLocation() : Seat.GetLocation() + FVector(0.f, 0.f, 120.f);
-	// Yasli'ya bakarken de gorus alaninda kalsin diye tabaktan biraz ileride.
-	const FVector Plate = FVector(Eye.X, Eye.Y, 0.f) + Fwd * 88.f + FVector(0.f, 0.f, 84.f);
-	if (bCenter || Move >= 3) { return Plate; }
-	return FVector(Eye.X, Eye.Y, 0.f) + Fwd * 72.f + Right * (Move == 1 ? -24.f : 24.f) + FVector(0.f, 0.f, 92.f);
+	// Tur 13: halka can mumlarinin UST tarafinda, Yasli'nin koyu govdesinde (masadaki parlak isikta kayboluyordu).
+	// Bas egme: oyuncunun tabagi (ekranin alt-ortasi; egilince ortaya gelir). Ilk el hareketleri: Yasli'nin
+	// kaldirdigi elin ustu (ayna: oyuncunun sol eli = ekranin solu). Diger her sey: Yasli'nin gogsu.
+	const ASofraGuest* Elder = FindElder();
+	if (Move == 4) { return FVector(Eye.X, Eye.Y, 0.f) + Fwd * 54.f + FVector(0.f, 0.f, 80.f); }
+	if (!Elder) { return FVector(Eye.X, Eye.Y, 0.f) + Fwd * 88.f + FVector(0.f, 0.f, 84.f); }
+	const FVector Head = Elder->GetHeadLocation();
+	if (bCenter || Move == 3) { return Head - FVector(0.f, 0.f, 30.f); }
+	return Head + FVector(0.f, 0.f, 14.f) + Right * (Move == 1 ? -26.f : 26.f);
 }
 
 void ASofraDirector::DuaVisual(int32 Index, bool bLeader)
@@ -1909,7 +1914,7 @@ void ASofraDirector::DuaAct(uint8 Move, float AtClock)
 		if (M.bWatch || M.bDone || AtClock < M.At || AtClock >= M.At + M.P + 0.25f) { continue; }
 		M.bDone = true;
 		++DuaJudged;
-		const FVector At = DuaRingAt(M.Move, DuaJudged > 2 || M.bMasked);
+		const FVector At = DuaRingAt(M.bMasked ? 3 : M.Move, DuaJudged > 2 || M.bMasked);
 		if (M.bMasked)
 		{
 			UE_LOG(LogSofra, Log, TEXT("Dua: taklit etti (Maskeli %s yapti, oyuncu %s)."), DuaMoveName(M.Move), DuaMoveName(Move));
@@ -1965,7 +1970,7 @@ void ASofraDirector::TickDua(float DeltaSeconds)
 			// Halka: once izle ve ilk iki harekette elin ustunde, sonra ortada.
 			const int32 Order = DuaMoves.IndexOfByPredicate([](const FDuaMove& X) { return !X.bWatch; });
 			const bool bCenter = M.bMasked || (I - Order) >= 2;
-			ShowTimingRing(DuaRingAt(M.Move, bCenter), M.P);
+			ShowTimingRing(DuaRingAt(M.bMasked ? 3 : M.Move, bCenter), M.P);
 			DuaRingFor = I;
 			DuaPitchTop = -90.f;
 		}
@@ -2012,7 +2017,20 @@ void ASofraDirector::TickDua(float DeltaSeconds)
 	{
 		const float Pitch = PC->GetControlRotation().GetNormalized().Pitch;
 		DuaPitchTop = FMath::Max(DuaPitchTop, Pitch);
-		if (DuaPitchTop - Pitch > 14.f) { DuaPitchTop = Pitch; DuaAct(4, T); }
+		// Acik bir bas egme penceresi var mi (Yasli'nin; Maskeli'ninki taklit edilmez).
+		float BowAt = -1.f;
+		for (const FDuaMove& M : DuaMoves) { if (!M.bWatch && !M.bMasked && !M.bDone && M.Move == 4 && T >= M.At && T < M.At + M.P + 0.25f) { BowAt = M.At; } }
+		// Bas egme penceresinde ~9 derece inis yeter (yavas insan hareketi dahil); baska zaman 14 derece
+		// (el hareketinde istemeden kayan fare yanlis hareket sayilmasin).
+		const float Need = BowAt >= 0.f ? 9.f : 14.f;
+		if (DuaPitchTop - Pitch > Need) { DuaPitchTop = Pitch; DuaAct(4, T); }
+		else if (BowAt >= 0.f && Pitch <= -25.f && T >= BowAt + 0.3f)
+		{
+			// Zaten tabagina bakan oyuncunun basi egiktir: ek hareket istenmez.
+			UE_LOG(LogSofra, Log, TEXT("Dua: bas zaten egik (pitch %.0f), kabul."), Pitch);
+			DuaPitchTop = Pitch;
+			DuaAct(4, T);
+		}
 	}
 	if (T >= DuaEndAt)
 	{
@@ -4218,6 +4236,9 @@ void ASofraDirector::TickTake(float DeltaSeconds)
 		if (DoorSound) { UGameplayStatics::PlaySound2D(this, DoorSound, 0.55f); }
 		UE_LOG(LogSofra, Log, TEXT("Goturme: kapi kapandi."));
 		FinishTake();
+		// Tur 13: Maskeli misafirle kapidan cikti; kalan yol yurunmez (4 sn bos bekleme vardi).
+		// Yalniz ense duragini gectiyse: maskeli servisinde goturme enseden ONCE gelir, yol surmeli.
+		if (Masked && Masked->IsPastReach()) { Masked->FinishNow(); }
 	}
 }
 
@@ -4285,13 +4306,15 @@ float ASofraDirector::BellDelayNow()
 {
 	// Zorluk: servis ilerledikce can daha degisken (alt sinir kisalir, ust sinir uzar).
 	const float Spread = DelaySpreadPerService * static_cast<int32>(Service);
-	return Rng.FRandRange(FMath::Max(BellDelayMin - Spread, 1.5f), BellDelayMax + Spread);
+	// Tur 13: ust sinir 7.5 sn (gec servislerde 11 sn'ye cikan bos bekleme kesildi).
+	return Rng.FRandRange(FMath::Max(BellDelayMin - Spread, 1.5f), FMath::Min(BellDelayMax + Spread, 7.5f));
 }
 
 float ASofraDirector::ElderDelayNow()
 {
 	const float Spread = DelaySpreadPerService * static_cast<int32>(Service);
-	return Rng.FRandRange(FMath::Max(ElderDelayMin - Spread * 0.5f, 1.f), ElderDelayMax + Spread);
+	// Tur 13: ust sinir 5 sn (kadehte 8 sn'ye kadar uzayan bos bekleme kesildi).
+	return Rng.FRandRange(FMath::Max(ElderDelayMin - Spread * 0.5f, 1.f), FMath::Min(ElderDelayMax + Spread, 5.f));
 }
 
 float ASofraDirector::HintTime() const
@@ -5228,7 +5251,7 @@ void ASofraDirector::SaltHop()
 	if ((SaltIndex == 0 || !Seating.IsValidIndex(SaltIndex + 1)) && (bRaid || bInViolation))
 	{
 		// Baskin ya da ihlal bitsin, tuzluk sonra yola cikar.
-		GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::SaltHop, 1.f, false);
+		GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::SaltHop, 0.3f, false);
 		return;
 	}
 	for (ASofraGuest* Guest : Guests)
@@ -5239,7 +5262,7 @@ void ASofraDirector::SaltHop()
 	const FTransform* SaltHome = Home.Find(Salt);
 	const FRotator Upright = SaltHome ? SaltHome->Rotator() : Salt->GetActorRotation();
 	// Ilk tur yavas (once izle), sonraki turlar hizli.
-	const float F = SaltRound == 0 ? 1.f : 0.7f;
+	const float F = SaltRound == 0 ? 1.f : 0.5f;
 
 	if (Seating.IsValidIndex(SaltIndex + 1))
 	{
@@ -5320,7 +5343,7 @@ void ASofraDirector::SaltNextRound(bool bFromLeft)
 	}
 	// Basarili turda tuzluk sagdaki komsudan masayi dolasir; bozulan turda soldaki komsu yeniden uzatir.
 	SaltIndex = bFromLeft ? FMath::Max(Seating.Num() - 1, 0) : 0;
-	GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::SaltHop, bFromLeft ? 1.6f : 0.9f, false);
+	GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::SaltHop, bFromLeft ? 1.2f : 0.6f, false);
 }
 
 void ASofraDirector::DutyTimeout()
@@ -5510,7 +5533,7 @@ void ASofraDirector::GobletEndRound()
 		if (GobletRound < GobletRounds && !bFailed && !bServiceDone)
 		{
 			// Sonraki kadeh: kisa bir yemek arasindan sonra yasli yeniden kaldirir.
-			GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastRaise, 2.2f, false);
+			GetWorldTimerManager().SetTimer(SeqTimer, this, &ASofraDirector::ToastRaise, 1.2f, false);
 		}
 	}), 1.f, false);
 	if (GobletRound >= GobletRounds)
@@ -5967,7 +5990,7 @@ void ASofraDirector::TickMeal(float DeltaSeconds)
 	// Karanlik tur: kadeh dokuldukten 2 sn sonra, ilk baskin bittiyse ve sofra sakinse baslar.
 	const float WorldNow = GetWorld()->GetTimeSeconds();
 	if (Service == ESofraService::Goblet && bDutyDone && !bDarkDone && DarkPhase == 0 && Masked && !bRaid && !bRaidPending && !bInViolation
-		&& !bFailed && !bServiceDone && LiarPhase == 0 && !Held.IsValid() && WorldNow - DutyDoneAt > 2.f && WorldNow - SwapAt > SwapGrace + 2.f)
+		&& !bFailed && !bServiceDone && LiarPhase == 0 && !Held.IsValid() && WorldNow - DutyDoneAt > 1.f && WorldNow - SwapAt > SwapGrace + 2.f)
 	{
 		DarkPhase = 1;
 		DarkClock = 0.f;

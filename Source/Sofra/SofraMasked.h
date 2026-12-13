@@ -110,6 +110,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	bool IsFinished() const { return State == EState::Finished; }
+	/** Yolu hemen bitirir (goturmede kapidan cikti). */
+	void FinishNow() { State = EState::Finished; SetActorHiddenInGame(true); }
+	/** Oyuncunun ensesindeki duragi gecti mi (goz temasi oynandi). */
+	bool IsPastReach() const { return State == EState::Walking && Index > ReachAt; }
 
 	UFUNCTION(BlueprintPure, Category = "Sofra")
 	FVector GetGazePoint() const;

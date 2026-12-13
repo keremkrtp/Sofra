@@ -846,7 +846,7 @@ private:
 	bool bDarkRaid = false;
 	float DarkMin = 12.f;
 	float DarkLight = 0.06f;
-	float DarkRaidAfter = 3.2f;
+	float DarkRaidAfter = 2.2f;
 	float DutyDoneAt = 0.f;
 	void TickDark(float DeltaSeconds);
 	void FinalSet(int32 Phase);

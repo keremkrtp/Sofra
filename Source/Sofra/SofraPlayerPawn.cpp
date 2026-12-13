@@ -2181,8 +2181,9 @@ void ASofraPlayerPawn::BuildSeatedBody()
 	}
 
 	// Kaftan kumasi: mevcut Kol_Koyu yenleriyle uyumlu koyu komur-arduvaz tonu; bel kusagi biraz daha koyu.
-	const FLinearColor RobeTint(0.032f, 0.032f, 0.037f);
-	const FLinearColor SashTint(0.020f, 0.019f, 0.023f);
+	// Tur 13: kucak/govde yenlerin gri-mavi tonuna yaklastirildi (ayni kaftan gibi okunsun).
+	const FLinearColor RobeTint(0.2f, 0.21f, 0.26f);
+	const FLinearColor SashTint(0.11f, 0.11f, 0.14f);
 	const FLinearColor FallbackColor(0.016f, 0.016f, 0.020f);
 
 	auto AddBodyPart = [this, &FallbackColor](const TCHAR* Name, UStaticMesh* Mesh, const FVector& RelLoc, const FRotator& RelRot, const FVector& RelScale, const FLinearColor& Tint, float Emissive = 0.008f, float Roughness = 0.92f)
