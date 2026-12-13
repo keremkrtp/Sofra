@@ -446,27 +446,13 @@ private:
 	TWeakObjectPtr<ASofraCandle> PlayerTapCandle;
 	float PlayerTapCandleLeft = 0.f;
 
-	// Birinci sahis oturan oyuncu govdesi ve omuz-dirsek baglantisi (kamera egimine bagli degil).
+	// Birinci sahis oturan oyuncu govdesi ve tek parca kaftan kol baglantisi (kamera egimine bagli degil).
 	void ApplySeatedBodyVisibility();
 	void TickSeatedBody(float DeltaSeconds);
 
 	UPROPERTY(Transient)
-	TObjectPtr<USkeletalMeshComponent> SeatedBody;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UAnimSequence> SeatedBodyAnim;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> UpperArmMesh[2]; // 0 sag, 1 sol
-
-	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> ElbowCapMesh[2];
-
-	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> ShoulderCapMesh[2];
+	TArray<TObjectPtr<UStaticMeshComponent>> SeatedBodyParts;
 
 	bool bSeatedBodyReady = false;
 	bool bSeatedBodyVisible = true;
-	float UpperSleeveZMin = 0.f;
-	float UpperSleeveZSpan = 100.f;
 };
