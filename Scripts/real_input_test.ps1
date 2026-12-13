@@ -252,12 +252,13 @@ function Look-Down([int]$sec) {
 # Bakisi verilen pitch'e getir (fare y: arti = asagi).
 function Look-Pitch([double]$target) {
     $cpd = 10.0; if ($script:yaw1 -gt 2) { $cpd = 200.0 / $script:yaw1 }
-    for ($k = 0; $k -lt 12; $k++) {
+    # Yari kazanc: fare hizi ayari degisince tam kazanc salinim yapiyordu (+1 / -26 / +4 / -32).
+    for ($k = 0; $k -lt 24; $k++) {
         $b = Read-Log | Where-Object { $_ -match 'GIRDI bakis: yaw (-?[0-9.]+) pitch (-?[0-9.]+)' } | Select-Object -Last 1
         if ($b -match 'GIRDI bakis: yaw (-?[0-9.]+) pitch (-?[0-9.]+)') {
             $d = [double]$Matches[2] - $target
             if ([math]::Abs($d) -lt 3) { return }
-            MouseMove 0 ([int][math]::Max(-150, [math]::Min(150, $d * $cpd)))
+            MouseMove 0 ([int][math]::Max(-150, [math]::Min(150, 0.45 * $d * $cpd)))
         }
         Start-Sleep -Milliseconds 180
     }
@@ -535,7 +536,7 @@ try {
         # Bas egme gercek asagi hareketle olculsun: once bakis Yasli hizasina (pitch ~ -8).
         Start-Sleep -Milliseconds 400; Look-Pitch -8
         $seen = @{}; $t0 = Get-Date; $acts = 0; $ok0 = Count-Log 'Dua: dogru \('; $bas0 = Count-Log 'Dua: (dogru|kacti|yanlis)[^\n]*\(bas'
-        $basOk0 = Count-Log 'Dua: dogru \(bas'; $basN = 0; $db0 = Count-Log 'Servis tamam: dua|Dua: bitti'
+        $basOk0 = Count-Log 'Dua: dogru \(bas'; $basN = 0; $basZ0 = Count-Log 'Dua: bas zaten egik'; $db0 = Count-Log 'Servis tamam: dua|Dua: bitti'
         $cpdD = 10.0; if ($yaw1 -gt 2) { $cpdD = 200.0 / $yaw1 }
         while (((Get-Date) - $t0).TotalSeconds -lt 45 -and (Game-Front) -and (Count-Log 'Servis tamam: dua|Dua: bitti') -le $db0) {
             $mv = Read-Log | Where-Object { $_ -match 'Dua: hareket (\d+)/\d+ \(kim=(yasli|maskeli), hareket=([^,]+),' } | Select-Object -Last 1
@@ -556,7 +557,8 @@ try {
         $dl = Read-Log | Where-Object { $_ -match 'Dua: (dogru|yanlis|kacti|taklit)' } | Select-Object -Last 3
         Note "dua: gercek tik/fareyle Yasli'nin hareketi taklit edildi" ($dok -ge 2) ("hamle=" + $acts + ", dogru=" + $dok + ", son: " + ($dl -join ' | '))
         $basOk = (Count-Log 'Dua: dogru \(bas') - $basOk0
-        Note "dua: bas egme gercek fareyle (asagi hareket) sayildi" ($basN -ge 1 -and $basOk -ge $basN) ("bas hamlesi=" + $basN + ", bas dogru=" + $basOk + ", kacti=" + ((Count-Log 'Dua: kacti \(bas') ))
+        $basZaten = (Count-Log 'Dua: bas zaten egik') - $basZ0
+        Note "dua: bas egme gercek fareyle (asagi hareket) sayildi" ($basN -ge 1 -and $basOk -ge $basN -and $basZaten -lt $basOk) ("bas hamlesi=" + $basN + ", bas dogru=" + $basOk + ", zaten egik kabul=" + $basZaten + ", kacti=" + ((Count-Log 'Dua: kacti \(bas') ))
     } else { Skip "dua: gercek tik/fareyle Yasli'nin hareketi taklit edildi" "oyun onde degil" }
 
     # 5e) RITIM (servis 5, klavye 5): her olcu satirinin log zaman damgasindan vuruslari hesapla, GERCEK tikla vur:
