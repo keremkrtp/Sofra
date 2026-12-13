@@ -45,8 +45,9 @@ namespace SofraUi
 	constexpr int32 TitleFont = 47; // Crimson Text (Georgia yerine): Roboto 40 ile ayni gorunur boy
 	constexpr int32 LabelFont = 19;
 	constexpr float SettingsTitleY = 334.f;
-	constexpr float SettingsRowY = 424.f;
-	constexpr float SettingsRowStep = 62.f;
+	// Tur 14: altinci satir (Parlaklik) icin satirlar biraz sikisti (424/62 -> 410/56); Geri yerinde.
+	constexpr float SettingsRowY = 410.f;
+	constexpr float SettingsRowStep = 56.f;
 	constexpr float SettingsLabelX = 740.f;
 	constexpr float SettingsControlX = 940.f;
 	constexpr float SettingsControlW = 288.f;
@@ -288,14 +289,15 @@ void ASofraHUD::DrawSettingsPanel(const ASofraDirector* D)
 	const int32 LabelSize = FMath::RoundToInt32(LabelFont * S);
 	const int32 SmallSize = FMath::RoundToInt32(16.f * S);
 	struct FRowDef { const TCHAR* Label; const TCHAR* Name; int32 Kind; };
-	static const FRowDef Rows[5] = {
+	static const FRowDef Rows[6] = {
 		{ TEXT("Ses seviyesi"), TEXT("ses"), 1 },
 		{ TEXT("Fare hassasiyeti"), TEXT("fare"), 1 },
 		{ TEXT("Grafik"), TEXT("grafik"), 2 },
 		{ TEXT("Y ekseni"), TEXT("y_ekseni"), 2 },
 		{ TEXT("FPS g\u00F6stergesi"), TEXT("fps"), 2 },
+		{ TEXT("Parlakl\u0131k"), TEXT("parlaklik"), 1 },
 	};
-	for (int32 Row = 0; Row < 5; ++Row)
+	for (int32 Row = 0; Row < 6; ++Row)
 	{
 		const float CY = UiY(SettingsRowY + Row * SettingsRowStep);
 		const bool bFocus = Sel == Row;
@@ -318,10 +320,11 @@ void ASofraHUD::DrawSettingsPanel(const ASofraDirector* D)
 		{
 			// Kaydirici: ses 0-100 (10'luk), fare hassasiyeti 0.3-2.5 (onda bir).
 			const bool bVolume = Row == 0;
-			Hit.MinValue = bVolume ? 0 : 3;
-			Hit.MaxValue = bVolume ? 100 : 25;
+			const bool bBright = Row == 5;
+			Hit.MinValue = bVolume || bBright ? 0 : 3;
+			Hit.MaxValue = bVolume ? 100 : (bBright ? ASofraDirector::BrightnessMaxStep : 25);
 			Hit.Step = bVolume ? 10 : 1;
-			const int32 Value = bVolume ? D->GetVolumePercent() : FMath::RoundToInt32(D->GetMouseSpeed() * 10.f);
+			const int32 Value = bVolume ? D->GetVolumePercent() : (bBright ? D->GetBrightnessStep() : FMath::RoundToInt32(D->GetMouseSpeed() * 10.f));
 			const float T = FMath::Clamp(float(Value - Hit.MinValue) / float(Hit.MaxValue - Hit.MinValue), 0.f, 1.f);
 			const float TrackTop = CY - 6.f * S;
 			if (UiTex.IsValidIndex(SliderTrack) && UiTex[SliderTrack] && UiTex[SliderFill] && UiTex[SliderThumb])
@@ -341,7 +344,8 @@ void ASofraHUD::DrawSettingsPanel(const ASofraDirector* D)
 				const float Thumb = (bFocus ? 20.f : 16.f) * S;
 				DrawRect(FocusColor(1.f), TrackL + TrackW * T - Thumb * 0.5f, CY - Thumb * 0.5f, Thumb, Thumb);
 			}
-			const FString ValueText = bVolume ? FString::Printf(TEXT("%d"), Value) : FString::Printf(TEXT("%.1f"), Value * 0.1f);
+			const FString ValueText = bVolume ? FString::Printf(TEXT("%d"), Value)
+				: (bBright ? FString::Printf(TEXT("%+.1f"), D->GetBrightnessEV()) : FString::Printf(TEXT("%.1f"), Value * 0.1f));
 			DrawMenuText(ValueText, UiX(1252.f), CY, SmallSize, bFocus ? FocusColor(1.f) : TextColor(0.75f), -1, false, false);
 			Hit.TrackLeft = TrackL;
 			Hit.TrackRight = TrackL + TrackW;
@@ -385,7 +389,7 @@ void ASofraHUD::DrawSettingsPanel(const ASofraDirector* D)
 		}
 		MenuHitRows.Add(Hit);
 	}
-	DrawUiButton(TEXT("Geri"), TEXT("geri"), ButtonX, SettingsBackY, Sel == 5);
+	DrawUiButton(TEXT("Geri"), TEXT("geri"), ButtonX, SettingsBackY, Sel == 6);
 }
 
 void ASofraHUD::DrawEndScreen(const ASofraDirector* D)

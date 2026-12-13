@@ -472,6 +472,12 @@ public:
 	bool GetInvertY() const { return bInvertYSetting; }
 	int32 GetQualityLevel() const { return QualityLevel; }
 	bool GetShowFps() const { return bShowFpsSetting; }
+	/** Parlaklik: adim basina 0.1 EV, 0 = -0.5 EV, 5 = bugunku goruntu, BrightnessMaxStep = en parlak. */
+	static constexpr int32 BrightnessDefaultStep = 5;
+	static constexpr int32 BrightnessMaxStep = 20;
+	int32 GetBrightnessStep() const { return BrightnessStep; }
+	float GetBrightnessEV() const { return (BrightnessStep - BrightnessDefaultStep) * 0.1f; }
+	float GetBrightness01() const { return float(BrightnessStep) / float(BrightnessMaxStep); }
 	void RestartFromOpening();
 	/** Ilk serviste acilis karti sonrasi kisa sureli kontrol satiri opakligi (0-1). */
 	float GetControlsHintAlpha() const { return ControlsHintAlpha; }
@@ -1126,6 +1132,14 @@ private:
 	bool bQualityFromCmdLine = false;
 	bool bQualityFromCVarCmdLine = false;
 	bool bShowFpsSetting = false;
+	int32 BrightnessStep = BrightnessDefaultStep;
+	int32 SavedBrightnessStep = BrightnessDefaultStep;
+	bool bBrightnessFromCmdLine = false;
+	/** Sahnenin tek sonradan isleme hacmi ve onun ilk ColorGain degeri (varsayilanda birebir geri yazilir). */
+	TWeakObjectPtr<class APostProcessVolume> BrightnessVolume;
+	FVector4 BrightnessBaseGain = FVector4(1.f, 1.f, 1.f, 1.f);
+	bool bBrightnessOverrideBase = false;
+	void ApplyBrightness();
 	float UnpausedRealTime = -10.f;
 
 	// Ilk servis kontrol ipucu (oturumda yalnizca bir kez, ~7 sn).

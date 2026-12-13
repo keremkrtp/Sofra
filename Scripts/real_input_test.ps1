@@ -798,6 +798,20 @@ try {
     Note "menuden Grafik: kalite ayni yoldan uygulandi" ($ku -match ('goruntu=' + $qNames[$other])) ("" + $ku)
     if (-not $keepQ) { [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' ('grafik_' + $qi))) }
     Start-Sleep -Milliseconds 600
+    # PARLAKLIK: izin %25'ine (varsayilan) bas, basili tutup %75'e surukle; deger kayda gecer.
+    $br0 = Count-Log 'Ayar: parlaklik='
+    $a = Menu-Pt 'duraklatma_ayarlar' 'parlaklik_iz' 0.25 0.5; $z = Menu-Pt 'duraklatma_ayarlar' 'parlaklik_iz' 0.75 0.5
+    $script:brightLast = $null
+    if ($a -and $z -and (Game-Front)) {
+        [void][SofraInput]::SetCursorPos($a.X, $a.Y - 3); Start-Sleep -Milliseconds 120; MouseMove 0 3; Start-Sleep -Milliseconds 200
+        [void][SofraInput]::Mouse($LDOWN, 0, 0); Start-Sleep -Milliseconds 250
+        for ($k = 1; $k -le 12; $k++) { [void][SofraInput]::SetCursorPos([int]($a.X + ($z.X - $a.X) * $k / 12), $a.Y); Start-Sleep -Milliseconds 70 }
+        Start-Sleep -Milliseconds 200
+        [void][SofraInput]::Mouse($LUP, 0, 0); Start-Sleep -Milliseconds 400
+        $bv = @(Read-Log | Where-Object { $_ -match 'Ayar: parlaklik=' } | Select-Object -Skip $br0 | ForEach-Object { if ($_ -match 'parlaklik=([0-9.]+) \(EV ([-+0-9.]+)\)') { $Matches[1] + '/' + $Matches[2] } })
+        if ($bv.Count -gt 0) { $script:brightLast = ($bv[-1] -split '/')[0] }
+        Note "fareyle PARLAKLIK kaydiricisi suruklendi, log degisti" (($bv.Count -ge 3) -and ([double]$script:brightLast -gt 0.5)) ("degerler (0..1/EV): " + ($bv -join ' '))
+    } else { Skip "fareyle PARLAKLIK kaydiricisi suruklendi, log degisti" "parlaklik_iz yerlesimi okunamadi ya da oyun onde degil" }
     $b0 = Count-Log 'Ayarlar: geri'
     [void](Click-Pt (Menu-Pt 'duraklatma_ayarlar' 'geri'))
     Note "fareyle GERI tiklandi" (Wait-Log 'Ayarlar: geri' 3 ($b0 + 1))
@@ -830,6 +844,16 @@ try {
     $gone = $false
     for ($i = 0; $i -lt 40 -and -not $gone; $i++) { Start-Sleep -Milliseconds 250; $gone = (@(Own-Procs).Count -eq 0) }
     Note "acilis ekraninda fareyle CIK oyunu kapatti (surec kalmadi)" ($quitLog -and $gone) ("log=" + $quitLog + " surec bitti=" + $gone)
+    # Kalicilik: oyunu yeniden ac, acilistaki parlaklik satiri son surukleme degeriyle ayni mi.
+    if ($script:brightLast -and $gone) {
+        $logMain = "$log.ana"; Copy-Item $log $logMain -Force; Remove-Item $log -Force -ErrorAction SilentlyContinue
+        $p2 = Start-Process -FilePath $Exe -ArgumentList "-windowed -ResX=1280 -ResY=720 -WinX=80 -WinY=60 -nosound -FORCELOGFLUSH" -PassThru
+        $okB = Wait-Log 'Ayar: parlaklik=' 60
+        $first = Read-Log | Where-Object { $_ -match 'Ayar: parlaklik=' } | Select-Object -First 1
+        Stop-Own; Start-Sleep -Milliseconds 1500
+        Copy-Item $log "$log.yeniden" -Force; Copy-Item $logMain $log -Force; Remove-Item $logMain -Force
+        Note "PARLAKLIK oyun kapatilip acilinca korundu" ($okB -and ($first -match ('parlaklik=' + [regex]::Escape($script:brightLast) + ' '))) ("son=" + $script:brightLast + " | acilista: " + $first)
+    } else { Skip "PARLAKLIK oyun kapatilip acilinca korundu" "surukleme olculemedi ya da oyun kapanmadi" }
 }
 catch {
     Write-Output ("HATA: " + $_.Exception.Message)

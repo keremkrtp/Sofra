@@ -11,6 +11,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "EngineUtils.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -308,6 +309,7 @@ void ASofraDirector::BeginPlay()
 	}
 	LoadSettings();
 	ApplySettings();
+	ApplyBrightness();
 	if (Masked)
 	{
 		// Maskelinin eli oyuncunun tabaginin soluna konar.
@@ -1060,6 +1062,8 @@ void ASofraDirector::LoadSettings()
 			QualityLevel = FMath::Clamp(Saved->QualityLevel, 0, 2);
 			SavedQualityLevel = QualityLevel;
 			bShowFpsSetting = Saved->bShowFps;
+			BrightnessStep = FMath::Clamp(Saved->BrightnessStep, 0, BrightnessMaxStep);
+			SavedBrightnessStep = BrightnessStep;
 			UE_LOG(LogSofra, Log, TEXT("Ayar: yuklendi (fare hizi=%.1f, ses=%d, y ekseni=%s, goruntu=%s, fps=%s)"),
 				GetMouseSpeed(), VolumePercent, bInvertYSetting ? TEXT("ters") : TEXT("normal"),
 				QualityName(QualityLevel), bShowFpsSetting ? TEXT("acik") : TEXT("kapali"));
@@ -1069,6 +1073,13 @@ void ASofraDirector::LoadSettings()
 	// Komut satirinda goruntu kalitesi verildiyse bu kosuda kayitli degerin ustune gecer.
 	const TCHAR* CmdLine = FCommandLine::Get();
 	FString ArgVal;
+	// -SofraParlaklik=<0..1>: yalniz bu calistirma; kayitli ayar degismez (sunum baslaticisi, kare testleri).
+	float CmdBright = 0.f;
+	if (FParse::Value(CmdLine, TEXT("SofraParlaklik="), CmdBright))
+	{
+		BrightnessStep = FMath::Clamp(FMath::RoundToInt32(CmdBright * BrightnessMaxStep), 0, BrightnessMaxStep);
+		bBrightnessFromCmdLine = true;
+	}
 	int32 CmdQuality = 1;
 	if ((FParse::Value(CmdLine, TEXT("SofraQuality="), ArgVal)
 		|| FParse::Value(CmdLine, TEXT("Goruntu="), ArgVal)
@@ -1115,8 +1126,41 @@ void ASofraDirector::SaveSettings() const
 		Save->bInvertY = bInvertYSetting;
 		Save->QualityLevel = bQualityFromCmdLine ? SavedQualityLevel : QualityLevel;
 		Save->bShowFps = bShowFpsSetting;
+		Save->BrightnessStep = bBrightnessFromCmdLine ? SavedBrightnessStep : BrightnessStep;
 		UGameplayStatics::SaveGameToSlot(Save, SettingsSlotName(), 0);
 	}
+}
+
+void ASofraDirector::ApplyBrightness()
+{
+	// Pozlama yerine ColorGain.W (parlaklik carpani = EV): goz uyumu yumusatmasina takilmaz.
+	// Varsayilan adimda ilk deger birebir geri yazilir. Bilinen eksik: duraklatmada sahne degismiyor, Devam ile gelir.
+	if (!BrightnessVolume.IsValid())
+	{
+		for (TActorIterator<APostProcessVolume> It(GetWorld()); It; ++It)
+		{
+			if (It->bUnbound)
+			{
+				BrightnessVolume = *It;
+				BrightnessBaseGain = It->Settings.ColorGain;
+				bBrightnessOverrideBase = It->Settings.bOverride_ColorGain;
+				break;
+			}
+		}
+	}
+	if (APostProcessVolume* Volume = BrightnessVolume.Get())
+	{
+		FVector4 Gain = BrightnessBaseGain;
+		const bool bDefault = BrightnessStep == BrightnessDefaultStep;
+		if (!bDefault)
+		{
+			Gain.W = BrightnessBaseGain.W * FMath::Pow(2.f, GetBrightnessEV());
+		}
+		Volume->Settings.bOverride_ColorGain = bDefault ? bBrightnessOverrideBase : true;
+		Volume->Settings.ColorGain = Gain;
+	}
+	UE_LOG(LogSofra, Log, TEXT("Ayar: parlaklik=%.2f (EV %+.2f)%s%s"), GetBrightness01(), GetBrightnessEV(),
+		bBrightnessFromCmdLine ? TEXT(" (komut satiri)") : TEXT(""), BrightnessVolume.IsValid() ? TEXT("") : TEXT(" [hacim yok]"));
 }
 
 void ASofraDirector::ApplyQualitySettings()
@@ -1353,25 +1397,25 @@ void ASofraDirector::SetMenuSelection(int32 NewSelection)
 	if (bTitleScreen)
 	{
 		if (bTitleStarting) { return; }
-		const int32 RowCount = bTitleSettings ? 6 : 3;
+		const int32 RowCount = bTitleSettings ? 7 : 3;
 		if (NewSelection >= 0 && NewSelection < RowCount)
 		{
 			TitleSelection = NewSelection;
 		}
 		return;
 	}
-	if (bPaused && NewSelection >= 0 && NewSelection < (bPauseSettings ? 6 : 4))
+	if (bPaused && NewSelection >= 0 && NewSelection < (bPauseSettings ? 7 : 4))
 	{
 		PauseSelection = NewSelection;
 	}
 }
 
-// Ayarlar paneli satir sirasi (Alp'in tasarimi): 0 ses, 1 fare, 2 grafik, 3 y ekseni, 4 fps, 5 geri.
-// AdjustSetting dizini: 0 fare, 1 ses, 2 y ekseni, 3 goruntu, 4 fps.
+// Ayarlar paneli satir sirasi (Alp'in tasarimi): 0 ses, 1 fare, 2 grafik, 3 y ekseni, 4 fps, 5 parlaklik, 6 geri.
+// AdjustSetting dizini: 0 fare, 1 ses, 2 y ekseni, 3 goruntu, 4 fps, 5 parlaklik.
 static int32 SettingForRow(int32 Row)
 {
-	static const int32 Map[5] = { 1, 0, 3, 2, 4 };
-	return (Row >= 0 && Row < 5) ? Map[Row] : -1;
+	static const int32 Map[6] = { 1, 0, 3, 2, 4, 5 };
+	return (Row >= 0 && Row < 6) ? Map[Row] : -1;
 }
 
 void ASofraDirector::SettingsRowAdjust(int32 Row, int32 Delta)
@@ -1385,7 +1429,7 @@ void ASofraDirector::SettingsRowAdjust(int32 Row, int32 Delta)
 
 bool ASofraDirector::SettingsRowSelect(int32 Row)
 {
-	if (Row == 5)
+	if (Row == 6)
 	{
 		UE_LOG(LogSofra, Log, TEXT("Ayarlar: geri"));
 		return true;
@@ -1429,6 +1473,13 @@ void ASofraDirector::SetSettingsRowValue(int32 Row, int32 Value)
 	else if (Row == 4 && (Value != 0) != bShowFpsSetting)
 	{
 		AdjustSetting(4, 1, false);
+	}
+	else if (Row == 5 && FMath::Clamp(Value, 0, BrightnessMaxStep) != BrightnessStep)
+	{
+		BrightnessStep = FMath::Clamp(Value, 0, BrightnessMaxStep);
+		bBrightnessFromCmdLine = false;
+		ApplyBrightness();
+		SaveSettings();
 	}
 }
 
@@ -1523,6 +1574,13 @@ void ASofraDirector::AdjustSetting(int32 SettingIndex, int32 Delta, bool bCycleQ
 		SaveSettings();
 		UE_LOG(LogSofra, Log, TEXT("Ayar: fps=%s"), bShowFpsSetting ? TEXT("acik") : TEXT("kapali"));
 	}
+	else if (SettingIndex == 5)
+	{
+		BrightnessStep = FMath::Clamp(BrightnessStep + (Delta > 0 ? 1 : -1), 0, BrightnessMaxStep);
+		bBrightnessFromCmdLine = false;
+		ApplyBrightness();
+		SaveSettings();
+	}
 }
 
 void ASofraDirector::TogglePause()
@@ -1557,7 +1615,7 @@ void ASofraDirector::PauseMenuMove(int32 Delta)
 	if (bTitleScreen)
 	{
 		if (bTitleStarting) { return; }
-		const int32 RowCount = bTitleSettings ? 6 : 3;
+		const int32 RowCount = bTitleSettings ? 7 : 3;
 		TitleSelection = (TitleSelection + (Delta % RowCount) + RowCount) % RowCount;
 		return;
 	}
@@ -1565,7 +1623,7 @@ void ASofraDirector::PauseMenuMove(int32 Delta)
 	{
 		return;
 	}
-	const int32 RowCount = bPauseSettings ? 6 : 4;
+	const int32 RowCount = bPauseSettings ? 7 : 4;
 	PauseSelection = (PauseSelection + (Delta % RowCount) + RowCount) % RowCount;
 }
 
@@ -8473,6 +8531,25 @@ void ASofraDirector::TickPauseShotTest()
 		if (RealNow - PauseShotRealTime >= 0.4f)
 		{
 			TestShot(TEXT("p3_kaydirici.png"));
+			// Parlaklik canli onizleme: duraklatmadayken en saga, kare, sonra varsayilana geri (kayit eski haline).
+			for (int32 Step = 0; Step < BrightnessMaxStep; ++Step) { SettingsRowAdjust(5, 1); }
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 70;
+		}
+		break;
+	case 70:
+		if (RealNow - PauseShotRealTime >= 0.3f)
+		{
+			// Kare bir sonraki cizimde alinir: varsayilana donus bir adim sonra.
+			TestShot(TEXT("p3b_parlaklik_canli.png"));
+			PauseShotRealTime = RealNow;
+			PauseShotStep = 71;
+		}
+		break;
+	case 71:
+		if (RealNow - PauseShotRealTime >= 0.3f)
+		{
+			SetSettingsRowValue(5, BrightnessDefaultStep);
 			PauseShotRealTime = RealNow;
 			PauseShotStep = 7;
 		}

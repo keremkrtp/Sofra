@@ -152,6 +152,10 @@ public:
 
 	UPROPERTY()
 	bool bShowFps = false;
+
+	/** Parlaklik adimi (0..ASofraDirector::BrightnessMaxStep); 5 = bugunku goruntu (EV 0). */
+	UPROPERTY()
+	int32 BrightnessStep = 5;
 };
 
 UCLASS()
