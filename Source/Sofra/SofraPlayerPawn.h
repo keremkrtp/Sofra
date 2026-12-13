@@ -5,11 +5,13 @@
 #include "SofraGuest.h"
 #include "SofraPlayerPawn.generated.h"
 
+class UAnimSequence;
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
+class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class ASofraCandle;
 class ASofraInteractable;
@@ -180,6 +182,10 @@ public:
 	/** Ritim ritueli masa kenari parmak vurusu (kamerasiz kucuk el sekmesi). */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
 	void PlayHandTap(bool bLeftHand, bool bStrong);
+
+	/** Birinci sahis oturan oyuncu govdesini kurar ve goster/gizle kontrolunu saglar. */
+	void BuildSeatedBody();
+	void SetSeatedBodyVisible(bool bVisible);
 
 	/** Bakisi kisa bir irkilmeyle verilen yone cevir (oturus yonune gore yaw, pitch). Ihlalde bakanlari gorsun diye. */
 	UFUNCTION(BlueprintCallable, Category = "Sofra")
@@ -439,4 +445,14 @@ private:
 	FHandTapState HandTap[2]; // 0 sag, 1 sol
 	TWeakObjectPtr<ASofraCandle> PlayerTapCandle;
 	float PlayerTapCandleLeft = 0.f;
+
+	// Birinci sahis oturan oyuncu govdesi ve tek parca kaftan kol baglantisi (kamera egimine bagli degil).
+	void ApplySeatedBodyVisibility();
+	void TickSeatedBody(float DeltaSeconds);
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> SeatedBodyParts;
+
+	bool bSeatedBodyReady = false;
+	bool bSeatedBodyVisible = true;
 };

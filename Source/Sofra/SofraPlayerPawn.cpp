@@ -1,15 +1,21 @@
 #include "SofraPlayerPawn.h"
+#include "SofraBodyAnimInstance.h"
 #include "SofraCandle.h"
 #include "SofraDirector.h"
 #include "SofraGameMode.h"
 #include "SofraInteractable.h"
+#include "SofraPerf.h"
 #include "SofraTypes.h"
+#include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
@@ -22,7 +28,10 @@
 #include "Engine/GameViewportClient.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
+#include "TextureResource.h"
 #include "UnrealClient.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -307,6 +316,7 @@ void ASofraPlayerPawn::BeginPlay()
 	BreadPieceMesh->SetVisibility(false);
 	BreadCrumbFace->SetVisibility(false);
 	SetupHandVisuals();
+	BuildSeatedBody();
 
 	// Muma odakta alan derinligi: ayarlar hazir, agirligi odakla birlikte acilir.
 	Camera->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
@@ -1219,6 +1229,7 @@ void ASofraPlayerPawn::Tick(float DeltaSeconds)
 	}
 	TickLook(DeltaSeconds);
 	TickHand(DeltaSeconds);
+	TickSeatedBody(DeltaSeconds);
 
 	// Neye baktigini bul: kol mesafesinde ince bir kure supurmesi.
 	const FVector Start = Camera->GetComponentLocation();
@@ -1773,6 +1784,7 @@ void ASofraPlayerPawn::SetIntroCamera(const FVector& WorldPos, const FRotator& B
 	IntroHandsAlpha = FMath::Clamp(HandsAlpha, 0.f, 1.f);
 	IntroOffsetDecay = FMath::Max(OffsetDecay, 0.f);
 	SetIntroHandsHidden(IntroHandsAlpha <= 0.01f);
+	ApplySeatedBodyVisibility();
 	TickIntroCamera(0.f);
 }
 
@@ -1814,6 +1826,7 @@ void ASofraPlayerPawn::ClearIntroCamera(const FTransform& Seat)
 		Camera->SetFieldOfView(85.f);
 	}
 	SetIntroHandsHidden(false);
+	ApplySeatedBodyVisibility();
 	SitAt(Seat);
 }
 
@@ -1851,6 +1864,7 @@ void ASofraPlayerPawn::SetTakenCamera(const FVector& WorldPos, const FRotator& W
 	TakenCamRot = WorldRot;
 	TakenCamFov = FMath::Clamp(FovDeg, 50.f, 100.f);
 	SetIntroHandsHidden(bHideHands);
+	ApplySeatedBodyVisibility();
 
 	SetActorLocation(TakenCamPos);
 	BaseYaw = TakenCamRot.Yaw;
@@ -1892,6 +1906,7 @@ void ASofraPlayerPawn::ClearTakenCamera(const FTransform& Seat)
 		Camera->PostProcessBlendWeight = 0.f;
 	}
 	SetIntroHandsHidden(false);
+	ApplySeatedBodyVisibility();
 	SitAt(Seat);
 }
 
@@ -2021,5 +2036,245 @@ void ASofraPlayerPawn::TickHandGestures(float DeltaSeconds)
 			}
 			PlayerTapCandle.Reset();
 		}
+	}
+}
+
+namespace
+{
+	/** Oyuncu kaftani icin koyu dokuma yun kumas dokusu (ice aktarilan yeni asset yok). */
+	void EnsurePlayerRobeTextures(UTexture2D*& OutDiffuse, UTexture2D*& OutNormal)
+	{
+		static UTexture2D* CachedDiff = nullptr;
+		static UTexture2D* CachedNorm = nullptr;
+		if (CachedDiff && CachedNorm)
+		{
+			OutDiffuse = CachedDiff;
+			OutNormal = CachedNorm;
+			return;
+		}
+		constexpr int32 Size = 256;
+		auto Hash = [](int32 X, int32 Y, int32 Seed) -> float
+		{
+			uint32 H = static_cast<uint32>(X * 374761393 + Y * 668265263 + Seed * 1442695041);
+			H = (H ^ (H >> 13)) * 1274126177u;
+			return static_cast<float>((H ^ (H >> 16)) & 0xFFFF) / 65535.f;
+		};
+
+		TArray<float> HeightMap;
+		HeightMap.SetNum(Size * Size);
+
+		CachedDiff = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+		CachedNorm = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+		if (!CachedDiff || !CachedNorm || !CachedDiff->GetPlatformData() || !CachedNorm->GetPlatformData())
+		{
+			CachedDiff = CachedNorm = nullptr;
+			OutDiffuse = OutNormal = nullptr;
+			return;
+		}
+		CachedDiff->AddToRoot();
+		CachedNorm->AddToRoot();
+		CachedDiff->SRGB = true;
+		CachedNorm->SRGB = false;
+		CachedDiff->AddressX = TA_Wrap;
+		CachedDiff->AddressY = TA_Wrap;
+		CachedNorm->AddressX = TA_Wrap;
+		CachedNorm->AddressY = TA_Wrap;
+
+		FTexture2DMipMap& DiffMip = CachedDiff->GetPlatformData()->Mips[0];
+		uint8* DiffPx = static_cast<uint8*>(DiffMip.BulkData.Lock(LOCK_READ_WRITE));
+		for (int32 Y = 0; Y < Size; ++Y)
+		{
+			for (int32 X = 0; X < Size; ++X)
+			{
+				const float U = static_cast<float>(X) / Size;
+				const float V = static_cast<float>(Y) / Size;
+				// Yumusak kumas kivrimi, hafif bulutlu tonlama ve ince yun dokuma (puturlu deri gorunumu olmasin).
+				const float Fold = 0.5f + 0.5f * FMath::Sin(U * 2.f * PI * 4.f + 0.35f * FMath::Sin(V * 2.f * PI * 2.f));
+				const float SoftMottle = 0.5f + 0.5f * FMath::Sin(U * 2.f * PI * 2.f + V * 2.f * PI * 2.f) * FMath::Cos(V * 2.f * PI * 3.f);
+				const float Weave = (((X + Y) & 1) == 0 ? 0.52f : 0.48f);
+				const float Thread = (Hash(X / 2, 0, 29) - 0.5f) * 0.03f + (Hash(0, Y / 2, 47) - 0.5f) * 0.03f;
+				const float Grain = Hash(X, Y, 19) - 0.5f;
+				const float H = 0.50f + (Fold - 0.5f) * 0.30f + (SoftMottle - 0.5f) * 0.12f + (Weave - 0.5f) * 0.08f + Grain * 0.04f;
+				HeightMap[Y * Size + X] = H;
+
+				// Kol_Koyu yen dokusuyla uyumlu koyu komur-arduvaz yun kumas.
+				const float Lum = FMath::Clamp(0.76f + (Fold - 0.5f) * 0.17f + (SoftMottle - 0.5f) * 0.10f + (Weave - 0.5f) * 0.035f + Thread + Grain * 0.035f, 0.54f, 0.95f);
+				const uint8 R = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Lum * 0.84f * 255.f), 0, 255));
+				const uint8 G = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Lum * 0.83f * 255.f), 0, 255));
+				const uint8 B = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(Lum * 0.89f * 255.f), 0, 255));
+				uint8* P = DiffPx + (Y * Size + X) * 4;
+				P[0] = B;
+				P[1] = G;
+				P[2] = R;
+				P[3] = 255;
+			}
+		}
+		DiffMip.BulkData.Unlock();
+		CachedDiff->UpdateResource();
+
+		FTexture2DMipMap& NormMip = CachedNorm->GetPlatformData()->Mips[0];
+		uint8* NormPx = static_cast<uint8*>(NormMip.BulkData.Lock(LOCK_READ_WRITE));
+		for (int32 Y = 0; Y < Size; ++Y)
+		{
+			for (int32 X = 0; X < Size; ++X)
+			{
+				const float HL = HeightMap[Y * Size + ((X - 1 + Size) % Size)];
+				const float HR = HeightMap[Y * Size + ((X + 1) % Size)];
+				const float HU = HeightMap[((Y - 1 + Size) % Size) * Size + X];
+				const float HD = HeightMap[((Y + 1) % Size) * Size + X];
+				FVector N((HL - HR) * 0.36f, (HU - HD) * 0.36f, 1.f);
+				N.Normalize();
+				uint8* P = NormPx + (Y * Size + X) * 4;
+				P[0] = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt((N.Z * 0.5f + 0.5f) * 255.f), 0, 255));
+				P[1] = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt((N.Y * 0.5f + 0.5f) * 255.f), 0, 255));
+				P[2] = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt((N.X * 0.5f + 0.5f) * 255.f), 0, 255));
+				P[3] = 255;
+			}
+		}
+		NormMip.BulkData.Unlock();
+		CachedNorm->UpdateResource();
+
+		OutDiffuse = CachedDiff;
+		OutNormal = CachedNorm;
+	}
+
+	bool PaintPlayerCloth(UStaticMeshComponent* Comp, const FLinearColor& Tint, float Emissive = 0.008f, float Roughness = 0.90f)
+	{
+		if (!Comp)
+		{
+			return false;
+		}
+		UMaterialInterface* PropMaster = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sofra/Materials/M_Sofra_Prop.M_Sofra_Prop"));
+		UTexture2D* Diff = nullptr;
+		UTexture2D* Norm = nullptr;
+		EnsurePlayerRobeTextures(Diff, Norm);
+		if (!PropMaster || !Diff || !Norm)
+		{
+			return false;
+		}
+		if (UMaterialInstanceDynamic* MID = Comp->CreateDynamicMaterialInstance(0, PropMaster))
+		{
+			MID->SetTextureParameterValue(TEXT("BaseTex"), Diff);
+			MID->SetTextureParameterValue(TEXT("NormalTex"), Norm);
+			MID->SetVectorParameterValue(TEXT("Tint"), Tint);
+			MID->SetScalarParameterValue(TEXT("Emissive"), Emissive);
+			MID->SetScalarParameterValue(TEXT("Roughness"), Roughness);
+			MID->SetScalarParameterValue(TEXT("Metallic"), 0.f);
+			return true;
+		}
+		return false;
+	}
+}
+
+void ASofraPlayerPawn::BuildSeatedBody()
+{
+	if (bSeatedBodyReady || !Root)
+	{
+		return;
+	}
+
+	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* CylinderMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (!SphereMesh || !CylinderMesh)
+	{
+		return;
+	}
+
+	// Kaftan kumasi: mevcut Kol_Koyu yenleriyle uyumlu koyu komur-arduvaz tonu; bel kusagi biraz daha koyu.
+	const FLinearColor RobeTint(0.032f, 0.032f, 0.037f);
+	const FLinearColor SashTint(0.020f, 0.019f, 0.023f);
+	const FLinearColor FallbackColor(0.016f, 0.016f, 0.020f);
+
+	auto AddBodyPart = [this, &FallbackColor](const TCHAR* Name, UStaticMesh* Mesh, const FVector& RelLoc, const FRotator& RelRot, const FVector& RelScale, const FLinearColor& Tint, float Emissive = 0.008f, float Roughness = 0.92f)
+	{
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this, FName(Name));
+		Part->SetupAttachment(Root);
+		Part->SetStaticMesh(Mesh);
+		Part->SetRelativeLocationAndRotation(RelLoc, RelRot);
+		Part->SetRelativeScale3D(RelScale);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->RegisterComponent();
+		AddInstanceComponent(Part);
+		if (!PaintPlayerCloth(Part, Tint, Emissive, Roughness))
+		{
+			SofraGraybox::Paint(Part, FallbackColor, Emissive, Roughness);
+		}
+		SeatedBodyParts.Add(Part);
+		return Part;
+	};
+
+	// Root goz hizasinda (-225, 0, 118); masa kenari yerel X=+40, Z=-43; sandalye oturagi Z=-71.
+	// Kurelerde Roll=90 ile UV kutuplari yanlara (koltuk altina) gizlenir; yukaridan bakista burusma/dugum gorunmez.
+	// Tek parca duzgun oturan kaftan govdesi + ince bel kusagi + masa altina uzanan iki uyluk ve diz.
+	AddBodyPart(TEXT("PlayerTorso"), SphereMesh, FVector(-10.5f, 0.f, -52.5f), FRotator(0.f, 0.f, 90.f), FVector(0.26f, 0.44f, 0.44f), RobeTint);
+	AddBodyPart(TEXT("PlayerSash"), CylinderMesh, FVector(-10.5f, 0.f, -56.0f), FRotator::ZeroRotator, FVector(0.266f, 0.446f, 0.065f), SashTint, 0.005f, 0.94f);
+
+	// Iki uyluk ve yuvarlak dizler: arka uclari govde icine (X=-5) gomulu, on uclari masa kenarinin (X=+40) altindan X=+61'e uzanir.
+	// Y=+-10.2 ve genislik 23.8 cm ile iki uyluk ortada dogal, yumusak bir kumas olugu olusturarak birlesir.
+	AddBodyPart(TEXT("PlayerThigh_R"), CylinderMesh, FVector(28.0f, 10.2f, -61.5f), FRotator(-90.f, 0.8f, 0.f), FVector(0.165f, 0.238f, 0.66f), RobeTint);
+	AddBodyPart(TEXT("PlayerThigh_L"), CylinderMesh, FVector(28.0f, -10.2f, -61.5f), FRotator(-90.f, -0.8f, 0.f), FVector(0.165f, 0.238f, 0.66f), RobeTint);
+	AddBodyPart(TEXT("PlayerKnee_R"), SphereMesh, FVector(60.5f, 10.7f, -62.0f), FRotator(0.f, 0.f, 90.f), FVector(0.18f, 0.165f, 0.235f), RobeTint);
+	AddBodyPart(TEXT("PlayerKnee_L"), SphereMesh, FVector(60.5f, -10.7f, -62.0f), FRotator(0.f, 0.f, 90.f), FVector(0.18f, 0.165f, 0.235f), RobeTint);
+
+	// Uyluklarin altinda alcak kaftan etek koprusu (aradan zemin gorunmez, yukari sismeyen duzgun etek) ve dizlerden zemine inen etek.
+	AddBodyPart(TEXT("PlayerLapBridge"), SphereMesh, FVector(26.0f, 0.f, -65.5f), FRotator(0.f, 0.f, 90.f), FVector(0.72f, 0.11f, 0.36f), RobeTint, 0.005f, 0.94f);
+	AddBodyPart(TEXT("PlayerSkirtDrop_R"), CylinderMesh, FVector(58.0f, 10.5f, -89.0f), FRotator::ZeroRotator, FVector(0.18f, 0.23f, 0.54f), RobeTint, 0.005f, 0.94f);
+	AddBodyPart(TEXT("PlayerSkirtDrop_L"), CylinderMesh, FVector(58.0f, -10.5f, -89.0f), FRotator::ZeroRotator, FVector(0.18f, 0.23f, 0.54f), RobeTint, 0.005f, 0.94f);
+	AddBodyPart(TEXT("PlayerSkirtDrop_C"), CylinderMesh, FVector(57.0f, 0.f, -89.0f), FRotator::ZeroRotator, FVector(0.16f, 0.24f, 0.52f), RobeTint, 0.005f, 0.94f);
+
+	bSeatedBodyReady = true;
+	ApplySeatedBodyVisibility();
+	UE_LOG(LogSofraInput, Log, TEXT("Oyuncu govdesi: kuruldu (parca=%d)"), SeatedBodyParts.Num());
+}
+
+void ASofraPlayerPawn::SetSeatedBodyVisible(bool bVisible)
+{
+	bSeatedBodyVisible = bVisible;
+	ApplySeatedBodyVisibility();
+}
+
+void ASofraPlayerPawn::ApplySeatedBodyVisibility()
+{
+	if (!bSeatedBodyReady)
+	{
+		return;
+	}
+	const bool bShow = bSeatedBodyVisible && !bIntroCamActive && !bTakenCamActive;
+	for (UStaticMeshComponent* Comp : SeatedBodyParts)
+	{
+		if (Comp)
+		{
+			Comp->SetHiddenInGame(!bShow, true);
+			Comp->SetVisibility(bShow, true);
+		}
+	}
+}
+
+void ASofraPlayerPawn::TickSeatedBody(float DeltaSeconds)
+{
+	if (!bSeatedBodyReady || !bSleeveModels || !bHandModels)
+	{
+		return;
+	}
+	if (!bSeatedBodyVisible || bIntroCamActive || bTakenCamActive)
+	{
+		return;
+	}
+
+	const FTransform Body = GetActorTransform();
+	// Tek parca kesintisiz kaftan yeni: mevcut mansetli SM_Kol_Koyu bilekten dogrudan gercek omuza uzanir (ek/renk farki yok).
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const bool bLeftSide = (Side == 1);
+		const float SideSign = bLeftSide ? -1.f : 1.f;
+		UStaticMeshComponent* SideArm = bLeftSide ? LeftArmMesh.Get() : ArmMesh.Get();
+		if (!SideArm)
+		{
+			continue;
+		}
+		const FVector WristWorld = SideArm->GetComponentLocation();
+		const FVector ShoulderWorld = Body.TransformPosition(FVector(-15.5f, SideSign * 20.0f, -35.5f));
+		SideArm->SetWorldTransform(SofraLimbs::SleeveTransform(ShoulderWorld, WristWorld, 11.5f));
 	}
 }

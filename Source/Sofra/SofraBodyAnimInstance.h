@@ -52,6 +52,9 @@ struct FSofraBodyAnimProxy : public FAnimInstanceProxy
 	float TargetHideRightArm = 0.f;
 	float CurrentHideLeftArm = 0.f;
 	float CurrentHideRightArm = 0.f;
+
+	// Birinci sahis oyuncu govdesinde kafa/boyun kemiklerini sifirla (kameraya girmesin).
+	bool bHideHead = false;
 };
 
 /** Blueprint gerektirmeyen iki durumlu govde animasyon ornegi. */
@@ -67,6 +70,7 @@ public:
 	void SetSpineLean(float InForwardDeg, float InSideDeg, float InInterpSpeed = 8.f);
 	void SetSpineYaw(float InYawDeg, float InInterpSpeed = 14.f);
 	void SetArmHide(bool bRightArm, float HideAlpha);
+	void SetHideHead(bool bInHideHead);
 	float GetCyclePhaseB() const { return ReportedPhaseB; }
 
 protected:
@@ -97,6 +101,7 @@ private:
 	float DesiredYawSpeed = 14.f;
 	float DesiredHideLeftArm = 0.f;
 	float DesiredHideRightArm = 0.f;
+	bool bDesiredHideHead = false;
 	float ReportedPhaseB = 0.f;
 
 	UPROPERTY(Transient)

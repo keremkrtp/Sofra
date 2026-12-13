@@ -334,24 +334,25 @@ void ASofraDirector::BeginPlay()
 	const bool bEyeShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraEyeShot"));
 	const bool bPunishShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraPunishShot"));
 	const bool bGestureShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraGestureShot"));
+	const bool bBodyShotCmd = FParse::Param(FCommandLine::Get(), TEXT("SofraBodyShot"));
 	bInputLog = FParse::Param(FCommandLine::Get(), TEXT("SofraInputLog"));
 	const bool bNoAutoPause = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd || bGestureShotCmd;
+		|| bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd || bGestureShotCmd || bBodyShotCmd;
 	if (!bNoAutoPause && FSlateApplication::IsInitialized())
 	{
 		AppActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ASofraDirector::OnAppActivationChanged);
 	}
-	if (bShotTest || bAnimShotTest || bSpoonShotTest || bPunishShotCmd || bGestureShotCmd || FParse::Param(FCommandLine::Get(), TEXT("SofraBench")))
+	if (bShotTest || bAnimShotTest || bSpoonShotTest || bPunishShotCmd || bGestureShotCmd || bBodyShotCmd || FParse::Param(FCommandLine::Get(), TEXT("SofraBench")))
 	{
 		// Test boyunca can calmasin ki ihlal ve yanma denenebilsin.
 		BellTime = 600.f;
 		BellDelayMin = BellDelayMax = 600.f;
-		if (bSpoonShotTest) { SoupBellTime = SoupDemoTime = ElderTime = 600.f; }
+		if (bSpoonShotTest || bBodyShotCmd) { SoupBellTime = SoupDemoTime = ElderTime = 600.f; }
 	}
 	// Rastgele gecikmeler: test kosularinda sabit tohum (deterministik).
-	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd || bGestureShotCmd) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
+	Rng.Initialize((bShotTest || bFlowTest || bPauseShotTest || bTitleShotTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd || bGestureShotCmd || bBodyShotCmd) ? 1234 : static_cast<int32>(FPlatformTime::Cycles64() & 0x7fffffff));
 	if (bFlowTest && !FParse::Param(FCommandLine::Get(), TEXT("SofraFull")))
 	{
 		// Akis testi servis surelerini kisaltir (kurallar ayni yoldan isler). -SofraFull: gercek sureler.
@@ -369,7 +370,7 @@ void ASofraDirector::BeginPlay()
 	bIsAutoRun = FApp::IsUnattended()
 		|| FParse::Param(FCommandLine::Get(), TEXT("unattended"))
 		|| FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd || bGestureShotCmd
+		|| bShotTest || bFlowTest || bPauseShotTest || bModelShotsTest || bAnimShotTest || bSpoonShotTest || bIntroShotCmd || bIntroSkipCmd || bEndMirrorShotCmd || bBreakerShotCmd || bEyeShotCmd || bPunishShotCmd || bGestureShotCmd || bBodyShotCmd
 		|| FParse::Param(FCommandLine::Get(), TEXT("SofraFull"))
 		|| (bInputLog && !FParse::Param(FCommandLine::Get(), TEXT("SofraTitle"))) || ServiceIndex > 0;
 
@@ -451,6 +452,20 @@ void ASofraDirector::BeginPlay()
 		GestureShotClock = 0.f;
 		GestureShotMask = 0;
 		bGestureShotFired = false;
+		bIntro = true;
+		Service = ESofraService::Bread;
+		StartService(true);
+		Fade = 0.f;
+		FadeTarget = 0.f;
+		return;
+	}
+	if (bBodyShotCmd)
+	{
+		bBodyShotTest = true;
+		BodyShotStage = 0;
+		BodyShotClock = 0.f;
+		BodyShotMask = 0;
+		bBodyShotFired = false;
 		bIntro = true;
 		Service = ESofraService::Bread;
 		StartService(true);
@@ -577,6 +592,11 @@ void ASofraDirector::Tick(float DeltaSeconds)
 	if (bGestureShotTest)
 	{
 		TickGestureShotTest(DeltaSeconds);
+		return;
+	}
+	if (bBodyShotTest)
+	{
+		TickBodyShotTest(DeltaSeconds);
 		return;
 	}
 	if (bIntroScene)
@@ -808,6 +828,7 @@ void ASofraDirector::StartService(bool bRelight)
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
 		Pawn->SetHeldActor(nullptr);
+		Pawn->SetSeatedBodyVisible(true);
 	}
 
 	// Yerken elde ne olacagi: ekmekte lokma, corbada ve tuzda kasik.
@@ -3581,6 +3602,7 @@ void ASofraDirector::StartEyeContact()
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
 		Pawn->SetEyeContactPitchLimits(true);
+		Pawn->SetSeatedBodyVisible(false);
 	}
 	const EEyeDir FirstDir = PickNextEyeDir(true);
 	bEyeFirstEventDone = true;
@@ -3996,6 +4018,7 @@ void ASofraDirector::EndEyeContact(bool bViolated)
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
 		Pawn->SetEyeContactPitchLimits(false);
+		if (!bViolated && !bPunishBeatActive && !bTakenBeatActive) { Pawn->SetSeatedBodyVisible(true); }
 	}
 	if (!bViolated)
 	{
@@ -9379,6 +9402,7 @@ void ASofraDirector::StartEndingMirror()
 	// Bakisi sag goz deligi acilan kapiyi temiz ortalayacak aciya yumusakca cevir.
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
+		Pawn->SetSeatedBodyVisible(false);
 		Pawn->FocusOn(FVector(681.f, 75.f, 148.f), 5.2f, 0.70f, true, true);
 	}
 
@@ -9472,6 +9496,7 @@ void ASofraDirector::CleanupEndingMirror()
 		Sil->Destroy();
 	}
 	EndMirrorGuest.Reset();
+	if (ASofraPlayerPawn* Pawn = GetPawn()) { Pawn->SetSeatedBodyVisible(true); }
 }
 
 void ASofraDirector::TickEndMirrorShotTest(float DeltaSeconds)
@@ -9766,6 +9791,7 @@ void ASofraDirector::StartPunishBeat()
 	bPunishHudHidden = Pawn && Pawn->IsFocusing();
 	if (Pawn)
 	{
+		Pawn->SetSeatedBodyVisible(false);
 		Pawn->SetMotionBlurSuppressed(true);
 		Pawn->PlayPunishJolt(0.15f);
 	}
@@ -9883,6 +9909,7 @@ void ASofraDirector::EndPunishBeat()
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
 		Pawn->SetMotionBlurSuppressed(false);
+		if (!bTakenBeatActive && !bEndMirrorActive && EyePhase != 1) { Pawn->SetSeatedBodyVisible(true); }
 	}
 	if (DarkPhase == 0)
 	{
@@ -9914,6 +9941,7 @@ void ASofraDirector::StartTakenBeat()
 	bEyeHoldFace = false;
 
 	ASofraPlayerPawn* Pawn = GetPawn();
+	if (Pawn) { Pawn->SetSeatedBodyVisible(false); }
 	const FTransform Seat = GetSeat();
 	TakenStartRot = FRotator(-12.f, Seat.Rotator().Yaw, 0.f);
 	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
@@ -10098,6 +10126,7 @@ void ASofraDirector::CleanupTakenBeat()
 	if (ASofraPlayerPawn* Pawn = GetPawn())
 	{
 		Pawn->ClearTakenCamera(GetSeat());
+		Pawn->SetSeatedBodyVisible(true);
 	}
 }
 
@@ -10533,6 +10562,170 @@ void ASofraDirector::TickGestureShotTest(float DeltaSeconds)
 	{
 		bGestureShotTest = false;
 		UE_LOG(LogSofra, Log, TEXT("TEST JEST BITTI (mask=0x%X)"), GestureShotMask);
+		FPlatformMisc::RequestExit(false);
+	}
+}
+
+void ASofraDirector::TickBodyShotTest(float DeltaSeconds)
+{
+	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	BodyShotClock += Dt;
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	ASofraPlayerPawn* Pawn = GetPawn();
+	const FTransform Seat = GetSeat();
+	const float SeatYaw = Seat.Rotator().Yaw;
+
+	auto ClearUi = [this]()
+	{
+		bIntro = false;
+		Fade = 0.f;
+		FadeTarget = 0.f;
+		CardUntil = -1.f;
+		CardAlpha = 0.f;
+		bCardHeld = false;
+		bControlsHintShown = true;
+		bControlsHintActive = false;
+		ControlsHintAlpha = 0.f;
+		GetWorldTimerManager().ClearTimer(BellTimer);
+	};
+
+	auto NextStage = [this](int32 Stage)
+	{
+		BodyShotStage = Stage;
+		BodyShotClock = 0.f;
+		bBodyShotFired = false;
+	};
+
+	if (BodyShotStage == 0)
+	{
+		if (BodyShotClock >= 0.8f)
+		{
+			ClearUi();
+			if (Pawn)
+			{
+				Pawn->SitAt(Seat);
+				Pawn->MinPitch = -80.f;
+			}
+			if (PC) { PC->SetControlRotation(FRotator(-8.f, SeatYaw, 0.f)); }
+			for (ASofraGuest* Guest : Guests)
+			{
+				if (!Guest) { continue; }
+				Guest->SetEating(false);
+				Guest->SetBowing(false);
+				Guest->SetStaring(false);
+				Guest->SetFrozen(false);
+				Guest->ReleaseHands();
+				Guest->SetWatchTarget(nullptr);
+			}
+			NextStage(1);
+		}
+		return;
+	}
+
+	struct FLookShot { float Pitch; float RelYaw; const TCHAR* File; int32 Bit; };
+	static const FLookShot LookShots[] = {
+		{  -8.f,   0.f, TEXT("b1_duz.png"),       0 },
+		{ -30.f,   0.f, TEXT("b2_asagi30.png"),   1 },
+		{ -60.f,   0.f, TEXT("b3_asagi60.png"),   2 },
+		{ -80.f,   0.f, TEXT("b4_tam_asagi.png"), 3 },
+		{ -55.f, -42.f, TEXT("b5_asagi_sol.png"), 4 },
+		{ -55.f,  42.f, TEXT("b6_asagi_sag.png"), 5 },
+	};
+	if (BodyShotStage >= 1 && BodyShotStage <= 6)
+	{
+		const FLookShot& Shot = LookShots[BodyShotStage - 1];
+		if (!bBodyShotFired)
+		{
+			bBodyShotFired = true;
+			if (Pawn) { Pawn->MinPitch = -80.f; }
+			if (PC) { PC->SetControlRotation(FRotator(Shot.Pitch, SeatYaw + Shot.RelYaw, 0.f)); }
+		}
+		if (BodyShotClock >= 0.45f)
+		{
+			BodyShotMask |= (1 << Shot.Bit);
+			TestShot(Shot.File);
+			NextStage(BodyShotStage + 1);
+		}
+		return;
+	}
+
+	if (BodyShotStage == 7)
+	{
+		if (!bBodyShotFired)
+		{
+			bBodyShotFired = true;
+			JumpToService(ESofraService::Soup);
+			SetFlag(TEXT("BellRung"));
+			SetFlag(TEXT("ElderDrank"));
+			ClearUi();
+			if (Pawn) { Pawn->MinPitch = -80.f; }
+			if (PC) { PC->SetControlRotation(FRotator(-40.f, SeatYaw, 0.f)); }
+		}
+		if (Pawn && BodyShotClock >= 0.10f)
+		{
+			// Corba kasigi agza yaklasirken (40 derece asagi bakista kol ve kasik net gorunur).
+			Pawn->SetBiteHand(false, true, Seat.TransformPosition(FVector(36.f, 11.f, -26.f)), true);
+		}
+		if (BodyShotClock >= 0.70f)
+		{
+			BodyShotMask |= (1 << 6);
+			TestShot(TEXT("b7_corba_kasik.png"));
+			NextStage(8);
+		}
+		return;
+	}
+
+	if (BodyShotStage == 8)
+	{
+		if (!bBodyShotFired)
+		{
+			bBodyShotFired = true;
+			JumpToService(ESofraService::Bread);
+			SetFlag(TEXT("BellRung"));
+			ClearUi();
+			if (Pawn) { Pawn->MinPitch = -80.f; }
+			if (PC) { PC->SetControlRotation(FRotator(-40.f, SeatYaw, 0.f)); }
+		}
+		if (Pawn && BodyShotClock >= 0.10f)
+		{
+			// Ekmek eli agza yaklasirken (40 derece asagi bakista el ve govde temassizligi net gorunur).
+			Pawn->SetBiteHand(false, true, Seat.TransformPosition(FVector(36.f, 11.f, -26.f)), true);
+		}
+		if (BodyShotClock >= 0.70f)
+		{
+			BodyShotMask |= (1 << 7);
+			TestShot(TEXT("b8_ekmek_agiz.png"));
+			NextStage(9);
+		}
+		return;
+	}
+
+	if (BodyShotStage == 9)
+	{
+		if (!bBodyShotFired)
+		{
+			bBodyShotFired = true;
+			if (Pawn)
+			{
+				Pawn->SetBiteHand(false, false, FVector::ZeroVector, false);
+				Pawn->MinPitch = -80.f;
+				Pawn->PlayHandGesture(ESofraGesture::BothOnTable, 5.0f);
+			}
+			if (PC) { PC->SetControlRotation(FRotator(-40.f, SeatYaw, 0.f)); }
+		}
+		if (BodyShotClock >= 0.60f)
+		{
+			BodyShotMask |= (1 << 8);
+			TestShot(TEXT("b9_jest_iki_el.png"));
+			NextStage(10);
+		}
+		return;
+	}
+
+	if (BodyShotStage == 10 && BodyShotClock >= 0.35f)
+	{
+		bBodyShotTest = false;
+		UE_LOG(LogSofra, Log, TEXT("TEST GOVDE BITTI (mask=0x%X)"), BodyShotMask);
 		FPlatformMisc::RequestExit(false);
 	}
 }
