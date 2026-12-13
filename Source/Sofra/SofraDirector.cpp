@@ -8192,6 +8192,59 @@ void ASofraDirector::RunShotTest()
 		}), Time, false);
 	};
 
+	if (FParse::Param(FCommandLine::Get(), TEXT("SofraShotArms")))
+	{
+		// -SofraShotArms: bir misafirin sag kolu yakin planda, 0.2 sn arayla: yeme (e), kadeh kaldirma (k),
+		// dokme (d), komsuya uzanma (u), geri donus (r). Kol hareketinin ayari icin; sonra cikar.
+		ASofraGuest* G = nullptr;
+		for (ASofraGuest* Guest : Guests) { if (Guest && !Guest->bElder) { G = Guest; } }
+		if (!G) { return; }
+		auto At = [this](float Time, TFunction<void()> Fn)
+		{
+			FTimerHandle Handle;
+			GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, MoveTemp(Fn)), Time, false);
+		};
+		auto Frames = [&Shot](const TCHAR* Prefix, float Start, int32 Count)
+		{
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				Shot(*FString::Printf(TEXT("k_%s%02d.png"), Prefix, Index), Start + Index * 0.2f);
+			}
+		};
+		At(1.5f, [this, G]()
+		{
+			ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>();
+			const FVector Base = G->GetActorLocation();
+			const FVector From = Base + G->GetActorForwardVector() * 115.f + G->GetActorRightVector() * 95.f + FVector(0.f, 0.f, 118.f);
+			const FVector Look = Base + G->GetActorForwardVector() * 25.f + G->GetActorRightVector() * 12.f + FVector(0.f, 0.f, 92.f);
+			Cam->SetActorLocationAndRotation(From, (Look - From).Rotation());
+			Cam->GetCameraComponent()->SetFieldOfView(70.f);
+			if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0)) { PC->SetViewTarget(Cam); }
+		});
+		At(2.f, [this, G]()
+		{
+			for (ASofraGuest* Guest : Guests) { if (Guest) { Guest->SetWatchTarget(nullptr); } }
+			G->SetEatStyle(ESofraEatStyle::Bread);
+			G->RestartEat(2.4f);
+			G->SetEating(true);
+		});
+		Frames(TEXT("e"), 2.f, 13);
+		At(4.8f, [G]() { G->SetEating(false); G->SetHandPose(true, ESofraHandPose::Raise, 7.f); });
+		Frames(TEXT("k"), 4.8f, 9);
+		At(6.6f, [G]() { G->SetHandPose(true, ESofraHandPose::PourSide, 7.f); });
+		Frames(TEXT("d"), 6.6f, 7);
+		At(8.f, [G]()
+		{
+			const FVector Far = G->GetActorLocation() + G->GetActorForwardVector() * 50.f + G->GetActorRightVector() * 85.f + FVector(0.f, 0.f, 82.f);
+			G->SetHandWorld(true, Far, 7.f);
+		});
+		Frames(TEXT("u"), 8.f, 8);
+		At(9.6f, [G]() { G->ReleaseHands(); });
+		Frames(TEXT("r"), 9.6f, 6);
+		At(11.4f, []() { FPlatformMisc::RequestExit(false); });
+		return;
+	}
+
 	Shot(TEXT("1_bekleme.png"), Delay);
 	Touch(Delay + 0.5f);
 	Shot(TEXT("2_ihlal.png"), Delay + 2.f);
